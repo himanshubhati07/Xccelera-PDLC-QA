@@ -1,0 +1,20 @@
+{
+  "expected_title": "Xccelera AI PDLC Suite",
+  "nav_links": [
+    {"name": "New work", "route": "#/"},
+    {"name": "Inbox", "route": "#/inbox", "heading": "Inbox"},
+    {"name": "Value", "route": "#/value", "heading": "Value"},
+    {"name": "Work & production", "route": "#/p/lms"},
+    {"name": "Team & access", "route": "#/p/lms/team", "heading": "Team & access"},
+    {"name": "Steering document", "route": "#/p/lms/steering", "heading": "Steering document"},
+    {"name": "Context graphs", "route": "#/p/lms/context"},
+    {"name": "Playbooks", "route": "#/playbooks", "heading": "Playbooks"},
+    {"name": "Skills", "route": "#/skills", "heading": "Skill library"},
+    {"name": "Agents", "route": "#/agents", "heading": "Agents"},
+    {"name": "Connectors", "route": "#/connectors", "heading": "Connectors"},
+    {"name": "Model gateway", "route": "#/models", "heading": "Model gateway"},
+    {"name": "Cost & savings", "route": "#/costs", "heading": "Cost & savings"},
+    {"name": "Traces", "route": "#/traces", "heading": "Traces"},
+    {"name": "Audit", "route": "#/audit", "heading": "Audit log"}
+  ]
+}

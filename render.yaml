@@ -1,0 +1,24 @@
+# Render Blueprint for the QA Studio demo.
+# DEMO ONLY: this deployment has NO login. Anyone with the URL can use it.
+# Do not set SMTP_* secrets here, so nobody can send mail through it.
+services:
+  - type: web
+    name: xccelera-qa-studio
+    runtime: docker
+    # Chromium needs memory. 2 GB or more is recommended; check Render's current plans and prices.
+    plan: standard
+    healthCheckPath: /api/info
+    autoDeploy: false
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: BASE_URL
+        value: https://pdlc-staging.xccelera.ai/
+      - key: HEADLESS
+        value: "true"
+      - key: HEADLESS_ONLY
+        value: "1"
+      - key: BLOCK_PRIVATE_URLS
+        value: "1"
+    # History/projects/reports live on the container's disk and reset on every deploy/restart.
+    # For persistence, add a Render Persistent Disk (paid) and point the data folders to it.

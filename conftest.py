@@ -1,0 +1,74 @@
+import os
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Browser
+
+from pages.home_page import HomePage
+from utils import config as env_config
+
+pytest_plugins = ["utils.studio_plugin"]
+
+AUTH_DIR = Path(__file__).parent / "reports" / ".auth"
+STATE_FILE = AUTH_DIR / "state.json"
+
+
+def pytest_configure(config: pytest.Config):
+    # .env se default browser; CLI --browser ho to wahi jeetega
+    if not config.getoption("browser"):
+        config.option.browser = [os.getenv("BROWSER", "chromium")]
+
+
+def pytest_collection_modifyitems(config, items):
+    """AI (paid) tests default band: sirf RUN_AI_E2E=1 ho tabhi chalte hain."""
+    if os.getenv("RUN_AI_E2E") == "1":
+        return
+    ai = [i for i in items if i.get_closest_marker("ai_e2e")]
+    if ai:
+        items[:] = [i for i in items if i not in ai]
+        config.hook.pytest_deselected(items=ai)
+
+
+@pytest.fixture(scope="session")
+def base_url(pytestconfig):
+    return pytestconfig.getoption("base_url") or env_config.BASE_URL
+
+
+@pytest.fixture(scope="session")
+def browser_type_launch_args(browser_type_launch_args, pytestconfig, browser_name):
+    # --headed CLI flag ya HEADLESS=false (.env) dono se headed chalega
+    headed = pytestconfig.getoption("headed") or not env_config.HEADLESS
+    args = {**browser_type_launch_args, "headless": not headed}
+    if browser_name == "chromium":      # Docker me /dev/shm chhota hota hai
+        args["args"] = [*args.get("args", []), "--disable-dev-shm-usage"]
+    return args
+
+
+@pytest.fixture(scope="session")
+def storage_state_file(browser: Browser, base_url) -> str:
+    """Ek baar session bana ke storage_state me save; baaki tests reuse karte hain.
+    Site par abhi login nahi, isliye app ready hone par state save hoti hai.
+    Login aaye to yahin login steps add karna."""
+    if os.getenv("TARGET_PROJECT", "pdlc") != "pdlc":
+        return None   # QA Studio ke doosre projects (auto-generated tests): PDLC wala home/login step nahi
+    AUTH_DIR.mkdir(parents=True, exist_ok=True)
+    ctx = browser.new_context(base_url=base_url)
+    HomePage(ctx.new_page()).load()
+    ctx.storage_state(path=str(STATE_FILE))
+    ctx.close()
+    return str(STATE_FILE)
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args, storage_state_file):
+    args = {**browser_context_args, "viewport": {"width": 1440, "height": 900}}
+    if storage_state_file:
+        args["storage_state"] = storage_state_file
+    return args
+
+
+@pytest.fixture
+def home(page) -> HomePage:
+    hp = HomePage(page)
+    hp.load()
+    return hp

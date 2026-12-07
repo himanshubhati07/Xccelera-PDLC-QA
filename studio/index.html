@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xccelera QA Studio</title>
+<style>
+:root{
+  --bg:#f5f6fb; --panel:#ffffff; --ink:#151a2d; --muted:#6b7390; --line:#e4e7f2;
+  --brand:#5b5bf0; --brand2:#22b8cf; --brand-soft:#eceeff;
+  --ok:#12a150; --ok-soft:#e3f6ea; --bad:#e5484d; --bad-soft:#fdeaea;
+  --warn:#d98a00; --warn-soft:#fff3d6; --run:#5b5bf0; --shadow:0 1px 2px rgba(20,25,60,.06),0 8px 24px rgba(20,25,60,.06);
+  --console:#0e1224; --console-ink:#c9d1f5;
+}
+:root[data-theme=dark]{
+  --bg:#0b0e1c; --panel:#141830; --ink:#eaedff; --muted:#8f98c0; --line:#252b4d;
+  --brand:#7c7cff; --brand2:#3ed3e6; --brand-soft:#1f2350;
+  --ok:#3ccf7a; --ok-soft:#10301f; --bad:#ff6b70; --bad-soft:#381518;
+  --warn:#f2b441; --warn-soft:#3a2d0c; --shadow:0 8px 24px rgba(0,0,0,.35);
+  --console:#070916;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:14px 28px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--brand2));display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px}
+h1{font-size:18px;margin:0;letter-spacing:-.2px}
+.sub{color:var(--muted);font-size:12.5px}
+.sp{flex:1}
+.pill{padding:5px 12px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.pill.run{background:var(--brand-soft)} .pill.idle{background:var(--ok-soft);color:var(--ok)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.run .dot{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}
+button{font:inherit;cursor:pointer}
+.icon-btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:7px 11px}
+main{display:grid;grid-template-columns:380px 1fr;gap:22px;padding:22px 28px;max-width:1500px;margin:0 auto}
+@media(max-width:1000px){main{grid-template-columns:1fr;padding:16px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.card h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0;padding:16px 18px 0}
+.body{padding:14px 18px 18px}
+.stack{display:flex;flex-direction:column;gap:22px}
+label.lbl{font-size:12px;color:var(--muted);font-weight:600;display:block;margin:12px 0 6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:7px 13px;border-radius:99px;font-weight:600;font-size:13px}
+.chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
+select,input[type=text]{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+.row{display:flex;gap:10px}
+.run-btn{flex:1;border:0;border-radius:12px;padding:13px;font-weight:700;font-size:15px;color:#fff;background:linear-gradient(135deg,var(--brand),var(--brand2));box-shadow:0 6px 18px rgba(91,91,240,.35)}
+.run-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.stop-btn{border:1px solid var(--bad);color:var(--bad);background:transparent;border-radius:12px;padding:13px 16px;font-weight:700}
+.note{font-size:12px;color:var(--muted);margin-top:10px}
+.safe{display:flex;gap:8px;background:var(--ok-soft);color:var(--ok);padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;margin-top:12px}
+/* explorer */
+.explorer{max-height:480px;overflow:auto;padding:6px 8px 12px}
+.mod{margin:6px 0}
+.mod-h{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;font-weight:700;text-transform:capitalize;cursor:pointer}
+.mod-h:hover{background:var(--bg)}
+.mod-h small{margin-left:auto;color:var(--muted);font-weight:600}
+.fn{display:flex;align-items:center;gap:9px;padding:5px 10px 5px 30px;border-radius:8px;font-size:13px}
+.fn:hover{background:var(--bg)}
+.fn .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fn .tag{font-size:10.5px;padding:1px 7px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-weight:700}
+.fn .tag.ai_e2e{background:var(--bad-soft);color:var(--bad)}
+.fn .tag.smoke{background:var(--warn-soft);color:var(--warn)}
+.sd{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.sd.passed{background:var(--ok)} .sd.failed{background:var(--bad)} .sd.xfailed,.sd.skipped,.sd.xpassed{background:var(--warn)} .sd.running{background:var(--run);animation:pulse 1s infinite}
+.why{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}
+.why .kind{font-size:11px;font-weight:800;padding:2px 9px;border-radius:99px;display:inline-block;margin-bottom:6px}
+.why .w1{font-weight:600}.why .w2{color:var(--muted);margin-top:4px}
+details.raw{margin-top:8px}details.raw summary{cursor:pointer;color:var(--brand);font-weight:600;font-size:12.5px}
+.hstats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media(max-width:1200px){.hstats{grid-template-columns:repeat(2,1fr)}}
+.hstat{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--bg)}
+.hstat span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.hstat b{display:block;font-size:20px;margin:4px 0 2px}.hstat small{color:var(--muted);font-size:12px}
+.hstat b.passed{color:var(--ok)}.hstat b.failed,.hstat b.stopped{color:var(--bad)}.hstat b.skipped{color:var(--warn)}
+.hbars{display:flex;gap:5px;align-items:flex-end;height:64px}
+.hbar{flex:1;max-width:28px;border-radius:5px 5px 2px 2px;background:var(--ok)}
+.hbar.failed,.hbar.stopped{background:var(--bad)}.hbar.skipped{background:var(--warn)}
+.hlist{padding:14px 18px 20px;display:flex;flex-direction:column;gap:10px}
+details.hcard{border:1px solid var(--line);border-left:5px solid var(--ok);border-radius:14px;background:var(--panel)}
+details.hcard.failed,details.hcard.stopped{border-left-color:var(--bad)}details.hcard.skipped{border-left-color:var(--warn)}
+details.hcard>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:14px;padding:13px 16px;flex-wrap:wrap}
+details.hcard>summary::-webkit-details-marker{display:none}
+details.hcard>summary:hover{background:var(--bg);border-radius:14px}
+.vbadge{font-size:12px;font-weight:800;padding:5px 12px;border-radius:99px;background:var(--ok-soft);color:var(--ok);white-space:nowrap}
+.vbadge.failed,.vbadge.stopped{background:var(--bad-soft);color:var(--bad)}.vbadge.skipped{background:var(--warn-soft);color:var(--warn)}
+.hmain{flex:1;min-width:240px}.hsum{color:var(--muted);font-size:13px;margin-top:2px}
+.hmeta{display:flex;gap:4px;flex-wrap:wrap}
+.hnum{font-size:20px;font-weight:800;text-align:right;min-width:62px}.hnum small{display:block;font-size:12px;font-weight:600}
+.hbody{padding:2px 16px 16px;border-top:1px solid var(--line)}
+.hbody h4{margin:14px 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.hfacts{display:flex;gap:18px;flex-wrap:wrap;padding:10px 0;color:var(--muted);font-weight:600;font-size:13px}
+.fcard{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0;background:var(--bg)}
+.fcard img{max-width:460px;width:100%;border-radius:10px;border:1px solid var(--line);margin-top:8px;display:block;cursor:zoom-in}
+.fcard a{display:inline-block}.fcard a::after{content:'click to enlarge';display:block;font-size:11px;color:var(--muted);margin-top:3px}
+.allt{margin-top:12px}.allt summary{cursor:pointer;color:var(--brand);font-weight:700}
+.allt table td{padding:6px 10px;font-size:13px}
+.shell{display:flex;align-items:flex-start}
+.side{width:216px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:16px 12px;position:sticky;top:73px;height:calc(100vh - 73px);display:flex;flex-direction:column;gap:4px}
+.content{flex:1;min-width:0}
+.nav{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:var(--ink);padding:10px 12px;border-radius:10px;font-weight:600;text-align:left}
+.nav:hover{background:var(--bg)} .nav.on{background:var(--brand-soft);color:var(--brand)}
+.nav .cnt{margin-left:auto;font-size:11px;background:var(--bad);color:#fff;border-radius:99px;padding:1px 8px;font-weight:800}
+.nav .cnt.n{background:var(--line);color:var(--muted)}
+.actproj{margin-top:auto;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);font-size:12px}
+.actproj b{display:block;font-size:13px}.actproj span{color:var(--muted);word-break:break-all}
+@media(max-width:900px){.shell{flex-direction:column}.side{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.actproj{display:none}}
+.view{padding:22px 28px;max-width:1500px;margin:0 auto}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;margin-top:18px}
+.pcard{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.pcard h3{margin:0;font-size:16px}.pcard .u{color:var(--muted);font-size:12.5px;word-break:break-all}
+.pcard.act{outline:2px solid var(--brand)}
+.pstate{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;display:inline-block;width:fit-content}
+.pstate.ready{background:var(--ok-soft);color:var(--ok)}.pstate.crawling,.pstate.generating{background:var(--brand-soft);color:var(--brand)}.pstate.failed{background:var(--bad-soft);color:var(--bad)}
+.pact{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sbtn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:6px 12px;font-weight:600;font-size:12.5px}
+.sbtn.pri{background:var(--brand);border-color:var(--brand);color:#fff}.sbtn.dng{color:var(--bad);border-color:var(--bad)}
+.addbox{padding:18px}.addbox .row{align-items:flex-end}.addbox input{width:100%}
+.banner{display:flex;align-items:center;gap:14px;background:var(--bad-soft);border:1px solid var(--bad);color:var(--ink);padding:12px 16px;border-radius:14px}
+.banner b{color:var(--bad)}
+.modal{position:fixed;inset:0;background:rgba(8,10,25,.72);z-index:30;display:none;place-items:center;padding:20px}
+.modal .card{width:min(1180px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}
+.mhead{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.mbody{display:grid;grid-template-columns:1fr 320px;min-height:0;flex:1}
+@media(max-width:900px){.mbody{grid-template-columns:1fr}}
+.mbody iframe{width:100%;height:100%;min-height:480px;border:0;background:#fff}
+.mside{padding:16px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:10px;overflow:auto}
+.mside .sbtn{width:100%;text-align:left;padding:10px 12px}
+pre.code{background:var(--console);color:var(--console-ink);border-radius:12px;padding:14px;max-height:60vh;overflow:auto;font:12.5px/1.5 Consolas,monospace;margin:0}
+/* kpis */
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+@media(max-width:1200px){.kpis{grid-template-columns:repeat(3,1fr)}}
+.kpi{padding:16px 18px}
+.kpi small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.kpi b{display:block;font-size:30px;letter-spacing:-.8px}
+.kpi span{color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em}
+.kpi.ok b{color:var(--ok)} .kpi.bad b{color:var(--bad)} .kpi.warn b{color:var(--warn)}
+.prog{display:flex;align-items:center;gap:22px;padding:18px}
+.donut{--p:0;width:96px;height:96px;border-radius:50%;background:conic-gradient(var(--ok) calc(var(--p)*1%),var(--bad) 0 calc(var(--q,0)*1% + var(--p)*1%),var(--line) 0);display:grid;place-items:center;flex:none}
+.donut::after{content:attr(data-t);width:70px;height:70px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-weight:800;font-size:18px}
+.bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--brand),var(--brand2));transition:width .3s}
+.prog .info{flex:1}
+.prog .info .t{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:600}
+.tabs{display:flex;gap:4px;padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;color:var(--muted);font-weight:700;padding:10px 14px;border-bottom:3px solid transparent}
+.tab.on{color:var(--brand);border-color:var(--brand)}
+.filters{display:flex;gap:8px;padding:14px 18px 0;align-items:center;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:10px 18px}
+td{padding:10px 18px;border-top:1px solid var(--line);vertical-align:top}
+tr.fail{cursor:pointer} tr.fail:hover td{background:var(--bad-soft)}
+.badge{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;display:inline-block}
+.badge.passed{background:var(--ok-soft);color:var(--ok)} .badge.failed{background:var(--bad-soft);color:var(--bad)}
+.badge.xfailed,.badge.skipped,.badge.xpassed{background:var(--warn-soft);color:var(--warn)}
+.br{font-size:11.5px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-right:6px}
+.detail td{background:var(--bad-soft)}
+.err{font-family:Consolas,monospace;font-size:12.5px;white-space:pre-wrap;color:var(--bad)}
+.detail img{max-width:100%;border-radius:10px;border:1px solid var(--line);margin-top:10px}
+.detail a{color:var(--brand);font-weight:600;margin-right:14px}
+code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
+.console{background:var(--console);color:var(--console-ink);font:12.5px/1.5 Consolas,monospace;padding:16px 18px;height:420px;overflow:auto;white-space:pre-wrap;border-radius:0 0 16px 16px}
+.empty{padding:50px 20px;text-align:center;color:var(--muted)}
+.empty b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
+.link{color:var(--brand);font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">X</div>
+  <div><h1>Xccelera QA Studio</h1><div class="sub">Automated testing for the AI PDLC Suite · Playwright + pytest</div></div>
+  <div class="sp"></div>
+  <button class="icon-btn" id="watch" style="font-weight:700;color:var(--brand)">● Watch live</button>
+  <span class="pill" id="target">pdlc-staging.xccelera.ai</span>
+  <span class="pill idle" id="state"><i class="dot"></i><span>Idle</span></span>
+  <button class="icon-btn" id="theme" title="Toggle theme">◐</button>
+</header>
+
+<div class="shell">
+<nav class="side">
+  <button class="nav on" data-view="run">▶ Test runs</button>
+  <button class="nav" data-view="projects">🌐 Projects <span class="cnt n" id="pcnt">1</span></button>
+  <button class="nav" data-view="reports">✉ Bug reports <span class="cnt" id="rcnt" hidden>0</span></button>
+  <div class="actproj"><span>ACTIVE PROJECT</span><b id="actname">Xccelera AI PDLC Suite</b><span id="acturl"></span></div>
+</nav>
+<div class="content">
+<main id="view-run">
+  <div class="stack">
+    <section class="card">
+      <h2>Configure run</h2>
+      <div class="body">
+        <label class="lbl" style="margin-top:0">Project</label>
+        <select id="projsel"></select>
+        <label class="lbl">Browsers</label>
+        <div class="chips" id="browsers">
+          <button class="chip on" data-v="chromium">Chromium</button>
+          <button class="chip" data-v="firefox">Firefox</button>
+          <button class="chip" data-v="webkit">WebKit</button>
+        </div>
+        <label class="lbl">Mode</label>
+        <div class="chips" id="mode">
+          <button class="chip on" data-v="headless">Headless (fast)</button>
+          <button class="chip" data-v="headed">Headed (watch it live)</button>
+        </div>
+        <div class="row">
+          <div style="flex:1"><label class="lbl">Scope</label>
+            <select id="marker"><option value="">All tests</option><option value="smoke">Smoke only</option><option value="regression">Regression only</option></select></div>
+          <div style="flex:1"><label class="lbl">Retries</label>
+            <select id="reruns"><option>0</option><option selected>1</option><option>2</option></select></div>
+        </div>
+        <div id="aiblock">
+        <label class="lbl">AI tests <span style="font-weight:500">(real agents, costs money)</span></label>
+        <div class="chips" id="ai"><button class="chip on" data-v="off">OFF (safe)</button><button class="chip" data-v="on">ON · paid</button></div>
+        <div id="budgetbox" hidden style="margin-top:8px"><label class="lbl" style="margin-top:0">Max cost for this run (₹) - run stops automatically if crossed</label>
+          <input type="text" id="budget" value="500" inputmode="numeric"></div>
+        </div>
+        <label class="lbl">Keyword filter (optional)</label>
+        <input type="text" id="kw" placeholder="e.g. navigation or steering">
+        <div class="row" style="margin-top:16px">
+          <button class="run-btn" id="run">▶ Run tests</button>
+          <button class="stop-btn" id="stop" hidden>■ Stop</button>
+        </div>
+        <div class="note" id="sel-note">Nothing ticked below → runs the whole scope.</div>
+        <div class="safe">🛡 Normal tests are read-only: Send, Kick off, Reset demo & Save are never clicked. Only the paid “AI tests” may Kick off, and only when you switch them ON.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Test explorer</h2>
+      <div class="body" style="padding-bottom:4px"><input type="text" id="fq" placeholder="Search tests…"></div>
+      <div class="explorer" id="explorer"></div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <div class="banner" id="banner" hidden>
+      <div style="flex:1"><b id="bntitle"></b><div class="sub" id="bnsub"></div></div>
+      <button class="sbtn pri" id="bnopen">✉ Review & email report</button></div>
+    <section class="kpis" id="kpis"></section>
+    <section class="card prog">
+      <div class="donut" id="donut" data-t="–"></div>
+      <div class="info">
+        <div class="t"><span id="ptext">Ready to run</span><span id="ptime">0.0s</span></div>
+        <div class="bar"><i id="pbar"></i></div>
+        <div class="note" id="pnote">Pick browsers, press Run, and results stream in live.</div>
+      </div>
+    </section>
+    <section class="card" style="overflow:hidden">
+      <div class="tabs">
+        <button class="tab on" data-t="results">Results</button>
+        <button class="tab" data-t="history">History</button>
+        <button class="tab" data-t="coverage">Controls covered</button>
+        <button class="tab" data-t="log">Live console</button>
+        <button class="chip" id="rpt" style="margin:6px 0 6px auto">✉ Bug report</button>
+        <button class="chip" id="csv" style="margin:6px 0">⬇ Export CSV</button>
+        <a class="link" id="report" style="padding:10px 14px" target="_blank" hidden>Open full HTML report ↗</a>
+      </div>
+      <div id="pane-results">
+        <div class="filters">
+          <button class="chip on" data-f="all">All</button><button class="chip" data-f="failed">Failed</button>
+          <button class="chip" data-f="passed">Passed</button><button class="chip" data-f="other">Skipped / known</button>
+        </div>
+        <div id="results"><div class="empty"><b>No results yet</b>Run the suite to see pass/fail per test, with screenshots on failure.</div></div>
+      </div>
+      <div id="pane-history" hidden></div>
+      <div id="pane-coverage" hidden></div>
+      <div id="pane-log" hidden><div class="console" id="console">Waiting…</div></div>
+    </section>
+  </div>
+</main>
+
+<section class="view" id="view-projects" hidden>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Projects</h2>
+  <div class="sub">Add any website. QA Studio reads it safely (GET only, same site, max 15 pages) and writes the Playwright test files for you.</div>
+  <section class="card addbox" style="margin-top:16px">
+    <div class="row">
+      <div style="flex:1"><label class="lbl" style="margin-top:0">Project name</label><input type="text" id="pname" placeholder="e.g. Customer Portal (staging)"></div>
+      <div style="flex:2"><label class="lbl" style="margin-top:0">Website URL</label><input type="text" id="purl" placeholder="https://staging.example.com/"></div>
+      <button class="run-btn" id="padd" style="flex:none;padding:11px 20px;font-size:14px">＋ Add &amp; generate tests</button>
+    </div>
+    <div class="note" id="pmsg">Only add sites you are allowed to test. The crawler never submits forms, logs in or clicks buttons.</div>
+  </section>
+  <div class="pgrid" id="plist"></div>
+</section>
+
+<section class="view" id="view-reports" hidden>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Bug reports</h2>
+  <div class="sub">Whenever a run finds issues, a mail-ready report is prepared automatically. Nothing is sent until you press Send.</div>
+  <div class="note" id="mailnote"></div>
+  <div class="pgrid" id="rlist" style="grid-template-columns:1fr"></div>
+</section>
+</div></div>
+
+<div class="modal" id="rmodal"><div class="card">
+  <div class="mhead"><div style="min-width:0;flex:1"><b id="rsubj">Bug report</b><div class="sub" id="rsub"></div></div><button class="icon-btn" id="rclose">✕ Close</button></div>
+  <div class="mbody"><iframe id="rframe" title="report preview"></iframe>
+    <div class="mside">
+      <label class="lbl" style="margin:0">Send to (comma separated)</label><input type="text" id="rto" placeholder="dev-team@company.com">
+      <a class="sbtn pri" id="rmailto" style="text-decoration:none;display:block">✉ Open in my mail app</a>
+      <a class="sbtn" id="reml" style="text-decoration:none;display:block" download>⬇ Download email (.eml, with screenshots)</a>
+      <button class="sbtn" id="rcopy">📋 Copy as text</button>
+      <a class="sbtn" id="rhtml" style="text-decoration:none;display:block" target="_blank">↗ Open report in new tab</a>
+      <button class="sbtn dng" id="rsend" hidden>🚀 Send now (SMTP)</button>
+      <div class="note" id="rnote"></div>
+    </div></div>
+</div></div>
+<div class="modal" id="fmodal"><div class="card">
+  <div class="mhead"><div style="flex:1"><b id="ftitle">Generated test file</b><div class="sub">Plain Playwright + pytest. You can edit it, or press Regenerate on the project to rewrite it.</div></div>
+  <button class="sbtn" id="fcopy">📋 Copy</button><button class="icon-btn" id="fclose">✕ Close</button></div>
+  <div style="padding:14px;overflow:auto"><pre class="code" id="fcode"></pre></div>
+</div></div>
+<div id="live" hidden style="position:fixed;inset:0;background:rgba(8,10,25,.72);z-index:20;display:none;place-items:center;padding:24px">
+  <div class="card" style="width:min(1180px,100%);overflow:hidden">
+    <div style="display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)">
+      <span class="pill" id="lstate"><i class="dot"></i><span>Waiting</span></span>
+      <div style="min-width:0"><b>Live browser view</b><div class="sub" id="ltest" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Start a run to see the site being tested</div></div>
+      <div class="sp"></div><button class="icon-btn" id="lclose">✕ Close</button>
+    </div>
+    <div style="background:#05070f;display:grid;place-items:center;min-height:300px">
+      <img id="lframe" alt="" style="max-width:100%;max-height:72vh;display:none">
+      <div id="lempty" class="empty" style="color:#8f98c0"><b style="color:#eaedff">No live frame yet</b>Press <b style="display:inline;color:#eaedff">Run tests</b> with Chromium selected.<br>(Firefox/WebKit: use Headed mode to watch in a real window.)</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let tests=[], selected=new Set(), openSet=new Set(), lastSig="", lastLog="", filter="all", last=null, wasRunning=false;
+const fnOf=id=>id.split("::")[1].split("[")[0];
+const pretty=n=>n.replace(/^test_/,"").replace(/_/g," ");
+
+// theme
+const root=document.documentElement;
+try{root.dataset.theme=localStorage.getItem("th")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light")}catch(e){}
+$("#theme").onclick=()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";try{localStorage.setItem("th",root.dataset.theme)}catch(e){}};
+
+// chips
+$("#browsers").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;b.classList.toggle("on");if(!$$("#browsers .on").length)b.classList.add("on")};
+$("#ai").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$("#ai .chip").forEach(c=>c.classList.toggle("on",c===b));$("#budgetbox").hidden=b.dataset.v!=="on"};
+$("#mode").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$("#mode .chip").forEach(c=>c.classList.toggle("on",c===b))};
+$$(".tab").forEach(t=>t.onclick=()=>{$$(".tab").forEach(x=>x.classList.toggle("on",x===t));$("#pane-results").hidden=t.dataset.t!=="results";$("#pane-log").hidden=t.dataset.t!=="log";$("#pane-history").hidden=t.dataset.t!=="history";$("#pane-coverage").hidden=t.dataset.t!=="coverage";if(t.dataset.t==="history")loadHistory();if(t.dataset.t==="coverage")loadCoverage()});
+
+// ---------- Plain-language reason for a failure ----------
+function explain(err){
+  const e=err||"";
+  const R=[
+    [/PermissionError|OSError|WinError/,"Tool ki apni file/permission ki dikkat aayi. Site ka bug nahi hai.","tool","Dobara run karo. Baar-baar aaye to batao."],
+    [/strict mode violation/,"Test ka locator ek se zyada elements se match hua, isliye test confuse ho gaya.","test","Ye site ka bug nahi, test ka locator aur specific karna padega."],
+    [/Page URL expected|to_have_url/,"Click ke baad page ka URL expected se alag aaya.","check","Navigation galat jagah gayi (site bug) ya route badal gaya (test update karo)."],
+    [/Page title expected/,"Page ka title wahi nahi hai jo test banate waqt record hua tha.","check","Title jaanboojh kar badla gaya ho to project ke tests Regenerate karo; nahi to ye site ka bug hai."],
+    [/Timeout/,"Page ya element time par nahi aaya (site slow ya atka hua).","check","Staging slow ho sakti hai. Dobara run karo; baar-baar ho to performance issue hai."],
+    [/to_have_count|resolved to \d+ elements/,"Items ki ginti expected se alag hai.","check","Data badla ho sakta hai (test update) ya items gayab hain (site bug)."],
+    [/to_be_disabled|to_be_enabled|to_be_checked/,"Button/checkbox ki state (enabled-disabled ya on-off) expected se alag hai.","check","Validation rule badla ya bug hai. Page par khud check karo."],
+    [/to_have_text|to_contain_text|to_have_value|to_have_attribute/,"Text ya value expected se alag dikhi.","check","Content badla (test update karo) ya galat dikh raha hai (site bug)."],
+    [/element\(s\) not found|to_be_visible|waiting for get_by/,"Page par ye element/text mila hi nahi, ya time par nahi aaya.","check","Page khud kholkar dekho. Element hai par naam badla to test update karo; gayab hai to site ka bug."],
+  ];
+  for(const [re,why,kind,fix] of R) if(re.test(e)) return {why,kind,fix};
+  return {why:"Error ka asli message neeche dekho.",kind:"check",fix:"Screenshot aur trace khol kar dekho ki kya hua."};
+}
+const KIND={tool:["Tool issue","var(--warn)","var(--warn-soft)"],test:["Likely test ki galti","var(--warn)","var(--warn-soft)"],check:["Check karo: site bug ya test update","var(--bad)","var(--bad-soft)"]};
+function whyBox(err){
+  const x=explain(err),k=KIND[x.kind];
+  return `<div class="why"><span class="kind" style="color:${k[1]};background:${k[2]}">${k[0]}</span>
+    <div class="w1">${x.why}</div><div class="w2">👉 ${x.fix}</div>
+    <details class="raw"><summary>Technical error dekho</summary><div class="err">${esc(err)}</div></details></div>`;
+}
+
+
+// ====================== Projects, views, bug reports ======================
+let projects=[], active="pdlc", bannerStarted=null, curReport=null, projTimer=null;
+try{active=localStorage.getItem("qs_proj")||"pdlc"}catch(e){}
+const curProj=()=>projects.find(p=>p.id===active)||projects[0]||{id:"pdlc",name:"Xccelera AI PDLC Suite",url:""};
+
+function showView(v){
+  ["run","projects","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
+  $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v));
+  if(v==="projects")loadProjects();if(v==="reports")loadReports();
+}
+$$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
+
+function setActive(id,reload=true){
+  if(!projects.some(p=>p.id===id))id="pdlc";
+  active=id;try{localStorage.setItem("qs_proj",id)}catch(e){}
+  const p=curProj();
+  $("#projsel").value=id;$("#actname").textContent=p.name;$("#acturl").textContent=p.url;
+  try{$("#target").textContent=new URL(p.url).host}catch(e){$("#target").textContent=p.url}
+  $("#aiblock").style.display=id==="pdlc"?"":"none";
+  if(reload){selected.clear();$("#sel-note").textContent="Nothing ticked below → runs the whole scope.";loadTests()}
+}
+$("#projsel").onchange=e=>setActive(e.target.value);
+
+async function loadProjects(){
+  try{projects=await (await fetch("/api/projects")).json()}catch(e){return}
+  $("#projsel").innerHTML=projects.map(p=>`<option value="${p.id}" ${p.job.state!=="ready"?"disabled":""}>${esc(p.name)}${p.job.state!=="ready"?" (preparing…)":""}</option>`).join("");
+  $("#pcnt").textContent=projects.length;
+  setActive(projects.some(p=>p.id===active)?active:"pdlc",false);
+  $("#plist").innerHTML=projects.map(p=>{const j=p.job||{},busy=["crawling","generating"].includes(j.state);
+    const st=busy?`<span class="pstate ${j.state}">⏳ ${j.state==="crawling"?"Reading site":"Writing tests"}${j.pages?` · ${j.pages} page(s)`:""}</span><div class="sub">${esc(j.msg||"")}</div>`
+      :j.state==="failed"?`<span class="pstate failed">✖ Failed</span><div class="sub">${esc(j.error||"")}</div>`
+      :`<span class="pstate ready">✔ Ready${j.pages?` · ${j.pages} pages`:""}${j.tests?` · ${j.tests} tests`:""}</span>`;
+    return `<div class="card pcard ${p.id===active?"act":""}"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}${p.id===active?'<span class="br" style="color:var(--brand)">active</span>':""}</h3>
+      <div class="u">${esc(p.url)}</div>${st}
+      <div class="pact">${j.state==="ready"?`<button class="sbtn pri" data-a="run" data-id="${p.id}">▶ Select &amp; run</button>`:""}
+      ${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="file" data-id="${p.id}">👁 View test file</button>`:""}
+      ${!p.builtin&&!busy?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button>`:""}
+      ${!p.builtin?`<button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}</div></div>`}).join("");
+  clearTimeout(projTimer);
+  if(projects.some(p=>["crawling","generating"].includes((p.job||{}).state)))projTimer=setTimeout(loadProjects,2000);
+}
+$("#plist").onclick=async e=>{
+  const b=e.target.closest("[data-a]");if(!b)return;const id=b.dataset.id,a=b.dataset.a;
+  if(a==="run"){setActive(id);showView("run")}
+  if(a==="regen"){await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});loadProjects()}
+  if(a==="del"&&confirm("Delete this project and its generated test files?")){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();loadTests()}
+  if(a==="file"){const t=await (await fetch("/api/project-file?id="+id+"&name=test_auto.py")).text();$("#ftitle").textContent="generated/"+id+"/test_auto.py";$("#fcode").textContent=t;$("#fmodal").style.display="grid"}
+};
+$("#fclose").onclick=()=>$("#fmodal").style.display="none";
+$("#fcopy").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($("#fcode").textContent);$("#fcopy").textContent="✔ Copied";setTimeout(()=>$("#fcopy").textContent="📋 Copy",1500)};
+$("#padd").onclick=async()=>{
+  const name=$("#pname").value.trim(),url=$("#purl").value.trim();
+  const r=await fetch("/api/projects",{method:"POST",body:JSON.stringify({name,url})});const d=await r.json();
+  $("#pmsg").textContent=d.message;
+  if(r.ok){$("#pname").value="";$("#purl").value="";await loadProjects()}
+};
+
+// ---- bug report modal
+function updateMailto(){
+  if(!curReport)return;const to=$("#rto").value.trim();
+  const body=curReport.text.slice(0,1700)+"\n\n(Full report with screenshots: attach the downloaded .eml / HTML file.)";
+  $("#rmailto").href=`mailto:${to}?subject=${encodeURIComponent(curReport.subject)}&body=${encodeURIComponent(body)}`;
+}
+$("#rto").oninput=updateMailto;
+async function openReport(started){
+  const m=$("#rmodal");m.style.display="grid";$("#rframe").setAttribute("sandbox","");curReport=null;
+  const msg=t=>`<p style="font:14px Segoe UI,sans-serif;padding:24px;color:#475467">${t}</p>`;
+  $("#rframe").srcdoc=msg("Preparing report…");$("#rnote").textContent="";
+  let d=null;
+  for(let i=0;i<8&&!d;i++){const r=await fetch("/api/report?started="+encodeURIComponent(started));if(r.ok)d=await r.json();else await new Promise(x=>setTimeout(x,1200))}
+  if(!d){$("#rframe").srcdoc=msg("Report is not ready yet. Close and try again in a moment.");return}
+  curReport=d;$("#rsubj").textContent=d.subject;$("#rsub").textContent=d.project.name+" · "+d.project.url;
+  $("#rframe").srcdoc=d.html;if(!$("#rto").value)$("#rto").value=d.mail.to||"";
+  $("#reml").href=d.urls.eml;$("#rhtml").href=d.urls.html;updateMailto();
+  $("#rsend").hidden=!d.mail.configured;
+  $("#rnote").textContent=d.mail.configured?`One-click send is on (from ${d.mail.from}). The mail goes out only when you press “Send now”.`
+    :"One-click send is off. Use “Open in my mail app”, or download the .eml and double-click it (it opens as a ready draft with screenshots). To enable Send, add SMTP_HOST, MAIL_FROM… to .env.";
+}
+$("#rclose").onclick=()=>$("#rmodal").style.display="none";
+$("#rcopy").onclick=()=>{if(!curReport)return;navigator.clipboard&&navigator.clipboard.writeText(curReport.text);$("#rcopy").textContent="✔ Copied";setTimeout(()=>$("#rcopy").textContent="📋 Copy as text",1500)};
+$("#rsend").onclick=async()=>{
+  const to=$("#rto").value.trim();if(!to)return alert("Add at least one recipient.");
+  if(!confirm(`Send this bug report to:\n${to}\n\nIt contains test failures and screenshots of the site.`))return;
+  $("#rnote").textContent="Sending…";
+  const r=await fetch("/api/mail-send",{method:"POST",body:JSON.stringify({started:curReport&&lastStarted,to})});const d=await r.json();
+  $("#rnote").textContent=(d.ok?"✔ ":"✖ ")+d.message;
+};
+let lastStarted=null;
+$("#bnopen").onclick=()=>{lastStarted=bannerStarted;openReport(bannerStarted)};
+$("#rpt").onclick=()=>{if(!last||!last.started)return alert("Run tests first, then open the report.");lastStarted=last.started;openReport(last.started)};
+function updateBanner(d){
+  const f=(d.results||[]).filter(r=>r.outcome==="failed").length,show=!d.running&&d.started&&f>0;
+  $("#banner").hidden=!show;
+  if(show){bannerStarted=d.started;$("#bntitle").textContent=`⚠ ${f} issue(s) found${d.project?" on "+d.project.name:""}`;
+    $("#bnsub").textContent="A bug report with reasons and screenshots is ready. Review it, then email it to your team."}
+}
+
+// ---- reports view
+async function loadReports(){
+  let h=[],mc={};try{h=await (await fetch("/api/history")).json()}catch(e){}
+  const bad=h.filter(r=>r.failed).reverse();$("#rcnt").hidden=!bad.length;$("#rcnt").textContent=bad.length;
+  const box=$("#rlist");
+  if(!bad.length){box.innerHTML='<div class="card empty"><b>No issues found yet 🎉</b>When a run finds bugs, a report appears here automatically.</div>';return}
+  box.innerHTML=bad.map(r=>{const n=[...new Set(r.failures.map(f=>pretty(f.split("::")[1].split("[")[0])))];
+    return `<div class="card pcard" style="flex-direction:row;align-items:center;gap:16px;flex-wrap:wrap"><div style="flex:1;min-width:260px">
+      <h3>${esc((r.project&&r.project.name)||"Xccelera AI PDLC Suite")} <span class="vbadge failed" style="font-size:11px">${r.failed} issue(s)</span></h3>
+      <div class="sub">${new Date(r.started*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})} · ${r.browsers.join(", ")} · ${r.passed}/${r.total} passed</div>
+      <div class="sub" style="margin-top:4px">${n.slice(0,4).map(esc).join(", ")}${n.length>4?" …":""}</div></div>
+      <button class="sbtn pri" data-s="${r.started}">✉ Review &amp; email</button>
+      ${r.report?`<a class="sbtn" style="text-decoration:none" href="${r.report.eml}" download>⬇ .eml</a>`:""}</div>`}).join("");
+  box.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{lastStarted=+b.dataset.s;openReport(+b.dataset.s)});
+}
+async function refreshRcnt(){try{const h=await (await fetch("/api/history")).json();const n=h.filter(r=>r.failed).length;$("#rcnt").hidden=!n;$("#rcnt").textContent=n}catch(e){}}
+async function initApp(){
+  try{const i=await (await fetch("/api/info")).json();
+    if(i.headless_only){const h=document.querySelector('#mode [data-v="headed"]');if(h)h.hidden=true;
+      document.querySelector('#mode').insertAdjacentHTML("afterend",'<div class="note">Headless only on this server (no screen). Use “Watch live” to see the browser.</div>')}}catch(e){}
+  await loadProjects();await loadTests();poll();refreshRcnt()}
+
+// ---------- Controls covered ----------
+const PAGE_NAMES={home:"New work (home)",inbox:"Inbox",value:"Value","p/lms":"Work & production","p/lms/team":"Team & access","p/lms/steering":"Steering document","p/lms/context":"Context graphs",playbooks:"Playbooks","playbooks/release-readiness":"Playbook detail",skills:"Skills",agents:"Agents",connectors:"Connectors",models:"Model gateway",costs:"Cost & savings",traces:"Traces",audit:"Audit log","projects/new":"New project wizard","p/acme/w/W101":"Work item page"};
+async function loadCoverage(){
+  let c={};try{c=await (await fetch("/api/coverage")).json()}catch(e){}
+  const rows=Object.entries(c),box=$("#pane-coverage");
+  if(!rows.length){box.innerHTML='<div class="empty"><b>No coverage data yet</b>Run the "every safe button" tests (keyword: every_safe_button) to fill this in.</div>';return}
+  const cl=rows.reduce((a,[,v])=>a+v.clicked,0),sk=rows.reduce((a,[,v])=>a+v.skipped,0);
+  box.innerHTML=`<div style="padding:18px 18px 4px"><div class="hstats">
+    <div class="hstat"><span>Pages crawled</span><b>${rows.length}</b><small>every button on each page</small></div>
+    <div class="hstat"><span>Buttons clicked</span><b class="passed">${cl}</b><small>safe, view-only controls</small></div>
+    <div class="hstat"><span>Skipped on purpose</span><b class="skipped">${sk}</b><small>would change data or cost money</small></div>
+    <div class="hstat"><span>Safety net</span><b class="passed" style="font-size:15px;line-height:1.3">POST/PUT/DELETE blocked</b><small>run fails if any slips through</small></div></div></div>
+  <table><thead><tr><th>Page</th><th>Clicked</th><th>Skipped (not clicked, on purpose)</th></tr></thead><tbody>`+
+  rows.map(([k,v])=>`<tr><td><b>${PAGE_NAMES[k]||k}</b></td><td><span class="badge passed">${v.clicked}</span></td>
+    <td>${v.skipped?`<span class="badge skipped">${v.skipped}</span> <span class="sub">${(v.skipped_names||[]).slice(0,8).join(", ")}${(v.skipped_names||[]).length>8?" …":""}</span>`:"–"}</td></tr>`).join("")+"</tbody></table>";
+}
+
+// ---------- History ----------
+const histOpen=new Set();
+async function loadHistory(){
+  let h=[];try{h=await (await fetch("/api/history")).json()}catch(e){}
+  const box=$("#pane-history");
+  if(!h.length){box.innerHTML='<div class="empty"><b>No history yet</b>Finished runs are recorded here automatically, so you can see if quality is improving.</div>';return}
+  const counted=r=>r.passed+r.failed;
+  const rate=r=>counted(r)?Math.round(r.passed/counted(r)*100):null;
+  const verdict=r=>r.budget_hit?["stopped","Stopped: budget"]:r.failed?["failed",r.failed+" failed"]:(!r.passed&&r.other?["skipped","Only skipped"]:["passed","All passed"]);
+  const when=r=>new Date(r.started*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+  const fnName=id=>pretty(id.split("::")[1].split("[")[0]);
+  const runs=h.slice().reverse(), latest=runs[0], prev=runs[1];
+  const fc={};
+  h.forEach(r=>{(r.results?r.results.filter(x=>x.outcome==="failed").map(x=>x.id):(r.failures||[])).forEach(id=>{const n=fnName(id);fc[n]=(fc[n]||0)+1})});
+  const top=Object.entries(fc).sort((a,b)=>b[1]-a[1])[0];
+  const lr=rate(latest),pr=prev?rate(prev):null,delta=(lr!==null&&pr!==null)?lr-pr:null;
+  const trend=delta===null?["–","Not enough runs yet"]:delta>0?["▲ +"+delta+"%","Better than previous run"]:delta<0?["▼ "+delta+"%","Worse than previous run"]:["＝ same","Same as previous run"];
+  const lv=verdict(latest);
+  const tiles=`<div class="hstats">
+    <div class="hstat"><span>Latest run</span><b class="${lv[0]}">${lv[1]}</b><small>${when(latest)}</small></div>
+    <div class="hstat"><span>Trend</span><b class="${delta<0?"failed":delta>0?"passed":""}">${trend[0]}</b><small>${trend[1]}</small></div>
+    <div class="hstat"><span>Runs recorded</span><b>${h.length}</b><small>last 30 are kept</small></div>
+    <div class="hstat"><span>Fails most often</span><b style="font-size:15px;line-height:1.3">${top?top[0]:"Nothing failed 🎉"}</b><small>${top?top[1]+" run(s)":"in recorded runs"}</small></div></div>`;
+  const bars=h.slice(-20).map(r=>{const v=verdict(r)[0],rt=rate(r);return `<div class="hbar ${v}" title="${when(r)} · ${verdict(r)[1]}${rt!==null?" · "+rt+"% pass":""}" style="height:${rt===null?10:Math.max(8,rt*0.62)}px"></div>`}).join("");
+  const cards=runs.map((r,i)=>{
+    const v=verdict(r),rt=rate(r),p=runs[i+1],pr2=p?rate(p):null,d=(rt!==null&&pr2!==null)?rt-pr2:null;
+    const dtxt=d===null?"":d>0?`<span style="color:var(--ok)">▲ +${d}%</span>`:d<0?`<span style="color:var(--bad)">▼ ${d}%</span>`:`<span class="sub">＝ same</span>`;
+    const failedList=r.results?r.results.filter(x=>x.outcome==="failed"):null;
+    const names=[...new Set((r.failures||[]).map(fnName))];
+    const sentence=`${r.passed} passed${r.failed?`, <b style="color:var(--bad)">${r.failed} failed</b>`:""}${r.other?`, ${r.other} skipped/known`:""} in ${fmt(r.duration)}.${names.length?` Failed: <b>${names.slice(0,4).join(", ")}${names.length>4?" …":""}</b>`:""}`;
+    const open=histOpen.has(r.started)||(i===0&&r.failed&&!histOpen.size);
+    let body="";
+    if(r.budget_hit)body+=`<div class="why"><span class="kind" style="color:var(--bad);background:var(--bad-soft)">Budget limit</span><div class="w1">Run automatically stopped because spend crossed ₹${r.budget_hit.budget} (spent ≈ ₹${r.budget_hit.spent}).</div></div>`;
+    if(failedList&&failedList.length){
+      body+=`<h4>Why it failed</h4>`+failedList.map(f=>{const nm=f.id.split("::")[1],m=nm.match(/\[(.*)\]/),pp=m?m[1].split("-"):[];
+        return `<div class="fcard"><div class="fh"><b>${pretty(nm.split("[")[0])}</b>${pp.length>1?` <span class="sub">· ${pp.slice(1).join("-")}</span>`:""} <span class="br">${pp[0]||""}</span></div>${whyBox(f.error)}${f.shot?`<a href="${f.shot}" target="_blank"><img src="${f.shot}" alt="screenshot at failure"></a>`:""}</div>`}).join("");
+    }else if(!r.results&&names.length){
+      body+=`<h4>Failed tests</h4><div class="sub">${names.join(", ")}</div><div class="sub" style="margin-top:6px">Detailed reasons were not saved for this older run.</div>`;
+    }
+    if(r.results){
+      body+=`<details class="allt"><summary>All ${r.results.length} tests in this run</summary><table><tbody>`+
+        r.results.map(x=>{const nm=x.id.split("::")[1],m=nm.match(/\[(.*)\]/),pp=m?m[1].split("-"):[];
+          return `<tr><td>${pretty(nm.split("[")[0])}${pp.length>1?` <span class="sub">· ${pp.slice(1).join("-")}</span>`:""}<div class="sub" style="font-size:11.5px">📄 ${x.id.split("::")[0]}</div></td><td><span class="br">${pp[0]||""}</span></td><td><span class="badge ${x.outcome}">${x.outcome}</span></td><td class="sub">${x.duration}s</td></tr>`}).join("")+`</tbody></table></details>`;
+    }
+    const cost=r.cost&&r.cost.done?`${rs(r.cost.delta)} · ${r.cost.calls} model call(s)`:"cost not measured";
+    return `<details class="hcard ${v[0]}" data-k="${r.started}" ${open?"open":""}>
+      <summary><span class="vbadge ${v[0]}">${v[1]}</span>
+        <div class="hmain"><b>${when(r)}</b><div class="hsum">${sentence}</div></div>
+        <div class="hmeta"><span class="br" style="font-weight:700">${esc((r.project&&r.project.name)||"PDLC")}</span>${r.browsers.map(b=>`<span class="br">${b}</span>`).join("")}<span class="br">${r.headed?"headed":"headless"}</span><span class="br">scope: ${r.scope}</span></div>
+        <div class="hnum">${rt===null?"–":rt+"%"}<small>${dtxt}</small></div></summary>
+      <div class="hbody"><div class="hfacts"><span>⏱ ${fmt(r.duration)}</span><span>💰 ${cost}</span><span>🧪 ${r.total} tests</span></div>${body||'<div class="sub">Everything passed. Nothing to fix. 🎉</div>'}</div></details>`}).join("");
+  box.innerHTML=`<div style="padding:18px 18px 0">${tiles}
+    <div class="sub" style="font-weight:700;margin:16px 0 8px;letter-spacing:.06em">PASS RATE · last ${Math.min(20,h.length)} runs <span style="font-weight:500">(green = all passed, red = failures, yellow = only skipped)</span></div>
+    <div class="hbars">${bars}</div></div>
+    <div class="hlist">${cards}</div>`;
+  $$(".hcard").forEach(d=>d.addEventListener("toggle",()=>{const k=+d.dataset.k;d.open?histOpen.add(k):histOpen.delete(k)}));
+}
+$$(".filters .chip").forEach(c=>c.onclick=()=>{$$(".filters .chip").forEach(x=>x.classList.toggle("on",x===c));filter=c.dataset.f;if(last)render(last)});
+
+// explorer
+async function loadTests(){
+  const raw=await (await fetch("/api/tests?project="+encodeURIComponent(active))).json(), seen=new Set();
+  tests=raw.filter(t=>{const k=t.id.replace(/\[(chromium|firefox|webkit)-?/,"[");if(seen.has(k))return false;seen.add(k);return true});
+  const mods={};
+  tests.forEach(t=>{const f=fnOf(t.id);((mods[t.module]??={})[f]??={n:0,markers:t.markers}).n++});
+  const box=$("#explorer"); box.innerHTML="";
+  Object.entries(mods).forEach(([m,fns])=>{
+    const total=Object.values(fns).reduce((a,b)=>a+b.n,0);
+    const el=document.createElement("div");el.className="mod";
+    el.innerHTML=`<div class="mod-h"><input type="checkbox" data-mod="${m}"> ${m==="ai_e2e"?"AI E2E (paid)":m.replace(/_/g," ")}<small>${total} tests</small></div>`+
+      Object.entries(fns).map(([f,v])=>`<label class="fn" data-q="${f} ${m}"><input type="checkbox" data-fn="${f}" data-mod="${m}"><span class="sd" data-sd="${f}"></span><span class="nm" title="${f}">${pretty(f)}${v.n>1?` <small style="color:var(--muted)">×${v.n}</small>`:""}</span>${v.markers.filter(x=>x!=="xfail").map(x=>`<span class="tag ${x}">${x==="ai_e2e"?"AI ₹ paid":x}</span>`).join("")}${v.markers.includes("xfail")?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</label>`).join("");
+    box.appendChild(el);
+  });
+  box.onchange=e=>{
+    const i=e.target;
+    if(i.dataset.fn){i.checked?selected.add(i.dataset.fn):selected.delete(i.dataset.fn)}
+    else if(i.dataset.mod){$$(`input[data-fn][data-mod="${i.dataset.mod}"]`).forEach(c=>{c.checked=i.checked;i.checked?selected.add(c.dataset.fn):selected.delete(c.dataset.fn)})}
+    $("#sel-note").textContent=selected.size?`${selected.size} test function(s) selected — only these will run.`:"Nothing ticked below → runs the whole scope.";
+  };
+}
+$("#fq").oninput=e=>{const q=e.target.value.toLowerCase();$$(".fn").forEach(f=>f.style.display=f.dataset.q.toLowerCase().includes(q)?"":"none")};
+
+$("#csv").onclick=()=>{if(!last||!last.results.length)return alert("Run tests first");
+  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const csv=["test,browser,result,seconds,error"].concat(last.results.map(r=>{const m=r.id.match(/\[(.*?)(-|\])/);return [r.id,m?m[1]:"",r.outcome,r.duration,r.error].map(q).join(",")})).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));a.download="qa-results.csv";a.click()};
+// live view
+let liveTimer=null;
+async function liveTick(){
+  try{const m=await (await fetch("/api/live")).json();
+    $("#ltest").textContent=m.test?m.test.replace("tests/","").replace("::"," › "):"Start a run to see the site being tested";
+    const run=m.state==="running";const st=$("#lstate");st.className="pill "+(run?"run":"idle");st.lastElementChild.textContent=run?"Live":"Idle";
+    if(m.ts){const img=$("#lframe");img.onload=()=>{img.style.display="block";$("#lempty").style.display="none"};img.src="/reports/live/frame.jpg?"+Date.now()}
+  }catch(e){}
+}
+$("#watch").onclick=()=>{const l=$("#live");l.hidden=false;l.style.display="grid";liveTick();liveTimer=setInterval(liveTick,450)};
+const closeLive=()=>{$("#live").style.display="none";clearInterval(liveTimer)};
+$("#lclose").onclick=closeLive;$("#live").onclick=e=>{if(e.target.id==="live")closeLive()};
+// run / stop
+$("#run").onclick=async()=>{
+  const cfg={browsers:$$("#browsers .on").map(b=>b.dataset.v),headed:$("#mode .on").dataset.v==="headed",
+    project:active,marker:$("#marker").value,reruns:+$("#reruns").value,keyword:$("#kw").value.trim(),
+    ai:$("#ai .on").dataset.v==="on",budget:+$("#budget").value||0};
+  if(cfg.ai&&!confirm(`AI tests ON: real agents will run and cost money.
+Run stops automatically after ₹${cfg.budget}. Continue?`))return;
+  if(selected.size){cfg.keyword=[...selected].join(" or ")}
+  last=null;$("#results").innerHTML='<div class="empty"><b>Starting…</b>Launching browser(s)</div>';
+  $$("[data-sd]").forEach(s=>s.className="sd");
+  const r=await fetch("/api/run",{method:"POST",body:JSON.stringify(cfg)});
+  if(!r.ok)alert((await r.json()).message);
+};
+$("#stop").onclick=()=>fetch("/api/stop",{method:"POST",body:"{}"});
+
+// render
+function rs(v){return "₹"+Number(v).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
+function costTxt(c,run){if(!c||!c.available)return "–";if(!c.done)return run?"…":"–";return rs(c.delta)}
+function costSub(c,run){if(!c||!c.available)return active==="pdlc"?"site spend not readable":"AI cost not tracked here";if(!c.done)return run?"measuring…":"";return c.calls?`${c.calls} model call(s) on the site`:"UI-only run · no AI calls"}
+function fmt(s){return s>=60?Math.floor(s/60)+"m "+(s%60).toFixed(0)+"s":s.toFixed(1)+"s"}
+function render(d){
+  last=d;const R=d.results;
+  const c={passed:0,failed:0,other:0};R.forEach(r=>r.outcome==="passed"?c.passed++:r.outcome==="failed"?c.failed++:c.other++);
+  const total=R.length, pct=total?Math.round(c.passed/total*100):0;
+  const el=((d.finished||Date.now()/1000)-(d.started||Date.now()/1000));
+  $("#kpis").innerHTML=[["Total",total,""],["Passed",c.passed,"ok"],["Failed",c.failed,"bad"],["Skipped / known",c.other,"warn"],["Duration",d.started?fmt(el):"–",""],["Model cost",costTxt(d.cost,d.running),"", costSub(d.cost,d.running)]]
+    .map(([l,v,k,sub])=>`<div class="card kpi ${k}"><b>${v}</b><span>${l}</span>${sub?`<small>${sub}</small>`:""}</div>`).join("");
+  const dn=$("#donut");dn.style.setProperty("--p",total?c.passed/total*100:0);dn.style.setProperty("--q",total?c.failed/total*100:0);dn.dataset.t=total?pct+"%":"–";
+  const expected=expectedCount(d.config);
+  const prog=d.running?Math.min(99,expected?Math.round(total/expected*100):50):(total?100:0);
+  $("#pbar").style.width=prog+"%";
+  $("#ptext").textContent=d.running?`Running… ${total}${expected?" / ~"+expected:""} tests done`:(total?(c.failed?`Finished with ${c.failed} failure(s)`:"All tests passed 🎉"):"Ready to run");
+  $("#ptime").textContent=d.started?fmt(el):"0.0s";
+  if(d.budget_hit){$("#ptext").textContent=`Stopped: budget ₹${d.budget_hit.budget} crossed (spent ≈ ₹${d.budget_hit.spent})`}
+  $("#pnote").textContent=d.running?`Browsers: ${(d.config.browsers||[]).join(", ")} · ${d.config.headed?"headed":"headless"}`:"Pick browsers, press Run, and results stream in live.";
+  const st=$("#state");st.className="pill "+(d.running?"run":"idle");st.lastElementChild.textContent=d.running?"Running":"Idle";
+  $("#run").disabled=d.running;$("#stop").hidden=!d.running;
+  if(d.report&&!d.running){$("#report").hidden=false;$("#report").href=d.report}
+  // explorer dots
+  const agg={};R.forEach(r=>{const f=fnOf(r.id);agg[f]=agg[f]==="failed"||r.outcome==="failed"?"failed":(agg[f]&&agg[f]!=="passed"?agg[f]:r.outcome)});
+  $$("[data-sd]").forEach(s=>{const a=agg[s.dataset.sd];if(a)s.className="sd "+a});
+  // table
+  const rows=R.filter(r=>filter==="all"||(filter==="other"?!["passed","failed"].includes(r.outcome):r.outcome===filter))
+    .sort((a,b)=>(b.outcome==="failed")-(a.outcome==="failed")||a.id.localeCompare(b.id));
+  const sig=JSON.stringify([rows.map(r=>[r.id,r.outcome,r.artifacts?1:0]),filter,total]);
+  if(sig!==lastSig){lastSig=sig;
+  if(!rows.length){$("#results").innerHTML=`<div class="empty"><b>${total?"Nothing in this filter":"No results yet"}</b>${total?"":"Run the suite to see pass/fail per test, with screenshots on failure."}</div>`;}
+  else $("#results").innerHTML="<table><thead><tr><th>Test</th><th>Browser</th><th>Result</th><th>Time</th></tr></thead><tbody>"+rows.map((r,i)=>{
+    const [file,name]=r.id.split("::");const m=name.match(/\[(.*)\]/);const parts=m?m[1].split("-"):[];const br=parts[0]||"";const param=parts.slice(1).join("-");
+    const base=pretty(name.split("[")[0])+(param?` · <span style="color:var(--muted)">${param}</span>`:"");
+    const a=r.artifacts||{};
+    return `<tr class="${r.outcome==="failed"?"fail":""}" data-i="${i}"><td><b>${base}</b><div class="sub">${file.replace("tests/","")}</div></td><td><span class="br">${br}</span></td><td><span class="badge ${r.outcome}">${r.outcome}</span></td><td>${r.duration}s</td></tr>`+
+      (r.outcome==="failed"?`<tr class="detail" id="d${i}" ${openSet.has(r.id)?"":"hidden"}><td colspan="4">${whyBox(r.error)}${a.screenshot?`<img src="${a.screenshot}" alt="failure screenshot">`:""}<div style="margin-top:10px">${a.video?`<a href="${a.video}" target="_blank">▶ Video</a>`:""}${a.trace?`<a href="${a.trace}">⬇ Trace</a> <code class="k">playwright show-trace reports${a.trace.replace("/reports","")}</code>`:""}</div></td></tr>`:"");
+  }).join("")+"</tbody></table>";
+  $$("tr.fail").forEach(t=>t.onclick=()=>{const id=rows[t.dataset.i].id;openSet.has(id)?openSet.delete(id):openSet.add(id);$("#d"+t.dataset.i).hidden=!openSet.has(id)});
+  }
+  const con=$("#console"),atEnd=con.scrollTop+con.clientHeight>con.scrollHeight-40;
+  if((d.log||"")!==lastLog){lastLog=d.log||"";con.textContent=lastLog||"Waiting…";if(atEnd)con.scrollTop=con.scrollHeight}
+}
+function esc(s){return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function expectedCount(cfg){
+  if(!cfg||!cfg.browsers)return 0;
+  const sel=cfg.keyword&&selected.size?tests.filter(t=>selected.has(fnOf(t.id))):tests.filter(t=>!cfg.marker||t.markers.includes(cfg.marker));
+  return cfg.keyword&&!selected.size?0:sel.length*cfg.browsers.length;
+}
+async function poll(){
+  try{const d=await (await fetch("/api/status")).json();render(d);updateBanner(d);
+    if(wasRunning&&!d.running){refreshRcnt();if(!$("#pane-history").hidden)loadHistory()}
+    wasRunning=d.running}catch(e){}
+  setTimeout(poll,wasRunning?1000:2500);
+}
+initApp();
+</script>
+</body>
+</html>
