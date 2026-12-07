@@ -3,10 +3,11 @@
 # Do not set SMTP_* secrets here, so nobody can send mail through it.
 services:
   - type: web
-    name: xccelera-qa-studio
+    name: qa-pdlc   # becomes https://qa-pdlc.onrender.com (if the name is free)
     runtime: docker
-    # Chromium needs memory. 2 GB or more is recommended; check Render's current plans and prices.
-    plan: standard
+    # Free plan: 512 MB RAM, sleeps when idle (first request after a sleep is slow), no persistent disk.
+    # If runs get killed for memory, move to a paid plan with 2 GB or more.
+    plan: free
     healthCheckPath: /api/info
     autoDeploy: false
     envVars:
