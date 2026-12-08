@@ -113,6 +113,7 @@ details.hcard>summary:hover{background:var(--bg);border-radius:14px}
 .pcard h3{margin:0;font-size:16px}.pcard .u{color:var(--muted);font-size:12.5px;word-break:break-all}
 .pcard.act{outline:2px solid var(--brand)}
 .pstate{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;display:inline-block;width:fit-content}
+.pstate.queued{background:var(--warn-soft);color:var(--warn)}
 .pstate.ready{background:var(--ok-soft);color:var(--ok)}.pstate.crawling,.pstate.generating{background:var(--brand-soft);color:var(--brand)}.pstate.failed{background:var(--bad-soft);color:var(--bad)}
 .pact{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .sbtn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:6px 12px;font-weight:600;font-size:12.5px}
@@ -139,6 +140,7 @@ pre.code{background:var(--console);color:var(--console-ink);border-radius:12px;p
 .kpi.ok b{color:var(--ok)} .kpi.bad b{color:var(--bad)} .kpi.warn b{color:var(--warn)}
 .prog{display:flex;align-items:center;gap:22px;padding:18px}
 .donut{--p:0;width:96px;height:96px;border-radius:50%;background:conic-gradient(var(--ok) calc(var(--p)*1%),var(--bad) 0 calc(var(--q,0)*1% + var(--p)*1%),var(--line) 0);display:grid;place-items:center;flex:none}
+.donut.run{background:conic-gradient(var(--brand) calc(var(--g,0)*1%),var(--line) 0)}
 .donut::after{content:attr(data-t);width:70px;height:70px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-weight:800;font-size:18px}
 .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--brand),var(--brand2));transition:width .3s}
@@ -240,7 +242,7 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
       <button class="sbtn pri" id="bnopen">✉ Review & email report</button></div>
     <section class="kpis" id="kpis"></section>
     <section class="card prog">
-      <div class="donut" id="donut" data-t="–"></div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:none"><div class="donut" id="donut" data-t="–"></div><div class="sub" id="dlabel" style="font-size:11px;font-weight:700;letter-spacing:.06em">PASS RATE</div></div>
       <div class="info">
         <div class="t"><span id="ptext">Ready to run</span><span id="ptime">0.0s</span></div>
         <div class="bar"><i id="pbar"></i></div>
@@ -396,8 +398,8 @@ async function loadProjects(){
   $("#projsel").innerHTML=projects.map(p=>`<option value="${p.id}" ${p.job.state!=="ready"?"disabled":""}>${esc(p.name)}${p.job.state!=="ready"?" (preparing…)":""}</option>`).join("");
   $("#pcnt").textContent=projects.length;
   setActive(projects.some(p=>p.id===active)?active:"pdlc",false);
-  $("#plist").innerHTML=projects.map(p=>{const j=p.job||{},busy=["crawling","generating"].includes(j.state);
-    const st=busy?`<span class="pstate ${j.state}">⏳ ${j.state==="crawling"?"Reading site":"Writing tests"}${j.pages?` · ${j.pages} page(s)`:""}</span><div class="sub">${esc(j.msg||"")}</div>`
+  $("#plist").innerHTML=projects.map(p=>{const j=p.job||{},busy=["queued","crawling","generating"].includes(j.state);
+    const st=busy?`<span class="pstate ${j.state}">⏳ ${j.state==="queued"?"Queued":j.state==="crawling"?"Reading site":"Writing tests"}${j.pages?` · ${j.pages} page(s)`:""}</span><div class="sub">${esc(j.msg||"")}</div>`
       :j.state==="failed"?`<span class="pstate failed">✖ Failed</span><div class="sub">${esc(j.error||"")}</div>`
       :`<span class="pstate ready">✔ Ready${j.pages?` · ${j.pages} pages`:""}${j.tests?` · ${j.tests} tests`:""}</span>`;
     return `<div class="card pcard ${p.id===active?"act":""}"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}${p.id===active?'<span class="br" style="color:var(--brand)">active</span>':""}</h3>
@@ -407,7 +409,7 @@ async function loadProjects(){
       ${!p.builtin&&!busy?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button>`:""}
       ${!p.builtin?`<button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}</div></div>`}).join("");
   clearTimeout(projTimer);
-  if(projects.some(p=>["crawling","generating"].includes((p.job||{}).state)))projTimer=setTimeout(loadProjects,2000);
+  if(projects.some(p=>["queued","crawling","generating"].includes((p.job||{}).state)))projTimer=setTimeout(loadProjects,2000);
 }
 $("#plist").onclick=async e=>{
   const b=e.target.closest("[data-a]");if(!b)return;const id=b.dataset.id,a=b.dataset.a;
@@ -629,11 +631,14 @@ function render(d){
   const el=((d.finished||Date.now()/1000)-(d.started||Date.now()/1000));
   $("#kpis").innerHTML=[["Total",total,""],["Passed",c.passed,"ok"],["Failed",c.failed,"bad"],["Skipped / known",c.other,"warn"],["Duration",d.started?fmt(el):"–",""],["Model cost",costTxt(d.cost,d.running),"", costSub(d.cost,d.running)]]
     .map(([l,v,k,sub])=>`<div class="card kpi ${k}"><b>${v}</b><span>${l}</span>${sub?`<small>${sub}</small>`:""}</div>`).join("");
-  const dn=$("#donut");dn.style.setProperty("--p",total?c.passed/total*100:0);dn.style.setProperty("--q",total?c.failed/total*100:0);dn.dataset.t=total?pct+"%":"–";
+  const dn=$("#donut");dn.style.setProperty("--p",total?c.passed/total*100:0);dn.style.setProperty("--q",total?c.failed/total*100:0);
   const expected=expectedCount(d.config);
-  const prog=d.running?Math.min(99,expected?Math.round(total/expected*100):50):(total?100:0);
+  const prog=d.running?Math.min(99,expected?Math.round(total/expected*100):35):(total?100:0);
+  dn.classList.toggle("run",!!d.running);
+  if(d.running){dn.style.setProperty("--g",expected?prog:0);dn.dataset.t=expected?prog+"%":"…";$("#dlabel").textContent=expected?"PROGRESS":"RUNNING"}
+  else{dn.dataset.t=total?pct+"%":"–";$("#dlabel").textContent="PASS RATE"}
   $("#pbar").style.width=prog+"%";
-  $("#ptext").textContent=d.running?`Running… ${total}${expected?" / ~"+expected:""} tests done`:(total?(c.failed?`Finished with ${c.failed} failure(s)`:"All tests passed 🎉"):"Ready to run");
+  $("#ptext").textContent=d.running?`Running… ${total}${expected?" / ~"+expected:""} tests done · ${c.passed} passed${c.failed?`, ${c.failed} failed`:""} so far`:(total?(c.failed?`Finished with ${c.failed} failure(s)`:"All tests passed 🎉"):"Ready to run");
   $("#ptime").textContent=d.started?fmt(el):"0.0s";
   if(d.budget_hit){$("#ptext").textContent=`Stopped: budget ₹${d.budget_hit.budget} crossed (spent ≈ ₹${d.budget_hit.spent})`}
   $("#pnote").textContent=d.running?`Browsers: ${(d.config.browsers||[]).join(", ")} · ${d.config.headed?"headed":"headless"}`:"Pick browsers, press Run, and results stream in live.";

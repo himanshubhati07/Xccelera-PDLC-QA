@@ -21,5 +21,9 @@ services:
         value: "1"
       - key: BLOCK_PRIVATE_URLS
         value: "1"
+      - key: LOW_MEMORY
+        value: "1"
+      - key: SEED_PROJECTS
+        value: "1"   # re-adds the projects in studio/seed_projects.json after every restart
     # History/projects/reports live on the container's disk and reset on every deploy/restart.
     # For persistence, add a Render Persistent Disk (paid) and point the data folders to it.

@@ -40,7 +40,10 @@ def browser_type_launch_args(browser_type_launch_args, pytestconfig, browser_nam
     headed = pytestconfig.getoption("headed") or not env_config.HEADLESS
     args = {**browser_type_launch_args, "headless": not headed}
     if browser_name == "chromium":      # Docker me /dev/shm chhota hota hai
-        args["args"] = [*args.get("args", []), "--disable-dev-shm-usage"]
+        extra = ["--disable-dev-shm-usage"]
+        if os.getenv("LOW_MEMORY") == "1":      # Render free (512 MB)
+            extra += ["--disable-gpu", "--disable-extensions", "--mute-audio"]
+        args["args"] = [*args.get("args", []), *extra]
     return args
 
 

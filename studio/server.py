@@ -22,6 +22,8 @@ REPORTS = ROOT / "reports"
 STUDIO = Path(__file__).resolve().parent
 GEN = ROOT / "generated"
 PROJECTS_FILE = STUDIO / "projects.json"
+SEED_FILE = STUDIO / "seed_projects.json"
+LOW_MEMORY = os.getenv("LOW_MEMORY") == "1"   # Render free (512 MB): ek waqt me ek hi bhaari kaam
 LIVE, COLLECTED, LOG = REPORTS / "live.jsonl", REPORTS / "collected.json", REPORTS / "run.log"
 HISTORY = REPORTS / "history.json"
 mimetypes.add_type("message/rfc822", ".eml")
@@ -61,6 +63,9 @@ def project_view(p):
     except (OSError, ValueError):
         job = {"state": "crawling", "msg": "Starting..."}
     proc = jobs.get(p["id"])
+    if job.get("state") == "queued":
+        v["job"] = job
+        return v
     if job.get("state") in ("crawling", "generating") and (
             (proc is not None and proc.poll() is not None) or time.time() - job.get("ts", 0) > 240):
         job = {"state": "failed", "error": "Generator stopped unexpectedly. Click Regenerate."}
@@ -95,6 +100,10 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:30] or "site"
 
 
+def autogen_busy() -> bool:
+    return any(pr.poll() is None for pr in jobs.values())
+
+
 def start_autogen(p):
     (GEN / p["id"]).mkdir(parents=True, exist_ok=True)
     (GEN / p["id"] / "_status.json").write_text(json.dumps({"state": "crawling", "msg": "Starting...", "ts": time.time()}))
@@ -107,6 +116,8 @@ def start_autogen(p):
 
 def create_project(name, url):
     name = (name or "").strip()
+    if LOW_MEMORY and (running() or autogen_busy()):
+        return None, "Server is busy (a test run or another project is being prepared). Try again in a minute."
     if not name or not valid_url(url):
         return None, ("Enter a project name and a full public URL starting with http:// or https:// "
                       "(localhost / private addresses are blocked on this server).")
@@ -202,6 +213,8 @@ def start_run(cfg: dict):
     with lock:
         if running():
             return False, "Already running"
+        if LOW_MEMORY and autogen_busy():
+            return False, "A project is being prepared right now. Wait until it shows Ready, then run."
         pid = cfg.get("project") or "pdlc"
         proj = get_project(pid)
         if not proj:
@@ -222,7 +235,9 @@ def start_run(cfg: dict):
             args += ["--headed"]
         if cfg.get("slowmo"):
             args += ["--slowmo", str(int(cfg["slowmo"]))]
-        args += ["--reruns", str(int(cfg.get("reruns", 1))), "-p", "no:logging"]
+        args += ["--reruns", str(int(cfg.get("reruns", 1))), "-p", "no:logging", "-v"]
+        if LOW_MEMORY:
+            args += ["--video", "off", "--tracing", "off"]    # screenshot on failure stays   # -v: live console me har test ka naam
         REPORTS.mkdir(exist_ok=True)
         ai = bool(cfg.get("ai")) and pid == "pdlc"
         state["project"] = {"id": proj["id"], "name": proj["name"], "url": proj["url"]}
@@ -442,6 +457,8 @@ class Handler(BaseHTTPRequestHandler):
             p = get_project(body.get("id"))
             if not p or p.get("builtin"):
                 return self.js({"ok": False, "message": "Not found"}, 404)
+            if LOW_MEMORY and (running() or autogen_busy()):
+                return self.js({"ok": False, "message": "Server is busy, try again in a minute."}, 409)
             start_autogen(p)
             return self.js({"ok": True})
         if path == "/api/projects/delete":
@@ -457,7 +474,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, b"{}")
 
 
+def bootstrap_seeds():
+    """Render free plan: disk restart par saaf ho jati hai. Seed projects ko wapas jodo aur unke tests
+    dobara banao (ek-ek karke, run ke beech me nahi). Sirf SEED_PROJECTS=1 par chalta hai."""
+    if os.getenv("SEED_PROJECTS") != "1":
+        return
+    try:
+        seeds = json.loads(SEED_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    projects = load_projects()
+    known = {p["id"] for p in projects}
+    added = [dict(s, created=time.time()) for s in seeds if s["id"] not in known and valid_url(s["url"])]
+    if added:
+        save_extra(projects + added)
+    pending = [p for p in load_projects() if not p.get("builtin")
+               and not (GEN / p["id"] / "test_auto.py").exists()]
+    for p in pending:
+        (GEN / p["id"]).mkdir(parents=True, exist_ok=True)
+        (GEN / p["id"] / "_status.json").write_text(
+            json.dumps({"state": "queued", "msg": "Queued: rebuilding tests after a server restart", "ts": time.time()}))
+
+    def worker():
+        for p in pending:
+            while running():            # chalte test run ke beech me crawl nahi
+                time.sleep(5)
+            start_autogen(p)
+            jobs[p["id"]].wait()
+    if pending:
+        threading.Thread(target=worker, daemon=True).start()
+
+
 if __name__ == "__main__":
+    bootstrap_seeds()
     port = int(os.getenv("PORT", "8899"))          # Render PORT deta hai
     host = os.getenv("HOST", "127.0.0.1")          # server par HOST=0.0.0.0
     print(f"QA Studio running -> http://{host}:{port}   (Ctrl+C to stop)", flush=True)
