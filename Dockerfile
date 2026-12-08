@@ -15,6 +15,7 @@ ENV HOST=0.0.0.0 \
     BLOCK_PRIVATE_URLS=1 \
     LOW_MEMORY=1 \
     SEED_PROJECTS=1 \
+    AUTOGEN_TIME_CAP=300 \
     BASE_URL=https://pdlc-staging.xccelera.ai/ \
     PYTHONUNBUFFERED=1 \
     PYTHONUTF8=1

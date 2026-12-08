@@ -18,43 +18,94 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reports"
 
-RULES = [  # (regex, kind, what happened, suggested next step)
+RULES = [  # (regex, kind, what happened, suggested next step, in simple words, why it matters)
+    (r"without an? (accessible )?label|accessible label", "Accessibility issue",
+     "A form field (for example an email box) has no label.",
+     "Add a <label for=...> or aria-label=\"Email\" to the field. A placeholder alone is not enough.",
+     "Imagine a form with a box but no caption above it. A sighted person guesses what to type; a person who listens "
+     "to the screen with a screen reader only hears \"box\" and cannot tell what it is for.",
+     "People who are blind or have low vision cannot fill in the form. Some clients and audits reject sites that fail this rule."),
+    (r"without a name", "Accessibility issue",
+     "A button or link has no name for screen readers.", "Give icon-only buttons an aria-label, for example aria-label=\"Close\".",
+     "A button is only a small icon (like a cross or a gear) with no words. Sighted people understand it; someone using a screen reader only hears \"button\".",
+     "Screen-reader users cannot tell what the button does."),
+    (r"no visible <h1>|no <h1>", "Accessibility issue",
+     "The page has no main heading (<h1>).",
+     "Add one clear main heading that says what the page is about.",
+     "Every book has a title on its cover. This page has no title, so it is not clear what it is about.",
+     "Screen-reader users cannot tell what the page is for, and search engines understand the page less well."),
+    (r"failed requests|FAILED .*\.(svg|png|jpg|js|css)", "Product bug",
+     "A picture or file the page asked for did not load (broken link, HTTP 404).",
+     "Fix the broken link, or host the file yourself so the page does not depend on another website.",
+     "The page asked another website for a logo, and the logo was not there (\"404 - not found\"). It is like a shop sign "
+     "that has fallen down: you see an empty or broken icon instead.",
+     "Users do not see the right logo and the page looks unfinished. If the other site changes more links, more things can break."),
+    (r"without alt", "Accessibility issue",
+     "Some images have no alt text.", "Give every image an alt=\"...\" (use alt=\"\" for purely decorative ones).",
+     "Alt text is a short caption that says what a picture shows.",
+     "Screen-reader users cannot understand the image, and nothing is shown if the image fails to load."),
+    (r"lang attribute|viewport", "Accessibility issue",
+     "A basic page setting is missing (language or mobile viewport).",
+     "Add <html lang=\"en\"> and <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
+     "The page never says which language it is in, or how to fit a phone screen.",
+     "Voice readers mispronounce the text, and the page can look tiny or broken on a phone."),
+    (r"JavaScript errors", "Product bug",
+     "The page threw a JavaScript error while loading.", "Open the browser console on that page and fix the error.",
+     "Behind every page a small program (JavaScript) makes the buttons work. That program stopped half-way.",
+     "A button or part of the page may stop working, and the user does not know why."),
+    (r"Broken links|returned HTTP", "Product bug",
+     "A link or page answered with an HTTP error.", "Fix or remove the broken link/page.",
+     "A link leads to a page that does not exist (\"Page not found\").",
+     "Users see an error page and trust the site less."),
+    (r"wider than a 375px", "UI issue",
+     "On a phone-width screen the page needs sideways scrolling.", "Fix the responsive layout for small screens.",
+     "On a small phone screen the page is wider than the screen, so you have to drag it left and right.",
+     "The page is hard and annoying to use on a phone."),
     (r"PermissionError|OSError|WinError", "Tool issue",
-     "The test tool itself hit a file/permission problem. Not a product bug.", "Re-run the test; report only if it repeats."),
+     "The test tool itself hit a file/permission problem. Not a product bug.", "Re-run the test; report only if it repeats.",
+     "The checking tool had trouble opening one of its own files. Nothing is wrong with the product.",
+     "No impact on the product. The test just needs to be run again."),
     (r"strict mode violation", "Probably a test issue",
      "The test's locator matched more than one element, so the test could not decide which to use.",
-     "Make the locator more specific. Not a product bug."),
-    (r"Page URL expected|to_have_url", "Possible product bug",
-     "After an action the page URL was different from what was expected.", "Check the navigation manually (wrong redirect?)."),
+     "Make the locator more specific. Not a product bug.",
+     "The test said \"click that button\" but there were several similar buttons, so it could not choose.",
+     "No impact on the product. Only the test needs fixing."),
     (r"Page title expected", "Possible product bug",
      "The page title is different from the one recorded when the test was generated.",
-     "Check whether the title was changed on purpose; if yes, regenerate the project's tests."),
+     "Check whether the title was changed on purpose; if yes, regenerate the project's tests.",
+     "The name shown on the browser tab is not the same as when the test was created.",
+     "If the title changed by mistake, bookmarks and search results will show the wrong name."),
+    (r"Page URL expected|to_have_url", "Possible product bug",
+     "After an action the page URL was different from what was expected.", "Check the navigation manually (wrong redirect?).",
+     "After pressing a button or link, the page did not go where it should.", "Users land on the wrong page, or nothing happens."),
     (r"Timeout", "Possible product bug / slow environment",
-     "The page or element did not appear in time.", "Re-run once; if it repeats, check page load performance."),
+     "The page or element did not appear in time.", "Re-run once; if it repeats, check page load performance.",
+     "The test waited, but the page (or that part of it) never showed up in time, like waiting for a lift.",
+     "If it keeps happening, users will find the site slow or stuck."),
     (r"to_have_count|resolved to \d+ elements", "Possible product bug",
-     "The number of items on screen is different from expected.", "Compare with the product data; update test if the data legitimately changed."),
+     "The number of items on screen is different from expected.",
+     "Compare with the product data; update the test if the data legitimately changed.",
+     "The page shows more or fewer items than it should.", "If items are missing, users get incomplete data."),
     (r"to_be_disabled|to_be_enabled|to_be_checked", "Possible product bug",
-     "A button/checkbox is in a different state (enabled/disabled, on/off) than expected.", "Check the validation rule manually."),
+     "A button/checkbox is in a different state (enabled/disabled, on/off) than expected.", "Check the validation rule manually.",
+     "A button or tick-box that should be switched off (or on) is the other way round.",
+     "Wrong input may go through, or the user cannot move forward."),
     (r"to_have_text|to_contain_text|to_have_value|to_have_attribute", "Possible product bug",
-     "A text or value on screen is different from expected.", "Compare with the expected content."),
+     "A text or value on screen is different from expected.", "Compare with the expected content.",
+     "The words shown on screen are not the ones that should be there.", "Users may see wrong or outdated information."),
     (r"element\(s\) not found|to_be_visible|waiting for get_by", "Possible product bug",
-     "An expected element or text was not found on the page.", "Open the page and check whether it is missing or renamed."),
-    (r"JavaScript errors", "Product bug",
-     "The page threw a JavaScript error while loading.", "Open the browser console on that page and fix the error."),
-    (r"without alt|accessible label|lang attribute|viewport", "Accessibility / quality issue",
-     "A basic accessibility or mobile-friendliness check failed.", "Fix the markup (alt text / labels / lang / viewport)."),
-    (r"Broken links|returned HTTP", "Product bug",
-     "A page or link answered with an HTTP error.", "Fix or remove the broken link/page."),
-    (r"wider than a 375px", "UI issue",
-     "On a phone-width screen the page needs sideways scrolling.", "Fix the responsive layout for small screens."),
+     "An expected element or text was not found on the page.", "Open the page and check whether it is missing or renamed.",
+     "The test looked for a button or text that should be on the page and could not find it.",
+     "If it is really missing, the user cannot complete that task."),
 ]
 
 
 def explain(err: str):
-    for rx, kind, why, fix in RULES:
+    """-> (kind, what happened, next step, in simple words, why it matters)"""
+    for rx, kind, why, fix, simple, impact in RULES:
         if re.search(rx, err or "", re.I):
-            return kind, why, fix
-    return "Needs a look", "See the technical error below.", "Open the screenshot / trace and reproduce manually."
+            return kind, why, fix, simple, impact
+    return ("Needs a look", "See the technical error below.", "Open the screenshot / trace and reproduce manually.", "", "")
 
 
 def pretty(nodeid: str) -> str:
@@ -95,16 +146,18 @@ def build(entry: dict, to: str = "") -> dict:
     if not fails:
         t.append("No issues found in this run.")
     for i, f in enumerate(fails, 1):
-        kind, why, fix = explain(f.get("error", ""))
-        t += [f"ISSUE {i}: {pretty(f['id'])}  [{kind}]", f"  What happened : {why}", f"  Next step     : {fix}",
-              f"  Technical     : {(f.get('error') or '').strip()[:300]}",
+        kind, why, fix, simple, impact = explain(f.get("error", ""))
+        t += [f"ISSUE {i}: {pretty(f['id'])}  [{kind}]", f"  What happened : {why}"]
+        if simple:
+            t += [f"  In simple words: {simple}", f"  Why it matters: {impact}"]
+        t += [f"  Next step     : {fix}", f"  Technical     : {(f.get('error') or '').strip()[:300]}",
               f"  Reproduce     : pytest \"{f['id']}\"", ""]
     t += ["-- Generated by Xccelera QA Studio"]
     text = "\n".join(t)
 
     # ---------- html (images as data URI for browser view, cid for eml)
     def card(i, f, img_src):
-        kind, why, fix = explain(f.get("error", ""))
+        kind, why, fix, simple, impact = explain(f.get("error", ""))
         color = "#b42318" if "bug" in kind.lower() or "issue" in kind.lower() and "test" not in kind.lower() else "#b54708"
         im = f'<div style="margin-top:10px"><img src="{img_src}" alt="screenshot" style="max-width:560px;width:100%;border:1px solid #d0d5dd;border-radius:8px"></div>' if img_src else ""
         return f"""<div style="border:1px solid #e4e7ec;border-left:5px solid {color};border-radius:10px;padding:14px 16px;margin:12px 0;background:#fff">
@@ -112,7 +165,9 @@ def build(entry: dict, to: str = "") -> dict:
 <div style="margin:6px 0"><span style="background:#fef3f2;color:{color};font-weight:700;font-size:12px;padding:2px 9px;border-radius:99px">{html.escape(kind)}</span>
 <span style="color:#667085;font-size:12px;margin-left:8px">{html.escape(file_of(f['id']))}</span></div>
 <div style="color:#101828"><b>What happened:</b> {html.escape(why)}</div>
-<div style="color:#101828;margin-top:3px"><b>Suggested next step:</b> {html.escape(fix)}</div>
+{('<div style="color:#101828;margin-top:6px"><b>In simple words:</b> ' + html.escape(simple) + '</div>') if simple else ''}
+{('<div style="color:#101828;margin-top:6px"><b>Why it matters:</b> ' + html.escape(impact) + '</div>') if impact else ''}
+<div style="color:#101828;margin-top:6px"><b>Suggested next step:</b> {html.escape(fix)}</div>
 <div style="margin-top:8px;font:12px Consolas,monospace;background:#f2f4f7;border-radius:8px;padding:8px 10px;white-space:pre-wrap;color:#b42318">{html.escape((f.get('error') or '').strip()[:400])}</div>
 <div style="margin-top:8px;font:12px Consolas,monospace;color:#475467">Reproduce: pytest "{html.escape(f['id'])}"</div>{im}</div>"""
 

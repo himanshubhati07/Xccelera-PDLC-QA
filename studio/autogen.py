@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urljoin, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_PAGES, MAX_DEPTH, TIME_CAP = 15, 2, 120
+MAX_PAGES, MAX_DEPTH, TIME_CAP = 15, 2, int(os.getenv("AUTOGEN_TIME_CAP", "120"))
 SKIP_EXT = (".pdf", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".mp4", ".css", ".js", ".xml")
 
 PAGE_JS = """() => {

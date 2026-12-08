@@ -17,7 +17,7 @@ class HomePage(BasePage):
 
     def load(self):
         self.open()
-        expect(self.heading).to_contain_text("What needs doing on")
+        expect(self.heading).to_contain_text("What needs doing on", timeout=15000)
 
     def nav_link(self, name: str):
         return self.main_nav.get_by_role("link", name=name).first

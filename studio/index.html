@@ -67,7 +67,7 @@ select,input[type=text]{width:100%;padding:9px 11px;border:1px solid var(--line)
 .sd.passed{background:var(--ok)} .sd.failed{background:var(--bad)} .sd.xfailed,.sd.skipped,.sd.xpassed{background:var(--warn)} .sd.running{background:var(--run);animation:pulse 1s infinite}
 .why{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}
 .why .kind{font-size:11px;font-weight:800;padding:2px 9px;border-radius:99px;display:inline-block;margin-bottom:6px}
-.why .w1{font-weight:600}.why .w2{color:var(--muted);margin-top:4px}
+.why .w1{font-weight:700;font-size:15px}.why .w2{margin-top:8px}.why .w3{margin-top:8px;color:var(--ink);line-height:1.5}
 details.raw{margin-top:8px}details.raw summary{cursor:pointer;color:var(--brand);font-weight:600;font-size:12.5px}
 .hstats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 @media(max-width:1200px){.hstats{grid-template-columns:repeat(2,1fr)}}
@@ -108,6 +108,9 @@ details.hcard>summary:hover{background:var(--bg);border-radius:14px}
 .actproj b{display:block;font-size:13px}.actproj span{color:var(--muted);word-break:break-all}
 @media(max-width:900px){.shell{flex-direction:column}.side{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.actproj{display:none}}
 .view{padding:22px 28px;max-width:1500px;margin:0 auto}
+.projbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 18px}
+.projbar h3{margin:0;font-size:18px}.projbar .u{color:var(--muted);font-size:12.5px;word-break:break-all}
+.pcard{cursor:pointer}.pcard:hover{box-shadow:0 0 0 2px var(--brand-soft),var(--shadow)}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;margin-top:18px}
 .pcard{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
 .pcard h3{margin:0;font-size:16px}.pcard .u{color:var(--muted);font-size:12.5px;word-break:break-all}
@@ -188,6 +191,7 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
   <div class="actproj"><span>ACTIVE PROJECT</span><b id="actname">Xccelera AI PDLC Suite</b><span id="acturl"></span></div>
 </nav>
 <div class="content">
+<div class="view" id="projbar" style="padding-bottom:0"></div>
 <main id="view-run">
   <div class="stack">
     <section class="card">
@@ -344,31 +348,71 @@ $("#ai").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$("#ai .chi
 $("#mode").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$("#mode .chip").forEach(c=>c.classList.toggle("on",c===b))};
 $$(".tab").forEach(t=>t.onclick=()=>{$$(".tab").forEach(x=>x.classList.toggle("on",x===t));$("#pane-results").hidden=t.dataset.t!=="results";$("#pane-log").hidden=t.dataset.t!=="log";$("#pane-history").hidden=t.dataset.t!=="history";$("#pane-coverage").hidden=t.dataset.t!=="coverage";if(t.dataset.t==="history")loadHistory();if(t.dataset.t==="coverage")loadCoverage()});
 
-// ---------- Plain-language reason for a failure ----------
+// ---------- Plain-language reason for a failure (written for non-technical readers) ----------
+// each rule: [pattern, short title, kind, what to do, "in simple words" (everyday analogy), "why it matters" (real people)]
 function explain(err){
   const e=err||"";
   const R=[
-    [/PermissionError|OSError|WinError/,"Tool ki apni file/permission ki dikkat aayi. Site ka bug nahi hai.","tool","Dobara run karo. Baar-baar aaye to batao."],
-    [/strict mode violation/,"Test ka locator ek se zyada elements se match hua, isliye test confuse ho gaya.","test","Ye site ka bug nahi, test ka locator aur specific karna padega."],
-    [/Page URL expected|to_have_url/,"Click ke baad page ka URL expected se alag aaya.","check","Navigation galat jagah gayi (site bug) ya route badal gaya (test update karo)."],
-    [/Page title expected/,"Page ka title wahi nahi hai jo test banate waqt record hua tha.","check","Title jaanboojh kar badla gaya ho to project ke tests Regenerate karo; nahi to ye site ka bug hai."],
-    [/Timeout/,"Page ya element time par nahi aaya (site slow ya atka hua).","check","Staging slow ho sakti hai. Dobara run karo; baar-baar ho to performance issue hai."],
-    [/to_have_count|resolved to \d+ elements/,"Items ki ginti expected se alag hai.","check","Data badla ho sakta hai (test update) ya items gayab hain (site bug)."],
-    [/to_be_disabled|to_be_enabled|to_be_checked/,"Button/checkbox ki state (enabled-disabled ya on-off) expected se alag hai.","check","Validation rule badla ya bug hai. Page par khud check karo."],
-    [/to_have_text|to_contain_text|to_have_value|to_have_attribute/,"Text ya value expected se alag dikhi.","check","Content badla (test update karo) ya galat dikh raha hai (site bug)."],
-    [/element\(s\) not found|to_be_visible|waiting for get_by/,"Page par ye element/text mila hi nahi, ya time par nahi aaya.","check","Page khud kholkar dekho. Element hai par naam badla to test update karo; gayab hai to site ka bug."],
+    [/without an? (accessible )?label|accessible label/,"Form field ka label nahi hai","site","Field ke saath <label for=\"...\"> ya aria-label=\"Email\" lagao. Sirf placeholder (halka likha hua) kaafi nahi hota.",
+      "Socho ek form me ek box hai par uske upar koi naam likha nahi (jaise 'Email'). Dekhne wala andaza laga leta hai, par jo insaan screen ko awaaz se sunta hai (screen reader), use sirf 'box' sunai deta hai, ye nahi ki isme kya likhna hai.",
+      "Nabeena ya kam dekhne wale log ye form bhar nahi paate. Kai companies aur audits accessibility ke is niyam par site ko reject bhi kar deti hain."],
+    [/without a name/,"Button/link ka naam nahi hai","site","Har icon-wale button par aria-label=\"...\" lagao (jaise aria-label=\"Close\").",
+      "Ek button sirf ek chhota icon hai (jaise ✕ ya gear), uspar koi shabd nahi likha. Dekhne wale samajh jate hain, par awaaz se sunne wale ko sirf 'button' sunai deta hai.",
+      "Screen-reader use karne wale ko pata nahi chalta ki wo button kya karega."],
+    [/no visible <h1>|no <h1>/,"Page ka mukhya title (heading) nahi hai","site","Page par ek mukhya heading (<h1>) jodo jo bataye ki ye page kis baare me hai.",
+      "Har kitab ke cover par ek naam hota hai. Is page par wo naam (main heading) hi nahi hai, to pata nahi chalta ki ye kis baare me hai.",
+      "Screen reader se use karne wale ko page ka matlab samajh nahi aata, aur Google jaise search engine bhi page ko theek se nahi samajh paate."],
+    [/failed requests|FAILED .*\.(svg|png|jpg|js|css)/,"Ek picture/file load nahi hui (toota hua link)","site","Toota hua link theek karo, ya file ko apne server par rakho taaki bahari website par nirbhar na rehna pade.",
+      "Page ne kisi doosri website se ek logo/picture manga, par wahan wo mili hi nahi ('404 - not found'). Jaise ghar ke bahar ka board gir gaya ho, us jagah khaali ya toota hua icon dikhta hai.",
+      "Users ko us jagah sahi logo nahi dikhega, site adhuri lagti hai. Doosri website ka link badalne par kabhi bhi aur cheezein bhi toot sakti hain."],
+    [/without alt/,"Image ka alt text nahi hai","site","Har image par alt=\"...\" likho (sirf sajawat wali image par alt=\"\").",
+      "Alt text image ka chhota 'caption' hota hai jo batata hai ki tasveer me kya hai.",
+      "Screen reader wale image ko samajh nahi paate, aur image na khule to bhi kuch likha nahi dikhta."],
+    [/lang attribute|meta name=viewport|no <meta/,"Page ki basic setting adhuri hai","site","<html lang=\"en\"> aur <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> jodo.",
+      "Page ko ye bataya hi nahi gaya ki wo kis bhasha me hai, ya phone ki screen par kaise dikhna hai.",
+      "Awaaz se padhne wale tool galat uchcharan karte hain, aur phone par page chhota ya bigda hua dikh sakta hai."],
+    [/JavaScript errors/,"Page ke peeche ka program atak gaya","site","Browser console kholkar us page ka error dekho aur theek karo.",
+      "Page ke peeche ek program (JavaScript) chalta hai jo buttons aur hisson ko kaam karata hai. Wo beech me ruk gaya.",
+      "Koi button ya hissa kaam karna band kar sakta hai, aur user ko samajh nahi aata ki kya hua."],
+    [/Broken links|returned HTTP/,"Link ek aise page par le jata hai jo hai hi nahi","site","Toota hua link theek karo ya hata do.",
+      "Ek link par click karne par wo aisa page kholta hai jo exist hi nahi karta ('Page not found').",
+      "Users ko error page dikhta hai, aur site par bharosa kam hota hai."],
+    [/wider than a 375px/,"Phone par page screen se bada hai","site","Mobile layout theek karo (koi cheez screen se chaudi hai).",
+      "Phone ki chhoti screen par page poora nahi samata, isliye daayen-baayen khiskana padta hai.",
+      "Phone par site use karna mushkil aur khisiyani wala ho jata hai."],
+    [/PermissionError|OSError|WinError/,"Tool ki apni file ki dikkat","tool","Dobara run karo. Baar-baar aaye to batao.",
+      "Jaanch karne wale tool ko apni hi ek file khulne me dikkat aayi. Site me kuch galat nahi.","Site ka koi nuksaan nahi. Bas ye test dobara chalana hoga."],
+    [/strict mode violation/,"Test confuse ho gaya (test ki galti)","test","Test ka locator aur specific karo. Site ka bug nahi.",
+      "Test ne kaha 'us button par click karo' par page par aise kai button the, to wo samajh nahi paya kaunsa.","Site ka koi nuksaan nahi. Sirf test ko theek karna hai."],
+    [/Page title expected/,"Page ka title badal gaya","check","Title jaanboojh kar badla ho to project ke tests Regenerate karo; nahi to ye site ka bug hai.",
+      "Browser ke tab me jo naam dikhta hai (page ka title) wo wahi nahi hai jo test banate waqt record hua tha.",
+      "Agar title galti se badla hai to search engine aur bookmark me galat naam dikhega."],
+    [/Page URL expected|to_have_url/,"Click ke baad galat jagah pahunche","check","Navigation galat jagah gayi (site bug) ya route badal gaya (test update karo).",
+      "Ek button/link dabane par page ko jahan jana chahiye tha wahan nahi gaya.","Users ko galat page milega ya kuch nahi hoga."],
+    [/Timeout/,"Page ya cheez time par nahi aayi","check","Staging slow ho sakti hai. Dobara run karo; baar-baar ho to performance issue hai.",
+      "Test ne intezaar kiya par page ya wo hissa time par aaya hi nahi (jaise lift ka intezaar).","Agar baar-baar ho to users ko site slow ya atki hui lagegi."],
+    [/to_have_count|resolved to \d+ elements/,"Items ki ginti alag hai","check","Data badla ho sakta hai (test update) ya items gayab hain (site bug).",
+      "Page par jitni cheezein dikhni chahiye thi utni nahi dikhin (ya zyada dikhin).","Kuch items gayab hain to users ko adhura data milega."],
+    [/to_be_disabled|to_be_enabled|to_be_checked/,"Button/checkbox ki state galat hai","check","Validation rule badla ya bug hai. Page par khud check karo.",
+      "Koi button ya tick-box jo band (ya khula) hona chahiye tha wo ulta hai.","Galat input jaa sakta hai ya user aage nahi badh paata."],
+    [/to_have_text|to_contain_text|to_have_value|to_have_attribute/,"Likha hua text/value alag hai","check","Content badla (test update karo) ya galat dikh raha hai (site bug).",
+      "Screen par jo likha hona chahiye tha wo nahi hai.","User ko galat ya purani jaankari dikh sakti hai."],
+    [/element\(s\) not found|to_be_visible|waiting for get_by/,"Page par wo cheez mili hi nahi","check","Page khud kholkar dekho. Element hai par naam badla to test update karo; gayab hai to site ka bug.",
+      "Test ne page par ek button/text dhundha jo wahan hona chahiye tha, par wo nahi mila.","Agar wo asli me gayab hai to user ka kaam rukega."],
   ];
-  for(const [re,why,kind,fix] of R) if(re.test(e)) return {why,kind,fix};
-  return {why:"Error ka asli message neeche dekho.",kind:"check",fix:"Screenshot aur trace khol kar dekho ki kya hua."};
+  for(const [re,why,kind,fix,simple,impact] of R) if(re.test(e)) return {why,kind,fix,simple,impact};
+  return {why:"Error ka asli message neeche dekho.",kind:"check",fix:"Screenshot aur trace khol kar dekho ki kya hua.",simple:"",impact:""};
 }
-const KIND={tool:["Tool issue","var(--warn)","var(--warn-soft)"],test:["Likely test ki galti","var(--warn)","var(--warn-soft)"],check:["Check karo: site bug ya test update","var(--bad)","var(--bad-soft)"]};
+const KIND={site:["Site ki kami (quality / accessibility)","var(--bad)","var(--bad-soft)"],tool:["Tool issue","var(--warn)","var(--warn-soft)"],test:["Likely test ki galti","var(--warn)","var(--warn-soft)"],check:["Check karo: site bug ya test update","var(--bad)","var(--bad-soft)"]};
 function whyBox(err){
   const x=explain(err),k=KIND[x.kind];
   return `<div class="why"><span class="kind" style="color:${k[1]};background:${k[2]}">${k[0]}</span>
-    <div class="w1">${x.why}</div><div class="w2">👉 ${x.fix}</div>
+    <div class="w1">${x.why}</div>
+    ${x.simple?`<div class="w3"><b>Simple me:</b> ${x.simple}</div>`:""}
+    ${x.impact?`<div class="w3"><b>Isse kya farak padta hai:</b> ${x.impact}</div>`:""}
+    <div class="w2">👉 <b>Kya karna hai:</b> ${x.fix}</div>
     <details class="raw"><summary>Technical error dekho</summary><div class="err">${esc(err)}</div></details></div>`;
 }
-
 
 // ====================== Projects, views, bug reports ======================
 let projects=[], active="pdlc", bannerStarted=null, curReport=null, projTimer=null;
@@ -377,10 +421,35 @@ const curProj=()=>projects.find(p=>p.id===active)||projects[0]||{id:"pdlc",name:
 
 function showView(v){
   ["run","projects","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
+  $("#projbar").style.display=v==="run"?"":"none";
   $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v));
   if(v==="projects")loadProjects();if(v==="reports")loadReports();
 }
 $$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
+
+const pidOf=r=>(r.project&&r.project.id)||"pdlc";
+function scope(d0){   // sirf active project ka run dikhao
+  const mine=!d0.project||d0.project.id===active;
+  if(mine)return {...d0,_other:null};
+  return {...d0,results:[],started:null,finished:null,running:false,cost:{available:false},budget_hit:null,log:"",_other:d0.running?d0.project.name:null};
+}
+function renderProjBar(){
+  const p=curProj(),j=p.job||{},bar=$("#projbar");
+  const st=["queued","crawling","generating"].includes(j.state)?`<span class="pstate ${j.state}">⏳ ${j.state==="queued"?"Queued":j.state==="crawling"?"Reading site":"Writing tests"}</span>`
+    :j.state==="failed"?'<span class="pstate failed">✖ Failed</span>':`<span class="pstate ready">✔ Ready${j.pages?` · ${j.pages} pages`:""}${j.tests?` · ${j.tests} tests`:""}</span>`;
+  bar.innerHTML=`<div class="card projbar"><div style="flex:1;min-width:240px"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}</h3><div class="u">${esc(p.url)}</div></div>${st}
+    <div class="pact" style="margin:0">${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="file" data-id="${p.id}">👁 View test file</button>`:""}
+    ${!p.builtin?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button><button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}
+    <button class="sbtn" data-a="all">⇦ All projects</button></div></div>`;
+}
+async function projAction(a,id){
+  if(a==="all")return showView("projects");
+  if(a==="open"){setActive(id);return showView("run")}
+  if(a==="regen"){const r=await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});const d=await r.json();if(!r.ok)alert(d.message);await loadProjects();return}
+  if(a==="del"&&confirm("Delete this project and its generated test files?")){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();showView("projects");loadTests();return}
+  if(a==="file"){const t=await (await fetch("/api/project-file?id="+id+"&name=test_auto.py")).text();$("#ftitle").textContent="generated/"+id+"/test_auto.py";$("#fcode").textContent=t;$("#fmodal").style.display="grid"}
+}
+$("#projbar").onclick=e=>{const b=e.target.closest("[data-a]");if(b)projAction(b.dataset.a,b.dataset.id)};
 
 function setActive(id,reload=true){
   if(!projects.some(p=>p.id===id))id="pdlc";
@@ -389,6 +458,8 @@ function setActive(id,reload=true){
   $("#projsel").value=id;$("#actname").textContent=p.name;$("#acturl").textContent=p.url;
   try{$("#target").textContent=new URL(p.url).host}catch(e){$("#target").textContent=p.url}
   $("#aiblock").style.display=id==="pdlc"?"":"none";
+  renderProjBar();refreshRcnt();last=null;lastSig="";
+  if(!$("#pane-history").hidden)loadHistory();if(!$("#pane-coverage").hidden)loadCoverage();
   if(reload){selected.clear();$("#sel-note").textContent="Nothing ticked below → runs the whole scope.";loadTests()}
 }
 $("#projsel").onchange=e=>setActive(e.target.value);
@@ -402,21 +473,20 @@ async function loadProjects(){
     const st=busy?`<span class="pstate ${j.state}">⏳ ${j.state==="queued"?"Queued":j.state==="crawling"?"Reading site":"Writing tests"}${j.pages?` · ${j.pages} page(s)`:""}</span><div class="sub">${esc(j.msg||"")}</div>`
       :j.state==="failed"?`<span class="pstate failed">✖ Failed</span><div class="sub">${esc(j.error||"")}</div>`
       :`<span class="pstate ready">✔ Ready${j.pages?` · ${j.pages} pages`:""}${j.tests?` · ${j.tests} tests`:""}</span>`;
-    return `<div class="card pcard ${p.id===active?"act":""}"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}${p.id===active?'<span class="br" style="color:var(--brand)">active</span>':""}</h3>
+    return `<div class="card pcard ${p.id===active?"act":""}" data-open="${p.id}" title="Open this project"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}${p.id===active?'<span class="br" style="color:var(--brand)">active</span>':""}</h3>
       <div class="u">${esc(p.url)}</div>${st}
-      <div class="pact">${j.state==="ready"?`<button class="sbtn pri" data-a="run" data-id="${p.id}">▶ Select &amp; run</button>`:""}
+      <div class="pact">${j.state==="ready"?`<button class="sbtn pri" data-a="open" data-id="${p.id}">▶ Open</button>`:""}
       ${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="file" data-id="${p.id}">👁 View test file</button>`:""}
       ${!p.builtin&&!busy?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button>`:""}
       ${!p.builtin?`<button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}</div></div>`}).join("");
+  renderProjBar();
   clearTimeout(projTimer);
   if(projects.some(p=>["queued","crawling","generating"].includes((p.job||{}).state)))projTimer=setTimeout(loadProjects,2000);
 }
-$("#plist").onclick=async e=>{
-  const b=e.target.closest("[data-a]");if(!b)return;const id=b.dataset.id,a=b.dataset.a;
-  if(a==="run"){setActive(id);showView("run")}
-  if(a==="regen"){await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});loadProjects()}
-  if(a==="del"&&confirm("Delete this project and its generated test files?")){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();loadTests()}
-  if(a==="file"){const t=await (await fetch("/api/project-file?id="+id+"&name=test_auto.py")).text();$("#ftitle").textContent="generated/"+id+"/test_auto.py";$("#fcode").textContent=t;$("#fmodal").style.display="grid"}
+$("#plist").onclick=e=>{
+  const b=e.target.closest("[data-a]");
+  if(b)return projAction(b.dataset.a,b.dataset.id);
+  const card=e.target.closest("[data-open]");if(card)projAction("open",card.dataset.open);   // card par click = project khul jaye
 };
 $("#fclose").onclick=()=>$("#fmodal").style.display="none";
 $("#fcopy").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($("#fcode").textContent);$("#fcopy").textContent="✔ Copied";setTimeout(()=>$("#fcopy").textContent="📋 Copy",1500)};
@@ -469,7 +539,8 @@ function updateBanner(d){
 
 // ---- reports view
 async function loadReports(){
-  let h=[],mc={};try{h=await (await fetch("/api/history")).json()}catch(e){}
+  let h=[],mc={};try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
+  const rt=document.querySelector("#view-reports h2");if(rt)rt.textContent="Bug reports · "+curProj().name;
   const bad=h.filter(r=>r.failed).reverse();$("#rcnt").hidden=!bad.length;$("#rcnt").textContent=bad.length;
   const box=$("#rlist");
   if(!bad.length){box.innerHTML='<div class="card empty"><b>No issues found yet 🎉</b>When a run finds bugs, a report appears here automatically.</div>';return}
@@ -482,7 +553,7 @@ async function loadReports(){
       ${r.report?`<a class="sbtn" style="text-decoration:none" href="${r.report.eml}" download>⬇ .eml</a>`:""}</div>`}).join("");
   box.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{lastStarted=+b.dataset.s;openReport(+b.dataset.s)});
 }
-async function refreshRcnt(){try{const h=await (await fetch("/api/history")).json();const n=h.filter(r=>r.failed).length;$("#rcnt").hidden=!n;$("#rcnt").textContent=n}catch(e){}}
+async function refreshRcnt(){try{const h=await (await fetch("/api/history")).json();const n=h.filter(r=>r.failed&&pidOf(r)===active).length;$("#rcnt").hidden=!n;$("#rcnt").textContent=n}catch(e){}}
 async function initApp(){
   try{const i=await (await fetch("/api/info")).json();
     if(i.headless_only){const h=document.querySelector('#mode [data-v="headed"]');if(h)h.hidden=true;
@@ -492,7 +563,8 @@ async function initApp(){
 // ---------- Controls covered ----------
 const PAGE_NAMES={home:"New work (home)",inbox:"Inbox",value:"Value","p/lms":"Work & production","p/lms/team":"Team & access","p/lms/steering":"Steering document","p/lms/context":"Context graphs",playbooks:"Playbooks","playbooks/release-readiness":"Playbook detail",skills:"Skills",agents:"Agents",connectors:"Connectors",models:"Model gateway",costs:"Cost & savings",traces:"Traces",audit:"Audit log","projects/new":"New project wizard","p/acme/w/W101":"Work item page"};
 async function loadCoverage(){
-  let c={};try{c=await (await fetch("/api/coverage")).json()}catch(e){}
+  let c={};if(active!=="pdlc"){$("#pane-coverage").innerHTML='<div class="empty"><b>Not available for this project</b>The “every button” map is built for the PDLC app. Generated projects only open pages (read-only), they do not click controls.</div>';return}
+  try{c=await (await fetch("/api/coverage")).json()}catch(e){}
   const rows=Object.entries(c),box=$("#pane-coverage");
   if(!rows.length){box.innerHTML='<div class="empty"><b>No coverage data yet</b>Run the "every safe button" tests (keyword: every_safe_button) to fill this in.</div>';return}
   const cl=rows.reduce((a,[,v])=>a+v.clicked,0),sk=rows.reduce((a,[,v])=>a+v.skipped,0);
@@ -509,9 +581,9 @@ async function loadCoverage(){
 // ---------- History ----------
 const histOpen=new Set();
 async function loadHistory(){
-  let h=[];try{h=await (await fetch("/api/history")).json()}catch(e){}
+  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
   const box=$("#pane-history");
-  if(!h.length){box.innerHTML='<div class="empty"><b>No history yet</b>Finished runs are recorded here automatically, so you can see if quality is improving.</div>';return}
+  if(!h.length){box.innerHTML='<div class="empty"><b>No runs yet for “${esc(curProj().name)}”</b>Finished runs of this project are recorded here automatically.</div>';return}
   const counted=r=>r.passed+r.failed;
   const rate=r=>counted(r)?Math.round(r.passed/counted(r)*100):null;
   const verdict=r=>r.budget_hit?["stopped","Stopped: budget"]:r.failed?["failed",r.failed+" failed"]:(!r.passed&&r.other?["skipped","Only skipped"]:["passed","All passed"]);
@@ -554,7 +626,7 @@ async function loadHistory(){
     return `<details class="hcard ${v[0]}" data-k="${r.started}" ${open?"open":""}>
       <summary><span class="vbadge ${v[0]}">${v[1]}</span>
         <div class="hmain"><b>${when(r)}</b><div class="hsum">${sentence}</div></div>
-        <div class="hmeta"><span class="br" style="font-weight:700">${esc((r.project&&r.project.name)||"PDLC")}</span>${r.browsers.map(b=>`<span class="br">${b}</span>`).join("")}<span class="br">${r.headed?"headed":"headless"}</span><span class="br">scope: ${r.scope}</span></div>
+        <div class="hmeta"><span class="br" style="font-weight:700">${esc(((projects.find(x=>x.id===pidOf(r))||{}).name)||(r.project&&r.project.name)||"PDLC")}</span>${r.browsers.map(b=>`<span class="br">${b}</span>`).join("")}<span class="br">${r.headed?"headed":"headless"}</span><span class="br">scope: ${r.scope}</span></div>
         <div class="hnum">${rt===null?"–":rt+"%"}<small>${dtxt}</small></div></summary>
       <div class="hbody"><div class="hfacts"><span>⏱ ${fmt(r.duration)}</span><span>💰 ${cost}</span><span>🧪 ${r.total} tests</span></div>${body||'<div class="sub">Everything passed. Nothing to fix. 🎉</div>'}</div></details>`}).join("");
   box.innerHTML=`<div style="padding:18px 18px 0">${tiles}
@@ -624,7 +696,8 @@ function rs(v){return "₹"+Number(v).toLocaleString("en-IN",{minimumFractionDig
 function costTxt(c,run){if(!c||!c.available)return "–";if(!c.done)return run?"…":"–";return rs(c.delta)}
 function costSub(c,run){if(!c||!c.available)return active==="pdlc"?"site spend not readable":"AI cost not tracked here";if(!c.done)return run?"measuring…":"";return c.calls?`${c.calls} model call(s) on the site`:"UI-only run · no AI calls"}
 function fmt(s){return s>=60?Math.floor(s/60)+"m "+(s%60).toFixed(0)+"s":s.toFixed(1)+"s"}
-function render(d){
+function render(d0){
+  const d=scope(d0);
   last=d;const R=d.results;
   const c={passed:0,failed:0,other:0};R.forEach(r=>r.outcome==="passed"?c.passed++:r.outcome==="failed"?c.failed++:c.other++);
   const total=R.length, pct=total?Math.round(c.passed/total*100):0;
@@ -643,7 +716,8 @@ function render(d){
   if(d.budget_hit){$("#ptext").textContent=`Stopped: budget ₹${d.budget_hit.budget} crossed (spent ≈ ₹${d.budget_hit.spent})`}
   $("#pnote").textContent=d.running?`Browsers: ${(d.config.browsers||[]).join(", ")} · ${d.config.headed?"headed":"headless"}`:"Pick browsers, press Run, and results stream in live.";
   const st=$("#state");st.className="pill "+(d.running?"run":"idle");st.lastElementChild.textContent=d.running?"Running":"Idle";
-  $("#run").disabled=d.running;$("#stop").hidden=!d.running;
+  $("#run").disabled=d0.running;$("#stop").hidden=!d0.running;
+  if(d._other)$("#pnote").textContent="⚠ A run is in progress on “"+d._other+"”. Wait for it to finish before starting another.";
   if(d.report&&!d.running){$("#report").hidden=false;$("#report").href=d.report}
   // explorer dots
   const agg={};R.forEach(r=>{const f=fnOf(r.id);agg[f]=agg[f]==="failed"||r.outcome==="failed"?"failed":(agg[f]&&agg[f]!=="passed"?agg[f]:r.outcome)});
@@ -673,8 +747,8 @@ function expectedCount(cfg){
   return cfg.keyword&&!selected.size?0:sel.length*cfg.browsers.length;
 }
 async function poll(){
-  try{const d=await (await fetch("/api/status")).json();render(d);updateBanner(d);
-    if(wasRunning&&!d.running){refreshRcnt();if(!$("#pane-history").hidden)loadHistory()}
+  try{const d=await (await fetch("/api/status")).json();render(d);updateBanner(scope(d));
+    if(wasRunning&&!d.running){refreshRcnt();if(!$("#view-reports").hidden)loadReports();if(!$("#pane-history").hidden)loadHistory()}
     wasRunning=d.running}catch(e){}
   setTimeout(poll,wasRunning?1000:2500);
 }
