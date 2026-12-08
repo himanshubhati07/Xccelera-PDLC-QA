@@ -7,7 +7,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.test_every_control import ROUTES, guard, open_route  # noqa: F401  (guard is a fixture)
+from tests.test_every_control import ROUTES, open_route
 
 IGNORED_URLS = re.compile(r"favicon|/api/speed|chrome-extension")
 

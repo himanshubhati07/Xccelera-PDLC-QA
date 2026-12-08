@@ -38,9 +38,6 @@ UNSAFE = re.compile("|".join([
     r"^(classify_work|match_playbook|draft_playbook|assign_roles|route_model|open_approval|spawn_subworkflow|wait_for_event)$",
 ]), re.I)
 
-# Ye POST sirf "kya hoga" ka hisaab lagata hai (Team page what-if: kaun approve karega). Kuch save nahi hota.
-READONLY_POSTS = ("/rules/simulate",)
-
 ROUTES = ["", "inbox", "value", "p/lms", "p/lms/team", "p/lms/steering", "p/lms/context",
           "playbooks", "playbooks/release-readiness", "skills", "agents", "connectors",
           "models", "costs", "traces", "audit", "projects/new", "p/acme/w/W101"]
@@ -48,25 +45,6 @@ CONTROLS = "main button:visible, main [role=tab]:visible"
 
 
 # ------------------------------------------------------------------ helpers
-@pytest.fixture
-def guard(home):
-    """Safety net: mutating requests abort + record; JS errors record."""
-    page = home.page
-    blocked, errors = [], []
-
-    def handler(route):
-        req = route.request
-        if req.method not in ("GET", "HEAD", "OPTIONS") and not any(x in req.url for x in READONLY_POSTS):
-            blocked.append(f"{req.method} {req.url[:100]}")
-            return route.abort()
-        route.continue_()
-
-    page.route("**/*", handler)
-    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
-    yield page, blocked, errors
-    page.unroute("**/*", handler)
-
-
 def label(el) -> str:
     return el.evaluate("e => (e.getAttribute('aria-label') || e.innerText || e.title || '').trim().replace(/\\s+/g, ' ')")
 
@@ -82,6 +60,10 @@ def dismiss_dialogs(page: Page):
 
 def open_route(page: Page, route: str):
     page.goto(f"/#/{route}")
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)   # finish the first load before reloading (WebKit reports cut fetches as errors)
+    except Exception:
+        pass
     page.reload()
     expect(page.locator("main")).to_be_visible()
     expect(page.get_by_role("button", name="Collapse sidebar")).to_be_visible()

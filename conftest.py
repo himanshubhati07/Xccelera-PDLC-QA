@@ -75,3 +75,47 @@ def home(page) -> HomePage:
     hp = HomePage(page)
     hp.load()
     return hp
+
+
+# ---------------------------------------------------------------------------------------------------
+# Shared safety + data fixtures (used by every read-only test)
+# ---------------------------------------------------------------------------------------------------
+# This POST only calculates "who would approve?" (Team page what-if); nothing is saved.
+READONLY_POSTS = ("/rules/simulate",)
+
+
+@pytest.fixture
+def guard(home):
+    """Safety net: aborts every POST/PUT/PATCH/DELETE and records it; also records uncaught JS errors.
+    Tests assert `not blocked`, so a click that tries to change staging data fails loudly."""
+    page = home.page
+    blocked, errors = [], []
+
+    def handler(route):
+        req = route.request
+        if req.method not in ("GET", "HEAD", "OPTIONS") and not any(x in req.url for x in READONLY_POSTS):
+            blocked.append(f"{req.method} {req.url[:100]}")
+            return route.abort()
+        route.continue_()
+
+    page.route("**/*", handler)
+    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    yield page, blocked, errors
+    page.unroute("**/*", handler)
+
+
+@pytest.fixture(scope="session")
+def api(playwright, base_url):
+    """GET-only API client for the backend behind the screens."""
+    ctx = playwright.request.new_context(base_url=base_url.rstrip("/"), extra_http_headers={"Accept": "application/json"})
+    yield ctx
+    ctx.dispose()
+
+
+@pytest.fixture(scope="session")
+def done_item(api):
+    """(project id, work id) of a FINISHED work item on staging, so tests do not hard-code one."""
+    for w in api.get("/api/work", timeout=40000).json():
+        if w.get("status") == "done":
+            return w["pid"], w["id"]
+    pytest.skip("no finished work item exists on staging right now")

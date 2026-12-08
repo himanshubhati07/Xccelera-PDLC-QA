@@ -45,3 +45,16 @@ invalid-login aur logout tests nahi bane. Storage-state fixture (`conftest.py`) 
 aane par `storage_state_file` me login steps add karo. Empty-field validation ke liye
 "Describe the work" box + disabled Send button test kiya gaya hai.
 Tests read-only hain: "Send" aur "Reset demo" kabhi click nahi hote.
+
+## Test layout
+- `pages/` - page objects (one class per screen) - change a locator in one place.
+- `tests/test_api.py` - backend (GET) tests + "screen equals backend" checks. Expectations come from the API, not hard-coded.
+- `tests/test_modules.py`, `tests/test_flows.py`, `tests/test_every_control.py`, `tests/test_site_health.py`, `tests/test_studio_ui.py`.
+- `docs/COVERAGE.md` - what is covered and what is not (and why).
+
+```powershell
+pytest -m smoke                 # about 37 tests, about 25 s
+pytest                          # whole suite, one test at a time (about 12 minutes)
+pytest --browser firefox -n 4   # other browser (modules / flows / API are verified on it)
+```
+CI: `.github/workflows/tests.yml` runs smoke on every push and the whole suite on demand (GitHub -> Actions -> Run workflow).

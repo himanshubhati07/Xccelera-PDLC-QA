@@ -1,339 +1,394 @@
-"""Module-wise tests, written from the product guide + live page inspection.
+"""Module-by-module checks, written against page objects (see pages/).
 
-Sab tests READ-ONLY hain: Kick off / Send / Reset demo / Simulate event /
-Save / mode toggles kabhi click nahi hote.
+READ-ONLY and write-guarded: the `guard` fixture aborts every POST/PUT/PATCH/DELETE and the test fails if one is
+attempted. Nothing presses Kick off / Send / Save / Reset demo / Simulate event / mode toggles.
+Expected values that depend on staging data (names, counts) are read from the API at test time.
 """
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import expect
+
+from pages.app_shell import AppShell
+from pages.dialogs import AddMemberDialog, AppsDialog, DeveloperAccessDialog, ProjectSettingsDialog
+from pages.module_pages import (AgentsPage, ConnectorsPage, ContextPage, InboxPage, PlaybookDetailPage, PlaybooksPage,
+                                ProjectPage, SkillsPage, SteeringPage, TeamPage, ValuePage)
+from pages.platform_pages import AuditPage, CostsPage, ModelsPage, NewProjectPage, TracesPage
 
 
-def heading(page: Page, name: str, level: int = 1):
-    return page.get_by_role("heading", name=name, level=level, exact=True).first
+def j(api, path):
+    r = api.get(path, timeout=40000)
+    assert r.ok, f"GET {path} -> HTTP {r.status}"
+    return r.json()
 
 
-@pytest.fixture
-def goto(home):
-    """goto('inbox') -> hash route kholta hai (app already loaded)."""
-    def _go(route: str):
-        home.page.goto(f"/#/{route}")
-        return home.page
-    return _go
-
-
-# ---------------------------------------------------------------- Inbox
+# ================================================================== Inbox
 @pytest.mark.regression
-def test_inbox_tabs_and_actions(goto):
-    page = goto("inbox")
-    expect(heading(page, "Inbox")).to_be_visible()
-    expect(page.get_by_role("button", name=re.compile(r"^Needs you"))).to_be_visible()
-    expect(page.get_by_role("button", name=re.compile(r"^All ·"))).to_be_visible()
-    # "Mark all as done" sirf tab dikhta hai jab notifications hon, isliye strict check nahi
-
-
-@pytest.mark.regression
-def test_inbox_all_tab_lists_notifications(goto):
-    page = goto("inbox")
-    page.get_by_role("button", name=re.compile(r"^All ·")).click()
-    expect(page.get_by_text(re.compile(r"Approval needed|Done:")).first).to_be_visible()
-
-
-# ---------------------------------------------------------------- Value
-@pytest.mark.regression
-@pytest.mark.parametrize("metric", [
-    "Evidence per audit", "MTTR (P1/P2)", "SLA penalties avoided",
-    "Compliance tax", "Delayed-release cost saved", "What the agents cost"])
-def test_value_dashboard_metrics(goto, metric):
-    page = goto("value")
-    expect(heading(page, "Value")).to_be_visible()
-    expect(page.get_by_text(metric, exact=False).first).to_be_visible()
-
-
-# ---------------------------------------------------------------- Work & production
-@pytest.mark.regression
-def test_project_overview_regulations_and_live_services(goto):
-    page = goto("p/lms")
-    expect(heading(page, "Banking Loan Management System")).to_be_visible()
-    for tag in ["RBI", "PCI-DSS", "SOX", "DPDP", "lms-web", "lms-loan-service", "lms-payment-service"]:
-        expect(page.get_by_text(tag, exact=True).first).to_be_visible()
-    for tab in ["In progress", "Finished", "All"]:
-        expect(page.get_by_role("button", name=tab, exact=True)).to_be_visible()
+def test_inbox_tabs_and_actions(guard):
+    page, blocked, _ = guard
+    inbox = InboxPage(page).open_route()
+    expect(inbox.heading("Inbox")).to_be_visible()
+    expect(inbox.needs_you_tab).to_be_visible()
+    expect(inbox.all_tab).to_be_visible()
+    # "Mark all as done" only appears when there are notifications, so it is not asserted
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_project_triggers_are_listed_not_fired(goto):
-    page = goto("p/lms")
+def test_inbox_all_tab_lists_notifications(guard):
+    page, blocked, _ = guard
+    inbox = InboxPage(page).open_route()
+    inbox.all_tab.click()
+    expect(inbox.notification()).to_be_visible()
+    assert not blocked
+
+
+# ================================================================== Value
+@pytest.mark.regression
+@pytest.mark.parametrize("metric", ValuePage.METRICS)
+def test_value_dashboard_metrics(guard, metric):
+    page, blocked, _ = guard
+    value = ValuePage(page).open_route()
+    expect(value.heading("Value")).to_be_visible()
+    expect(value.metric(metric)).to_be_visible()
+    assert not blocked
+
+
+# ================================================================== Work & production
+@pytest.mark.regression
+def test_project_overview_regulations_and_live_services(guard, api):
+    page, blocked, _ = guard
+    title = j(api, "/api/projects/lms")["title"]
+    project = ProjectPage(page).open_route()
+    expect(project.heading(title)).to_be_visible()
+    for tag in ProjectPage.REGULATIONS + ProjectPage.SERVICES:
+        expect(project.tag(tag)).to_be_visible()
+    for tab in ("In progress", "Finished", "All"):
+        expect(project.list_tab(tab)).to_be_visible()
+    assert not blocked
+
+
+@pytest.mark.regression
+def test_project_triggers_are_listed_not_fired(guard):
+    page, blocked, _ = guard
+    project = ProjectPage(page).open_route()
     expect(page.get_by_text("Triggers")).to_be_visible()
-    expect(page.get_by_role("button", name="Simulate event")).to_have_count(2)
-    expect(page.get_by_role("button", name="Run now")).to_have_count(1)  # sirf visible check
+    expect(project.simulate_event_buttons).to_have_count(2)       # visible only: never clicked
+    expect(project.run_now_buttons).to_have_count(1)
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_project_settings_dialog_opens_and_closes_without_saving(goto):
-    page = goto("p/lms")
-    page.get_by_role("button", name="Settings").click()
-    dlg = page.get_by_role("dialog", name="Project settings")
-    expect(dlg).to_be_visible()
-    for industry in ["Banking", "Healthcare", "Product", "Enterprise", "Defense", "Custom"]:
-        expect(dlg.get_by_role("button", name=industry, exact=True)).to_be_visible()
-    expect(dlg.get_by_role("checkbox", name="GitHub", exact=True)).to_be_checked()
-    dlg.get_by_role("button", name="Close").click()
-    expect(dlg).to_be_hidden()
+def test_project_settings_dialog_opens_and_closes_without_saving(guard):
+    page, blocked, _ = guard
+    dlg = ProjectPage(page).open_route().open_settings()
+    for industry in ProjectSettingsDialog.INDUSTRIES:
+        expect(dlg.industry(industry)).to_be_visible()
+    expect(dlg.connector("GitHub")).to_be_checked()
+    dlg.close()
+    assert not blocked
 
 
-# ---------------------------------------------------------------- Team
+# ================================================================== Team
 @pytest.mark.regression
-def test_team_permissions_and_members(goto):
-    page = goto("p/lms/team")
-    expect(heading(page, "Team & access")).to_be_visible()
-    for perm in ["run", "approve", "override", "take task", "manage team", "view audit"]:
+def test_team_permissions_and_members(guard):
+    page, blocked, _ = guard
+    team = TeamPage(page).open_route()
+    expect(team.heading("Team & access")).to_be_visible()
+    for perm in TeamPage.PERMISSIONS:
         expect(page.get_by_text(perm, exact=True).first).to_be_visible()
-    expect(page.get_by_role("button", name="Add member")).to_be_visible()
-    expect(page.get_by_text(re.compile(r"^\d+ people$")).first).to_be_visible()
+    expect(team.add_member_button).to_be_visible()
+    expect(team.people_count).to_be_visible()
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_team_search_filters_members(goto):
-    page = goto("p/lms/team")
-    page.get_by_role("textbox", name="Search people or roles").fill("Ananya")
-    expect(page.get_by_text(re.compile(r"1 of \d+"))).to_be_visible()
-    expect(page.get_by_text("Ananya Iyer", exact=True).first).to_be_visible()
+def test_team_search_filters_members(guard, api):
+    page, blocked, _ = guard
+    member_id = next(iter(j(api, "/api/projects/lms")["members"]))               # a real member of the project
+    name = j(api, "/api/bootstrap")["users"][member_id]["name"]
+    team = TeamPage(page).open_route()
+    team.search(name.split()[0])
+    expect(team.filtered_counter).to_be_visible()
+    expect(page.get_by_text(name, exact=True).first).to_be_visible()
+    assert not blocked
 
 
-# ---------------------------------------------------------------- Steering
+# ================================================================== Steering
 @pytest.mark.regression
-def test_steering_precedence_and_guardrails(goto):
-    page = goto("p/lms/steering")
-    expect(heading(page, "Steering document")).to_be_visible()
-    expect(page.get_by_text(re.compile(r"1\s*Security\s*2\s*Compliance\s*3\s*Reusability\s*4\s*Modularity"))).to_be_visible()
-    expect(page.get_by_text("Money amounts are computed server-side only")).to_be_visible()
-    expect(page.get_by_text("No PII in logs or LLM prompts")).to_be_visible()
+def test_steering_precedence_and_guardrails(guard, api):
+    page, blocked, _ = guard
+    s = j(api, "/api/projects/lms/steering")
+    steering = SteeringPage(page).open_route()
+    expect(steering.heading("Steering document")).to_be_visible()
+    for g in s["guardrails"]:
+        expect(page.get_by_text(g["text"])).to_be_visible()
+    assert not blocked
 
 
 @pytest.mark.regression
-@pytest.mark.parametrize("fname", ["security.md", "compliance.md", "reusability.md", "modularity.md",
-                                   "precedence.md", "guardrails.md", "escalation.md"])
-def test_steering_files_open(goto, fname):
-    page = goto("p/lms/steering")
-    btn = page.get_by_role("button", name=re.compile(rf"^{re.escape(fname)}"))
+@pytest.mark.parametrize("fname", SteeringPage.FILES)
+def test_steering_files_open(guard, fname):
+    page, blocked, _ = guard
+    steering = SteeringPage(page).open_route()
+    btn = steering.file_button(fname)
     btn.click()
     expect(btn).to_have_attribute("aria-pressed", "true")
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_steering_design_decisions_tab(goto):
-    page = goto("p/lms/steering")
-    page.get_by_role("button", name=re.compile(r"^Design decisions")).click()
+def test_steering_design_decisions_tab(guard):
+    page, blocked, _ = guard
+    steering = SteeringPage(page).open_route()
+    steering.design_decisions_tab.click()
     expect(page.get_by_text(re.compile(r"D1 · "))).to_be_visible()
     expect(page.get_by_text("Agent pick").first).to_be_visible()
+    assert not blocked
 
 
-# ---------------------------------------------------------------- Context graph
+# ================================================================== Context graph
 @pytest.mark.regression
-@pytest.mark.parametrize("tab", ["Knowledge", "Dependency", "Code"])
-def test_context_graph_tabs(goto, tab):
-    page = goto("p/lms/context")
-    page.get_by_role("button", name=tab, exact=True).click()
-    expect(page.get_by_text(re.compile(r"\d+ nodes · \d+ edges"))).to_be_visible()
-    expect(page.get_by_role("button", name="Zoom in")).to_be_visible()
+@pytest.mark.parametrize("tab", ContextPage.TABS)
+def test_context_graph_tabs(guard, tab):
+    page, blocked, _ = guard
+    graph = ContextPage(page).open_route()
+    graph.graph_tab(tab).click()
+    expect(graph.size_text).to_be_visible()
+    expect(graph.control("Zoom in")).to_be_visible()
+    assert not blocked
 
 
-# ---------------------------------------------------------------- Playbooks
+# ================================================================== Playbooks
 @pytest.mark.regression
-def test_playbooks_list_and_search(goto):
-    page = goto("playbooks")
-    expect(heading(page, "Playbooks")).to_be_visible()
-    cards = page.locator("a[href^='#/playbooks/']")
-    assert cards.count() >= 5
-    page.get_by_role("textbox", name="Search playbooks or regulations").fill("Incident")
-    expect(cards.first).to_contain_text("Incident")
-    assert cards.count() < 21
+def test_playbooks_list_and_search(guard, api):
+    page, blocked, _ = guard
+    mine = [p for p in j(api, "/api/playbooks")["playbooks"] if not p.get("org")]
+    word = mine[0]["name"].split()[0]
+    playbooks = PlaybooksPage(page).open_route()
+    expect(playbooks.heading("Playbooks")).to_be_visible()
+    assert playbooks.cards.count() == len(mine) >= 5
+    playbooks.search(word)
+    expect(playbooks.cards.first).to_contain_text(word)
+    assert 1 <= playbooks.cards.count() <= len(mine)
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_playbook_detail_tabs(goto):
-    page = goto("playbooks/release-readiness")
-    expect(heading(page, "Release Readiness & Compliance-as-Code")).to_be_visible()
-    for tab in [re.compile("^Flow"), re.compile("^Skills"), re.compile("^Evaluation")]:
-        expect(page.get_by_role("tab", name=tab)).to_be_visible()
-    page.get_by_role("tab", name=re.compile("^Skills")).click()
-    expect(page.get_by_role("tab", name=re.compile("^Skills"))).to_have_attribute("aria-selected", "true")
-    expect(page.get_by_role("button", name="Evaluate")).to_be_visible()
+def test_playbook_detail_tabs(guard, api):
+    page, blocked, _ = guard
+    pb = next(p for p in j(api, "/api/playbooks")["playbooks"] if p["id"] == "release-readiness")
+    detail = PlaybookDetailPage(page).open_route()
+    expect(detail.heading(pb["name"])).to_be_visible()
+    for prefix in ("Flow", "Skills", "Evaluation"):
+        expect(detail.tab_named(prefix)).to_be_visible()
+    detail.tab_named("Skills").click()
+    expect(detail.tab_named("Skills")).to_have_attribute("aria-selected", "true")
+    expect(detail.evaluate_button).to_be_visible()           # never clicked
+    assert not blocked
 
 
 @pytest.mark.regression
 @pytest.mark.xfail(reason="KNOWN BUG (guide 9.1): Flow diagram grid collapses to 0px near ~1026px viewport",
                    strict=False)
-def test_playbook_flow_diagram_renders_on_medium_screen(page):
+def test_playbook_flow_diagram_renders_on_medium_screen(guard):
+    page, _, _ = guard
     page.set_viewport_size({"width": 1026, "height": 800})
-    page.goto("/#/playbooks/release-readiness")
-    flow = page.get_by_role("img", name="Playbook flow")
+    flow = PlaybookDetailPage(page).open_route().flow_image
     expect(flow).to_be_visible()
     box = flow.bounding_box()
     assert box and box["width"] > 50
 
 
-# ---------------------------------------------------------------- Skills
+# ================================================================== Skills
 @pytest.mark.regression
-def test_skill_library_lists_skills(goto):
-    page = goto("skills")
-    expect(heading(page, "Skill library")).to_be_visible()
-    skills = page.get_by_role("button", name=re.compile(r"^Open "))
-    expect(skills.first).to_be_visible()
-    assert skills.count() >= 10
-    expect(page.get_by_role("button", name="Add skill")).to_be_visible()
-
-
-@pytest.mark.regression
-def test_skill_detail_dialog(goto):
-    page = goto("skills")
-    page.get_by_role("button", name="Open Task & sprint planning").click()
-    dlg = page.get_by_role("dialog", name="Task & sprint planning")
-    expect(dlg).to_be_visible()
-    for text in ["Prompt", "Org guardrails", "promptfoo"]:
-        expect(dlg.get_by_text(text).first).to_be_visible()
-    dlg.get_by_role("button", name="Close").first.click()
-    expect(dlg).to_be_hidden()
-
-
-# ---------------------------------------------------------------- Agents
-@pytest.mark.regression
-def test_agents_table_has_effort_controls(goto):
-    page = goto("agents")
-    expect(heading(page, "Agents")).to_be_visible()
-    rows = page.get_by_role("row")
-    assert rows.count() >= 6
-    expect(page.get_by_role("row", name=re.compile("Orchestrator")).get_by_role("button", name="High")).to_be_visible()
-    expect(page.get_by_role("button", name="Add external agent")).to_be_visible()
-
-
-# ---------------------------------------------------------------- Connectors
-@pytest.mark.regression
-def test_connectors_search_and_filters(goto):
-    page = goto("connectors")
-    expect(heading(page, "Connectors")).to_be_visible()
-    expect(page.get_by_text(re.compile(r"23 of 23 connectors"))).to_be_visible()
-    page.get_by_role("textbox", name="Search connectors").fill("Slack")
-    expect(page.get_by_text(re.compile(r"1 of 23 connectors"))).to_be_visible()
-    expect(page.get_by_text("GitHub MCP (hosted)")).to_have_count(0)
+def test_skill_library_lists_skills(guard):
+    page, blocked, _ = guard
+    skills = SkillsPage(page).open_route()
+    expect(skills.heading("Skill library")).to_be_visible()
+    expect(skills.cards.first).to_be_visible()
+    assert skills.cards.count() >= 10
+    expect(skills.add_skill_button).to_be_visible()
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_developer_access_dialog(goto):
-    page = goto("connectors")
-    page.get_by_role("button", name="Developer access (IDE / CLI)").click()
-    dlg = page.get_by_role("dialog", name="Developer access")
-    expect(dlg).to_be_visible()
-    expect(dlg.get_by_text("https://apix.xccelera.ai:8001/mcp").first).to_be_visible()
-    for ide in ["Claude Code", "Codex CLI", "Gemini CLI", "VS Code", "Cursor", "Windsurf"]:
-        expect(dlg.get_by_role("button", name=ide, exact=True)).to_be_visible()
-    dlg.get_by_role("button", name="Close").click()
-    expect(dlg).to_be_hidden()
+def test_skill_detail_dialog(guard):
+    page, blocked, _ = guard
+    dlg = SkillsPage(page).open_route().open_skill("Task & sprint planning")
+    for text in ("Prompt", "Org guardrails", "promptfoo"):
+        expect(dlg.root.get_by_text(text).first).to_be_visible()
+    dlg.close()
+    assert not blocked
 
 
-# ---------------------------------------------------------------- Model gateway / Cost / Traces / Audit
+# ================================================================== Agents
 @pytest.mark.regression
-def test_model_gateway_tiers_and_routing(goto):
-    page = goto("models")
-    expect(heading(page, "Model gateway")).to_be_visible()
-    expect(page.get_by_role("combobox", name="Model")).to_have_count(3)
-    for cls in ["Public", "Internal", "Confidential", "PII", "PHI", "Classified"]:
-        expect(page.get_by_role("cell", name=cls, exact=True)).to_be_visible()
+def test_agents_table_has_effort_controls(guard):
+    page, blocked, _ = guard
+    agents = AgentsPage(page).open_route()
+    expect(agents.heading("Agents")).to_be_visible()
+    assert agents.rows.count() >= 6
+    expect(agents.agent_row("Orchestrator").get_by_role("button", name="High")).to_be_visible()   # never clicked
+    expect(agents.add_external_agent).to_be_visible()
+    assert not blocked
+
+
+# ================================================================== Connectors
+@pytest.mark.regression
+def test_connectors_search_and_filters(guard, api):
+    page, blocked, _ = guard
+    connectors = j(api, "/api/platform")["connectors"]
+    name = connectors[0]["name"]
+    page_ = ConnectorsPage(page).open_route()
+    expect(page_.heading("Connectors")).to_be_visible()
+    assert page_.shown_total() == (len(connectors), len(connectors))
+    page_.search(name)
+    shown, total = page_.shown_total()
+    assert 1 <= shown <= total == len(connectors)
+    page_.search("zzzz-no-such-connector")
+    assert page_.shown_total()[0] == 0
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_cost_and_savings_page(goto):
-    page = goto("costs")
-    expect(heading(page, "Cost & savings")).to_be_visible()
-    for text in ["Saved by model routing", "Model spend", "Monthly budget", "Spend by tier"]:
+def test_developer_access_dialog(guard):
+    page, blocked, _ = guard
+    dlg = ConnectorsPage(page).open_route().open_developer_access()
+    expect(dlg.root.get_by_text("https://apix.xccelera.ai:8001/mcp").first).to_be_visible()
+    for ide in DeveloperAccessDialog.IDES:
+        expect(dlg.button(ide)).to_be_visible()
+    dlg.close()
+    assert not blocked
+
+
+# ================================================================== Model gateway / Cost / Traces / Audit
+@pytest.mark.regression
+def test_model_gateway_tiers_and_routing(guard, api):
+    page, blocked, _ = guard
+    tiers = j(api, "/api/gateway")["tiers"]
+    models = ModelsPage(page).open_route()
+    expect(models.heading("Model gateway")).to_be_visible()
+    expect(models.model_selects).to_have_count(len(tiers))
+    for cls in ModelsPage.ROUTING_CLASSES:
+        expect(models.routing_cell(cls)).to_be_visible()
+    assert not blocked
+
+
+@pytest.mark.regression
+def test_cost_and_savings_page(guard):
+    page, blocked, _ = guard
+    costs = CostsPage(page).open_route()
+    expect(costs.heading("Cost & savings")).to_be_visible()
+    for text in CostsPage.SECTIONS:
         expect(page.get_by_text(text).first).to_be_visible()
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_traces_page_filters(goto):
-    page = goto("traces")
-    expect(heading(page, "Traces")).to_be_visible()
-    for tab in ["All", "Model calls", "Tool calls"]:
-        expect(page.get_by_role("button", name=tab, exact=True)).to_be_visible()
-    expect(page.get_by_role("columnheader", name="Cost")).to_be_visible()
+def test_traces_page_filters(guard):
+    page, blocked, _ = guard
+    traces = TracesPage(page).open_route()
+    expect(traces.heading("Traces")).to_be_visible()
+    for tab in ("All", "Model calls", "Tool calls"):
+        expect(traces.filter_tab(tab)).to_be_visible()
+    expect(traces.column("Cost")).to_be_visible()
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_audit_log_table(goto):
-    page = goto("audit")
-    expect(heading(page, "Audit log")).to_be_visible()
-    for col in ["When", "Who", "Role", "Action", "On"]:
-        expect(page.get_by_role("columnheader", name=col, exact=True)).to_be_visible()
+def test_audit_log_table(guard):
+    page, blocked, _ = guard
+    audit = AuditPage(page).open_route()
+    expect(audit.heading("Audit log")).to_be_visible()
+    for col in AuditPage.COLUMNS:
+        expect(audit.column(col)).to_be_visible()
+    assert not blocked
 
 
-# ---------------------------------------------------------------- Top bar / sidebar controls
+# ================================================================== Top bar / sidebar
 @pytest.mark.smoke
-def test_project_switcher_has_five_demo_projects(home):
-    opts = home.project_switcher.locator("option")
-    for name in ["Acme Cloud SaaS", "Banking Loan Management", "MediCore EHR",
-                 "Sentinel Mission Systems", "Vendor Management"]:
-        expect(opts.filter(has_text=name)).to_have_count(1)
+def test_project_switcher_lists_the_organisations_projects(guard, api):
+    page, blocked, _ = guard
+    bs = j(api, "/api/bootstrap")
+    expected = [p["title"] for p in bs["projects"] if not p.get("org")]
+    shell = AppShell(page).open_route("")
+    names = shell.project_names()
+    assert len(names) == len(expected)
+    for title in expected:
+        assert any(title in n for n in names), f"project {title} missing from the switcher"
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_organisation_switcher_has_two_orgs(home):
-    opts = home.page.get_by_role("combobox", name="Organisation").locator("option")
-    expect(opts).to_have_count(2)
+def test_organisation_switcher_lists_every_organisation(guard, api):
+    page, blocked, _ = guard
+    orgs = j(api, "/api/bootstrap")["orgs"]
+    shell = AppShell(page).open_route("")
+    expect(shell.org_select.locator("option")).to_have_count(len(orgs))
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_apps_popup_offers_jira_and_ide(home):
-    page = home.page
-    page.get_by_role("button", name="Apps", exact=True).click()
-    dlg = page.get_by_role("dialog", name="Apps")
-    expect(dlg.get_by_role("button", name=re.compile("^Jira"))).to_be_visible()
-    expect(dlg.get_by_role("button", name=re.compile("^IDE"))).to_be_visible()
-    dlg.get_by_role("button", name="Close").click()
-    expect(dlg).to_be_hidden()
+def test_apps_popup_offers_jira_and_ide(guard):
+    page, blocked, _ = guard
+    AppShell(page).open_route("")
+    dlg = AppsDialog(page)
+    AppShell(page).open_apps()
+    expect(dlg.app("Jira")).to_be_visible()
+    expect(dlg.app("IDE")).to_be_visible()
+    dlg.close()
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_persona_switch_changes_inbox_owner(home):
-    page = home.page
-    home.user_switcher.select_option(label=re.compile("Vikram Rao")) if False else \
-        home.user_switcher.select_option(index=2)
+def test_persona_switch_changes_inbox_owner(guard):
+    page, blocked, _ = guard
+    shell = AppShell(page).open_route("")
+    shell.user_select.select_option(index=2)
     page.goto("/#/inbox")
     expect(page.get_by_text(re.compile("alerts for (?!Priya)"))).to_be_visible()
+    assert not blocked
 
 
 @pytest.mark.regression
-def test_new_project_wizard_requires_name(goto):
-    page = goto("projects/new")
-    expect(heading(page, "Name the project")).to_be_visible()
-    nxt = page.get_by_role("button", name="Next")
-    expect(nxt).to_be_disabled()                       # empty field validation
-    page.get_by_role("textbox", name=re.compile("Core banking")).fill("QA temp - not saved")
-    expect(nxt).to_be_enabled()                         # Next kabhi click nahi hota
+def test_new_project_wizard_requires_name(guard):
+    page, blocked, _ = guard
+    wizard = NewProjectPage(page).open_route()
+    expect(wizard.heading("Name the project")).to_be_visible()
+    expect(wizard.next_button).to_be_disabled()                     # empty-field validation
+    wizard.name_box.fill("QA temp - not saved")
+    expect(wizard.next_button).to_be_enabled()                      # never clicked
+    assert not blocked
 
 
-@pytest.mark.ai_e2e   # chip click = POST /api/intake (AI classification). Demo me free, asli backend me paid ho sakta hai.
+@pytest.mark.ai_e2e   # chip click = POST /api/intake (AI classification): free in the demo, may be paid on a real backend
 def test_suggestion_chip_fills_work_box(home):
     chip = home.page.get_by_role("button", name=re.compile("^Show the EMI breakdown"))
     chip.click()
-    expect(home.page.get_by_text(re.compile("looks like|This looks like")).first
-           .or_(home.work_input)).to_be_visible()
+    expect(home.page.get_by_text(re.compile("looks like|This looks like")).first.or_(home.work_input)).to_be_visible()
 
 
-# ---------------------------------------------------------------- Personas (15 "Viewing as" users)
-PERSONA_COUNT = 15
+# ================================================================== Personas ("Viewing as" users)
+MAX_PERSONAS = 20     # upper bound; indexes beyond the real number of users are skipped, so no number is hard-coded
 
 
 @pytest.mark.regression
-@pytest.mark.parametrize("idx", range(PERSONA_COUNT))
-def test_every_persona_can_open_inbox_and_team(home, idx):
-    """Har persona ke point-of-view se app crash nahi karta; inbox aur role-gated pages khulte hain."""
-    page = home.page
-    home.user_switcher.select_option(index=idx)
-    name = home.user_switcher.locator("option:checked").inner_text().split("·")[0].strip()
+@pytest.mark.parametrize("idx", range(MAX_PERSONAS))
+def test_every_persona_can_open_inbox_and_team(guard, idx):
+    """Every 'Viewing as' person can open the Inbox and the Team page without errors."""
+    page, blocked, errors = guard
+    shell = AppShell(page).open_route("")
+    options = shell.user_select.locator("option")
+    if idx >= options.count():
+        pytest.skip(f"only {options.count()} people to view as")
+    shell.user_select.select_option(index=idx)
+    name = options.nth(idx).inner_text().split("·")[0].strip()
+    inbox = InboxPage(page)
     page.goto("/#/inbox")
-    expect(heading(page, "Inbox")).to_be_visible()
+    expect(inbox.heading("Inbox")).to_be_visible()
     expect(page.get_by_text(re.compile(rf"alerts for {re.escape(name)}"))).to_be_visible()
-    expect(page.get_by_role("button", name=re.compile(r"^Needs you"))).to_be_visible()
+    expect(inbox.needs_you_tab).to_be_visible()
     page.goto("/#/p/lms/team")
-    expect(heading(page, "Team & access")).to_be_visible()
+    expect(TeamPage(page).heading("Team & access")).to_be_visible()
+    assert not blocked and not errors
