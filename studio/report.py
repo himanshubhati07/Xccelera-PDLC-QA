@@ -5,6 +5,7 @@ Bhejna sirf tab hota hai jab user "Send" click kare (SMTP .env me set ho). Auto 
 """
 import base64
 import html
+import json
 import mimetypes
 import os
 import re
@@ -61,6 +62,36 @@ RULES = [  # (regex, kind, what happened, suggested next step, in simple words, 
      "On a phone-width screen the page needs sideways scrolling.", "Fix the responsive layout for small screens.",
      "On a small phone screen the page is wider than the screen, so you have to drag it left and right.",
      "The page is hard and annoying to use on a phone."),
+    (r"tried to change data|tried to write", "Safety net",
+     "A click tried to change data on the site; the safety net blocked the request, so nothing was changed.",
+     "Add that control to the UNSAFE list, or confirm with the team that this click is safe to run.",
+     "The test pressed something that would save or change data on the real staging site. The safety net stopped it in time.",
+     "No data was changed. The test only needs to avoid that button."),
+    (r"found only \d+ controls", "Tool issue",
+     "The page showed fewer controls than expected, so it could not be tested properly.",
+     "Re-run the test; if it repeats, check that the page loads completely.",
+     "The test expected a certain number of buttons on the page but found far fewer, usually because the page was still loading.",
+     "Probably no impact on the product. The page may simply have been slow."),
+    (r"missing: .*(meta description|canonical|og:title)", "SEO issue",
+     "A search-engine tag is missing (meta description, canonical link or Open Graph title).",
+     "Add the missing tag to the page <head>.",
+     "These tags tell Google and social networks what the page is about and which address is the official one.",
+     "Search results and link previews can look poor, and duplicate pages can confuse ranking."),
+    (r"did not load", "Product bug",
+     "An image on the page did not load (broken image).",
+     "Fix the image address or upload the missing file; avoid depending on an external icon service that may remove files.",
+     "The page asks for a picture that is not there, so visitors see an empty gap or a broken-image icon.",
+     "The page looks unfinished and visitors can miss information the picture carried."),
+    (r"without rel=noopener", "Security hygiene",
+     "A link opens a new tab without rel=noopener.",
+     "Add rel=\"noopener noreferrer\" to every link with target=_blank.",
+     "A page opened in a new tab can sometimes take control of the original tab unless the link says it must not.",
+     "A small security and privacy risk for visitors."),
+    (r"has \d+ visible <h1>", "Accessibility issue",
+     "The page has more than one main heading (<h1>).",
+     "Keep exactly one <h1> and use h2/h3 below it.",
+     "A page should have one main title; several confuse screen readers and search engines.",
+     "Screen-reader users and search engines can misread what the page is about."),
     (r"PermissionError|OSError|WinError", "Tool issue",
      "The test tool itself hit a file/permission problem. Not a product bug.", "Re-run the test; report only if it repeats.",
      "The checking tool had trouble opening one of its own files. Nothing is wrong with the product.",
@@ -108,6 +139,90 @@ def explain(err: str):
     return ("Needs a look", "See the technical error below.", "Open the screenshot / trace and reproduce manually.", "", "")
 
 
+_SITEMAP = {}
+
+
+def _sitemap(pid: str):
+    p = ROOT / "generated" / pid / "site_map.json"
+    if not p.exists():
+        return None
+    m = p.stat().st_mtime
+    if _SITEMAP.get(pid, (0,))[0] != m:
+        try:
+            _SITEMAP[pid] = (m, json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return None
+    return _SITEMAP[pid][1]
+
+
+def enrich_where(pid: str, rows):
+    """Older results have no location. For generated projects work it out from the saved site map: the page the test
+    visited, and (for internal links) every page that contains a link to it. Safe to call repeatedly."""
+    sm = _sitemap(pid) if pid and pid != "pdlc" else None
+    if not sm:
+        return rows
+    origin = sm["origin"].rstrip("/")
+    full = lambda p: origin + (p if p.startswith("/") else "/" + p)
+    for r in rows or []:
+        if r.get("where") or r.get("outcome") != "failed":
+            continue
+        name = r["id"].split("::")[-1]
+        m = re.search(r"\[[^-\]]+-(.*)\]$", name)
+        param = m.group(1) if m else ""
+        w = {}
+        if name.startswith("test_external_link_responds"):
+            link = next((l for l in sm["external_links"] if l["href"].startswith(param) or l["href"][:70] == param), None)
+            if link:
+                w = {"link": link["href"], "link_text": (link.get("text") or "")[:120],
+                     "found_on": [full(p) for p in link.get("found_on", [])]}
+        elif param == "home" or param.startswith("/"):
+            path = "/" if param == "home" else param
+            w = {"page": full(path)}
+            src = [p["path"] for p in sm["pages"] if path in p.get("links", []) and p["path"] != path][:5]
+            if src and path != "/":      # the pages that link here: where a visitor would click to reach it
+                w["found_on"] = [full(p) for p in src]
+        if w:
+            r["where"] = w
+    return rows
+
+
+def where_lines(f: dict, base_url: str = ""):
+    """Plain-words location of a problem: -> list of (label, value, is_link). Empty if the test did not say."""
+    w = f.get("where") or {}
+    out = []
+    if w.get("page"):
+        out.append(("Open this page", w["page"], True))
+    if w.get("link"):
+        txt = f' (the link reads: "{w["link_text"]}")' if w.get("link_text") else ""
+        out.append(("The broken or checked link" + txt, w["link"], True))
+    for p in w.get("found_on") or []:
+        out.append(("You can find this link on the page", p, True))
+    return out
+
+
+def how_to_check(kind: str, f: dict) -> str:
+    """One sentence a person who never used the site can follow to see the problem themselves."""
+    w = f.get("where") or {}
+    err = (f.get("error") or "").lower()
+    if w.get("link") and re.search(r"broken link|domain does not exist|http 4|http 5", err):
+        pages = w.get("found_on") or []
+        where = f"Open {pages[0]}, find the text" + (f' "{w["link_text"]}"' if w.get("link_text") else " of the link") + ", and click it. " if pages else "Click the link. "
+        return where + "You will land on an error page instead of the article."
+    if w.get("page") and re.search(r"returned http [45]\d\d", err):
+        src = (w.get("found_on") or [None])[0]
+        return ((f"Open {src}, find the link that points to this page and click it. " if src else "Open the page address above. ")
+                + "Instead of the page you get an error ('Page not found'). Visitors who click that link hit a dead end.")
+    if "accessible label" in err or "no label" in err or "without a label" in err:
+        return "Open the page and scroll to the box named in the technical details. A visitor using a screen reader hears only 'edit text', with no idea what to type."
+    if "image" in err and "did not load" in err:
+        return "Open the page and scroll down. Pictures that should be there show as empty boxes or a broken-picture icon."
+    if "canonical" in err or "meta description" in err or "og:" in err:
+        return "Nothing looks wrong on screen. It is a hidden setting that search engines (Google) read, so you can only see it by viewing the page source."
+    if w.get("page"):
+        return "Open the page address above in a browser and look for what the 'What happened' line says."
+    return ""
+
+
 def pretty(nodeid: str) -> str:
     name = nodeid.split("::")[-1]
     base = re.sub(r"\[.*\]", "", name).replace("test_", "").replace("_", " ")
@@ -126,6 +241,7 @@ def _img_path(shot: str):
 
 def build(entry: dict, to: str = "") -> dict:
     proj = project_of(entry)
+    enrich_where(proj.get("id"), entry.get("results") or [])
     fails = [r for r in (entry.get("results") or []) if r["outcome"] == "failed"]
     when = datetime.fromtimestamp(entry["started"]).strftime("%d %b %Y, %H:%M")
     n = len(fails)
@@ -148,6 +264,10 @@ def build(entry: dict, to: str = "") -> dict:
     for i, f in enumerate(fails, 1):
         kind, why, fix, simple, impact = explain(f.get("error", ""))
         t += [f"ISSUE {i}: {pretty(f['id'])}  [{kind}]", f"  What happened : {why}"]
+        for lab, val, _ in where_lines(f):
+            t.append(f"  {lab}: {val}")
+        if how_to_check(kind, f):
+            t.append(f"  See it yourself: {how_to_check(kind, f)}")
         if simple:
             t += [f"  In simple words: {simple}", f"  Why it matters: {impact}"]
         t += [f"  Next step     : {fix}", f"  Technical     : {(f.get('error') or '').strip()[:300]}",
@@ -156,6 +276,14 @@ def build(entry: dict, to: str = "") -> dict:
     text = "\n".join(t)
 
     # ---------- html (images as data URI for browser view, cid for eml)
+    def where_html(f):
+        rows = "".join(f'<div style="margin-top:4px"><b>{html.escape(lab)}:</b> <a href="{html.escape(val)}" style="color:#3538cd;word-break:break-all">{html.escape(val)}</a></div>'
+                       for lab, val, _ in where_lines(f))
+        how = how_to_check(explain(f.get("error", ""))[0], f)
+        if how:
+            rows += f'<div style="margin-top:6px"><b>See it yourself:</b> {html.escape(how)}</div>'
+        return (f'<div style="margin-top:8px;padding:8px 10px;background:#eef4ff;border-radius:8px;color:#101828;font-size:13px">{rows}</div>') if rows else ""
+
     def card(i, f, img_src):
         kind, why, fix, simple, impact = explain(f.get("error", ""))
         color = "#b42318" if "bug" in kind.lower() or "issue" in kind.lower() and "test" not in kind.lower() else "#b54708"
@@ -165,6 +293,7 @@ def build(entry: dict, to: str = "") -> dict:
 <div style="margin:6px 0"><span style="background:#fef3f2;color:{color};font-weight:700;font-size:12px;padding:2px 9px;border-radius:99px">{html.escape(kind)}</span>
 <span style="color:#667085;font-size:12px;margin-left:8px">{html.escape(file_of(f['id']))}</span></div>
 <div style="color:#101828"><b>What happened:</b> {html.escape(why)}</div>
+{where_html(f)}
 {('<div style="color:#101828;margin-top:6px"><b>In simple words:</b> ' + html.escape(simple) + '</div>') if simple else ''}
 {('<div style="color:#101828;margin-top:6px"><b>Why it matters:</b> ' + html.escape(impact) + '</div>') if impact else ''}
 <div style="color:#101828;margin-top:6px"><b>Suggested next step:</b> {html.escape(fix)}</div>

@@ -1,32 +1,81 @@
 """Pytest plugin: QA Studio UI ke liye live results + collected tests JSON likhta hai."""
 import json
+import os
 import time
 
 import pytest
 from pathlib import Path
 
 REPORTS = Path(__file__).resolve().parent.parent / "reports"
+# The dashboard sets STUDIO_RUN=1 for the runs it starts, and STUDIO_COLLECT=1 when it lists tests.
+# A pytest started by hand in a terminal must NOT overwrite the dashboard's numbers.
+STUDIO_RUN = os.getenv("STUDIO_RUN") == "1"
+STUDIO_COLLECT = STUDIO_RUN or os.getenv("STUDIO_COLLECT") == "1"
 LIVE = REPORTS / "live.jsonl"
 COLLECTED = REPORTS / "collected.json"
 
 
 def pytest_sessionstart(session):
+    if not STUDIO_RUN or hasattr(session.config, "workerinput"):   # xdist workers must not wipe the file
+        return
     REPORTS.mkdir(exist_ok=True)
     LIVE.write_text("", encoding="utf-8")
 
 
 @pytest.hookimpl(tryfirst=True)  # -k / -m ke deselect se PEHLE chalao, taaki list hamesha poori rahe
 def pytest_collection_modifyitems(session, config, items):
+    if not STUDIO_COLLECT:
+        return
     data = [{
         "id": i.nodeid,
         "module": Path(i.nodeid.split("::")[0]).stem.replace("test_", ""),
         "name": i.name,
-        "markers": sorted({m.name for m in i.iter_markers() if m.name in ("smoke", "regression", "xfail", "ai_e2e")}),
+        "markers": sorted({m.name for m in i.iter_markers() if m.name in ("smoke", "regression", "xfail", "ai_e2e", "p1", "p2", "p3")}),
+        "tc": next((m.args[0] for m in i.iter_markers("tc") if m.args), ""),
     } for i in items]
     COLLECTED.write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
+def _where(item):
+    """Where on the website the problem is: the page address, the link itself, and the pages that contain that link.
+    Only for generated (project) tests, which know the site address (BASE) and their page / link parameters."""
+    mod = getattr(item, "module", None)
+    base = (getattr(mod, "BASE", "") or "").rstrip("/")
+    params = getattr(getattr(item, "callspec", None), "params", {}) or {}
+    if not base:
+        return None
+    full = lambda p: base + (p if p.startswith("/") else "/" + p) if p else base + "/"
+    w = {}
+    pg = params.get("pg")
+    if isinstance(pg, dict) and pg.get("path"):
+        w["page"] = full(pg["path"])
+    elif isinstance(params.get("path"), str):
+        w["page"] = full(params["path"])
+        src = (getattr(mod, "INTERNAL_SOURCES", {}) or {}).get(params["path"], [])
+        if src:
+            w["found_on"] = [full(p) for p in src]
+    link = params.get("link")
+    if isinstance(link, dict) and link.get("href"):
+        w["link"] = link["href"]
+        w["link_text"] = (link.get("text") or "")[:120]
+        w["found_on"] = [full(p) for p in link.get("found_on", [])]
+    return w or None
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    out = yield
+    rep = out.get_result()
+    if rep.failed and call.when in ("call", "setup"):
+        try:
+            rep.where = _where(item)
+        except Exception:                                   # noqa: BLE001  (never break a test run for a label)
+            rep.where = None
+
+
 def pytest_runtest_logreport(report):
+    if not STUDIO_RUN:
+        return
     if report.outcome == "rerun":
         return
     is_call = report.when == "call"
@@ -43,6 +92,8 @@ def pytest_runtest_logreport(report):
         error = error.message if error else str(report.longrepr)[-600:]
     row = {"id": report.nodeid, "outcome": outcome, "duration": round(report.duration, 2),
            "error": error[:700], "ts": time.time()}
+    if outcome == "failed" and getattr(report, "where", None):
+        row["where"] = report.where
     with LIVE.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
 
@@ -70,7 +121,7 @@ def _write_atomic(path: Path, data: bytes):
 @pytest.fixture(autouse=True)
 def _studio_live_view(request):
     """Test chalte waqt browser ke frames reports/live/frame.jpg me likhta hai (QA Studio 'Watch live')."""
-    if "page" not in request.fixturenames:
+    if not STUDIO_RUN or "page" not in request.fixturenames:
         yield
         return
     page = request.getfixturevalue("page")

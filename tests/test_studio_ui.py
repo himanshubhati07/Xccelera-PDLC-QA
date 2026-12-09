@@ -104,19 +104,21 @@ def test_result_tabs_switch(studio):
 
 # ---- the plain-language explanations: every known error pattern must be explained, not fall back to "see below"
 SAMPLES = [
-    ("AssertionError: Fields without an accessible label: ['email:email']", "Form field"),
-    ("AssertionError: 2 field(s) without a label: ['input:range:?']", "Form field"),
-    ("AssertionError: 1 control(s) without a name for screen readers: ['button']", "naam nahi"),
-    ("AssertionError: page has no visible <h1>", "heading"),
-    ("AssertionError: failed requests: ['FAILED .../icons/microsoftteams.svg']", "load nahi hui"),
-    ("AssertionError: 3 image(s) without alt: ['a.png']", "alt text"),
-    ("AssertionError: <html> has no lang attribute", "basic setting"),
-    ("AssertionError: JavaScript errors on /: ['x']", "atak gaya"),
-    ("AssertionError: Broken links: /x -> 404", "link"),
-    ("AssertionError: Page is 120px wider than a 375px phone screen", "Phone"),
-    ("Locator expected to be visible\nError: element(s) not found", "mili hi nahi"),
-    ("AssertionError: Page title expected to be 'x'", "title"),
-    ("Error: strict mode violation: get_by_role(...) resolved to 2 elements", "confuse"),
+    ("AssertionError: Fields without an accessible label: ['email:email']", "no label"),
+    ("AssertionError: 2 field(s) without a label: ['input:range:?']", "no label"),
+    ("AssertionError: 1 control(s) without a name for screen readers: ['button']", "no name for screen readers"),
+    ("AssertionError: page has no visible <h1>", "main heading"),
+    ("AssertionError: failed requests: ['FAILED .../icons/microsoftteams.svg']", "did not load"),
+    ("AssertionError: 3 image(s) without alt: ['a.png']", "no alt text"),
+    ("AssertionError: <html> has no lang attribute", "page setting is missing"),
+    ("AssertionError: JavaScript errors on /: ['x']", "javascript error"),
+    ("AssertionError: Broken links: /x -> 404", "http error"),
+    ("AssertionError: Page is 120px wider than a 375px phone screen", "sideways scrolling"),
+    ("Locator expected to be visible\nError: element(s) not found", "not found"),
+    ("AssertionError: Page title expected to be 'x'", "page title is different"),
+    ("Error: strict mode violation: get_by_role(...) resolved to 2 elements", "more than one element"),
+    ("AssertionError: A click tried to change data (add that control to the UNSAFE list): ['POST /api/x']", "tried to change data"),
+    ("AssertionError: home: found only 2 controls (expected at least 5) - did the page finish loading?", "fewer controls"),
 ]
 
 

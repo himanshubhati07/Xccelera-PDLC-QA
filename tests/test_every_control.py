@@ -106,7 +106,7 @@ def test_every_safe_button_works(guard, route):
     page, blocked, errors = guard
     open_route(page, route)
     base_count = stable_count(page)
-    assert base_count >= MIN_CONTROLS.get(route, 0),         f"{route or 'home'}: sirf {base_count} controls mile (kam se kam {MIN_CONTROLS.get(route)} chahiye) - page poora load nahi hua?"
+    assert base_count >= MIN_CONTROLS.get(route, 0),         f"{route or 'home'}: found only {base_count} controls (expected at least {MIN_CONTROLS.get(route)}) - did the page finish loading?"
     clicked, skipped = [], []
 
     for i in range(base_count):
@@ -129,7 +129,7 @@ def test_every_safe_button_works(guard, route):
 
     log.info("route=%s clicked=%d skipped(unsafe)=%d", route or "home", len(clicked), len(skipped))
     save_coverage(route, clicked, skipped)
-    assert not blocked, f"Ye click data badalne ki koshish kar gaye (UNSAFE list me daalo): {blocked}"
+    assert not blocked, f"A click tried to change data (add that control to the UNSAFE list): {blocked}"
     assert not errors, f"Page JS errors: {errors}"
 
 
@@ -140,7 +140,7 @@ def test_every_internal_link_opens(guard, route):
     page, blocked, errors = guard
     open_route(page, route)
     hrefs = sorted({h for h in page.locator("main a[href^='#/']").evaluate_all("els => els.map(e => e.getAttribute('href'))")})
-    assert hrefs, f"{route}: koi internal link nahi mila"
+    assert hrefs, f"{route}: no internal links found"
     for href in hrefs[:40]:
         page.goto("/" + href)
         page.reload()

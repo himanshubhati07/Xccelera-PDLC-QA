@@ -1,0 +1,83 @@
+"""Gives every hand-written PDLC test its test case ID, priority and type (see test_catalog_data.py).
+
+* attaches the markers  tc("TC-API-001"), p1/p2/p3 and a type marker  -> pytest -m p1 , pytest -m "p1 or p2"
+* warns (does not fail) when a new test has no catalogue entry yet
+* `python -m utils.test_catalog` writes docs/TEST_CASES_PDLC.md (the test case document)
+"""
+import ast
+import collections
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from utils.test_catalog_data import CATALOG, TYPE_MARKER
+
+ROOT = Path(__file__).resolve().parent.parent
+_missing = []
+
+
+def _is_pdlc(item) -> bool:
+    return item.nodeid.replace("\\", "/").startswith("tests/") and "test_ai_e2e" not in item.nodeid and "test_catalog" not in item.nodeid
+
+
+def pytest_itemcollected(item):
+    if not _is_pdlc(item):
+        return
+    fn = getattr(item, "originalname", None) or item.name.split("[")[0]
+    meta = CATALOG.get(fn)
+    if not meta:
+        if fn not in _missing:
+            _missing.append(fn)
+        return
+    tcid, prio, typ = meta
+    item.add_marker(pytest.mark.tc(tcid))
+    item.add_marker(getattr(pytest.mark, prio.lower()))
+    item.add_marker(getattr(pytest.mark, TYPE_MARKER.get(typ, "functional")))
+
+
+def pytest_terminal_summary(terminalreporter):
+    if _missing:
+        terminalreporter.write_line("Test case catalogue: no ID/priority yet for: " + ", ".join(_missing[:8])
+                                    + " - add them to utils/test_catalog_data.py", yellow=True)
+
+
+def _docstrings():
+    out = {}
+    for path in (ROOT / "tests").glob("test_*.py"):
+        for n in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(n, ast.FunctionDef) and n.name.startswith("test_"):
+                out[n.name] = (ast.get_docstring(n) or "").strip().splitlines()[0] if ast.get_docstring(n) else ""
+    return out
+
+
+def write_document():
+    res = subprocess.run([sys.executable, "-m", "pytest", "tests", "--collect-only", "-q", "-o", "addopts=", "-p", "no:logging"],
+                         capture_output=True, text=True, cwd=ROOT)
+    runs, module = collections.Counter(), {}
+    for line in res.stdout.splitlines():
+        if "::" in line:
+            f, rest = line.split("::", 1)
+            fn = rest.split("[")[0]
+            runs[fn] += 1
+            module[fn] = Path(f).stem
+    docs = _docstrings()
+    pretty = lambda fn: fn.replace("test_", "", 1).replace("_", " ").capitalize()
+    rows = sorted(CATALOG.items(), key=lambda kv: kv[1][0])
+    L = ["# Test case catalogue - Xccelera AI PDLC Suite", "",
+         "Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run only critical tests: `pytest -m p1`.", "",
+         "| ID | Module | Priority | Type | Title | Runs |", "|---|---|---|---|---|---|"]
+    for fn, (tcid, prio, typ) in rows:
+        L.append(f"| {tcid} | {module.get(fn, '?')} | {prio} | {typ} | {pretty(fn)} | {runs.get(fn, 0)} |")
+    L.append("")
+    for fn, (tcid, prio, typ) in rows:
+        L += [f"## {tcid} - {pretty(fn)}", "", f"- **Priority:** {prio}   **Type:** {typ}", f"- **Module:** {module.get(fn, '?')}",
+              f"- **What it checks:** {docs.get(fn) or pretty(fn)}", f"- **Automated as:** `{fn}` ({runs.get(fn, 0)} run(s))", ""]
+    (ROOT / "docs").mkdir(exist_ok=True)
+    (ROOT / "docs" / "TEST_CASES_PDLC.md").write_text("\n".join(L), encoding="utf-8")
+    return len(rows)
+
+
+if __name__ == "__main__":
+    print(write_document(), "test cases written to docs/TEST_CASES_PDLC.md")

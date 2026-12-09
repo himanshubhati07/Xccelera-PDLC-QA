@@ -24,7 +24,9 @@ services:
       - key: LOW_MEMORY
         value: "1"
       - key: AUTOGEN_TIME_CAP
-        value: "300"   # the free CPU is slow; 120 s only reached 8 of 15 pages
+        value: "2400"  # the free CPU is slow; the crawl visits every page it can reach
+      - key: AUTOGEN_LIGHT_TEMPLATES
+        value: "1"   # free CPU: big templates (blog articles) get the lighter set; locally every page gets the full set
       - key: SEED_PROJECTS
         value: "1"   # re-adds the projects in studio/seed_projects.json after every restart
     # History/projects/reports live on the container's disk and reset on every deploy/restart.

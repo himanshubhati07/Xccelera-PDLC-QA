@@ -7,7 +7,7 @@ from playwright.sync_api import Browser
 from pages.home_page import HomePage
 from utils import config as env_config
 
-pytest_plugins = ["utils.studio_plugin"]
+pytest_plugins = ["utils.studio_plugin", "utils.test_catalog"]
 
 AUTH_DIR = Path(__file__).parent / "reports" / ".auth"
 STATE_FILE = AUTH_DIR / "state.json"

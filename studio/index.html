@@ -212,7 +212,9 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
         </div>
         <div class="row">
           <div style="flex:1"><label class="lbl">Scope</label>
-            <select id="marker"><option value="">All tests</option><option value="smoke">Smoke only</option><option value="regression">Regression only</option></select></div>
+            <select id="marker"><option value="">All tests</option><option value="smoke">Smoke (quick sanity)</option><option value="p1">Priority P1 - critical only</option><option value="p1 or p2">Priority P1 + P2</option><option value="regression">Regression (full)</option></select></div>
+          <div style="flex:1"><label class="lbl">Parallel</label>
+            <select id="workers" title="Run several tests at the same time. Good for big public sites; keep 1 for shared staging."><option value="1" selected>1 (safe)</option><option value="2">2 workers</option><option value="3">3 workers</option><option value="4">4 workers</option></select></div>
           <div style="flex:1"><label class="lbl">Retries</label>
             <select id="reruns"><option>0</option><option selected>1</option><option>2</option></select></div>
         </div>
@@ -306,7 +308,12 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
       <label class="lbl" style="margin:0">Send to (comma separated)</label><input type="text" id="rto" placeholder="dev-team@company.com">
       <a class="sbtn pri" id="rmailto" style="text-decoration:none;display:block">✉ Open in my mail app</a>
       <a class="sbtn" id="reml" style="text-decoration:none;display:block" download>⬇ Download email (.eml, with screenshots)</a>
-      <button class="sbtn" id="rcopy">📋 Copy as text</button>
+      <button class="sbtn pri" id="rshort" title="A short e-mail (summary + main problems). Paste it in Gmail and attach the PDF.">📧 Copy short email</button>
+      <div class="sub" style="margin:2px 0 0">Full details (every page, steps, fix) to attach:</div>
+      <a class="sbtn" id="rpdf" style="text-decoration:none;display:block">⬇ Download PDF</a>
+      <a class="sbtn" id="rmd" style="text-decoration:none;display:block">⬇ Download Markdown (.md)</a>
+      <a class="sbtn" id="rhtmldl" style="text-decoration:none;display:block">⬇ Download HTML</a>
+      <button class="sbtn" id="rdel" style="color:var(--bad)">🗑 Delete report</button>
       <a class="sbtn" id="rhtml" style="text-decoration:none;display:block" target="_blank">↗ Open report in new tab</a>
       <button class="sbtn dng" id="rsend" hidden>🚀 Send now (SMTP)</button>
       <div class="note" id="rnote"></div>
@@ -333,7 +340,7 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
 
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-let tests=[], selected=new Set(), openSet=new Set(), lastSig="", lastLog="", filter="all", last=null, wasRunning=false;
+let tests=[], selected=new Set(), openSet=new Set(), lastSig="", lastLog="", filter="all", last=null, wasRunning=false, lastRaw=null, resPage=0, pageSize=200;
 const fnOf=id=>id.split("::")[1].split("[")[0];
 const pretty=n=>n.replace(/^test_/,"").replace(/_/g," ");
 
@@ -348,70 +355,201 @@ $("#ai").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$("#ai .chi
 $("#mode").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$("#mode .chip").forEach(c=>c.classList.toggle("on",c===b))};
 $$(".tab").forEach(t=>t.onclick=()=>{$$(".tab").forEach(x=>x.classList.toggle("on",x===t));$("#pane-results").hidden=t.dataset.t!=="results";$("#pane-log").hidden=t.dataset.t!=="log";$("#pane-history").hidden=t.dataset.t!=="history";$("#pane-coverage").hidden=t.dataset.t!=="coverage";if(t.dataset.t==="history")loadHistory();if(t.dataset.t==="coverage")loadCoverage()});
 
-// ---------- Plain-language reason for a failure (written for non-technical readers) ----------
-// each rule: [pattern, short title, kind, what to do, "in simple words" (everyday analogy), "why it matters" (real people)]
+// ---------- Plain-language reason for a failure (English; generated from studio/report.py so the dashboard
+// and the e-mailed bug report always say the same thing) ----------
+const RULES_DATA=[
+ {
+  "rx": "without an? (accessible )?label|accessible label",
+  "kind": "Accessibility issue",
+  "why": "A form field (for example an email box) has no label.",
+  "fix": "Add a <label for=...> or aria-label=\"Email\" to the field. A placeholder alone is not enough.",
+  "simple": "Imagine a form with a box but no caption above it. A sighted person guesses what to type; a person who listens to the screen with a screen reader only hears \"box\" and cannot tell what it is for.",
+  "impact": "People who are blind or have low vision cannot fill in the form. Some clients and audits reject sites that fail this rule."
+ },
+ {
+  "rx": "without a name",
+  "kind": "Accessibility issue",
+  "why": "A button or link has no name for screen readers.",
+  "fix": "Give icon-only buttons an aria-label, for example aria-label=\"Close\".",
+  "simple": "A button is only a small icon (like a cross or a gear) with no words. Sighted people understand it; someone using a screen reader only hears \"button\".",
+  "impact": "Screen-reader users cannot tell what the button does."
+ },
+ {
+  "rx": "no visible <h1>|no <h1>",
+  "kind": "Accessibility issue",
+  "why": "The page has no main heading (<h1>).",
+  "fix": "Add one clear main heading that says what the page is about.",
+  "simple": "Every book has a title on its cover. This page has no title, so it is not clear what it is about.",
+  "impact": "Screen-reader users cannot tell what the page is for, and search engines understand the page less well."
+ },
+ {
+  "rx": "failed requests|FAILED .*\\.(svg|png|jpg|js|css)",
+  "kind": "Product bug",
+  "why": "A picture or file the page asked for did not load (broken link, HTTP 404).",
+  "fix": "Fix the broken link, or host the file yourself so the page does not depend on another website.",
+  "simple": "The page asked another website for a logo, and the logo was not there (\"404 - not found\"). It is like a shop sign that has fallen down: you see an empty or broken icon instead.",
+  "impact": "Users do not see the right logo and the page looks unfinished. If the other site changes more links, more things can break."
+ },
+ {
+  "rx": "without alt",
+  "kind": "Accessibility issue",
+  "why": "Some images have no alt text.",
+  "fix": "Give every image an alt=\"...\" (use alt=\"\" for purely decorative ones).",
+  "simple": "Alt text is a short caption that says what a picture shows.",
+  "impact": "Screen-reader users cannot understand the image, and nothing is shown if the image fails to load."
+ },
+ {
+  "rx": "lang attribute|viewport",
+  "kind": "Accessibility issue",
+  "why": "A basic page setting is missing (language or mobile viewport).",
+  "fix": "Add <html lang=\"en\"> and <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
+  "simple": "The page never says which language it is in, or how to fit a phone screen.",
+  "impact": "Voice readers mispronounce the text, and the page can look tiny or broken on a phone."
+ },
+ {
+  "rx": "JavaScript errors",
+  "kind": "Product bug",
+  "why": "The page threw a JavaScript error while loading.",
+  "fix": "Open the browser console on that page and fix the error.",
+  "simple": "Behind every page a small program (JavaScript) makes the buttons work. That program stopped half-way.",
+  "impact": "A button or part of the page may stop working, and the user does not know why."
+ },
+ {
+  "rx": "Broken links|returned HTTP",
+  "kind": "Product bug",
+  "why": "A link or page answered with an HTTP error.",
+  "fix": "Fix or remove the broken link/page.",
+  "simple": "A link leads to a page that does not exist (\"Page not found\").",
+  "impact": "Users see an error page and trust the site less."
+ },
+ {
+  "rx": "wider than a 375px",
+  "kind": "UI issue",
+  "why": "On a phone-width screen the page needs sideways scrolling.",
+  "fix": "Fix the responsive layout for small screens.",
+  "simple": "On a small phone screen the page is wider than the screen, so you have to drag it left and right.",
+  "impact": "The page is hard and annoying to use on a phone."
+ },
+ {
+  "rx": "tried to change data|tried to write",
+  "kind": "Safety net",
+  "why": "A click tried to change data on the site; the safety net blocked the request, so nothing was changed.",
+  "fix": "Add that control to the UNSAFE list, or confirm with the team that this click is safe to run.",
+  "simple": "The test pressed something that would save or change data on the real staging site. The safety net stopped it in time.",
+  "impact": "No data was changed. The test only needs to avoid that button."
+ },
+ {
+  "rx": "found only \\d+ controls",
+  "kind": "Tool issue",
+  "why": "The page showed fewer controls than expected, so it could not be tested properly.",
+  "fix": "Re-run the test; if it repeats, check that the page loads completely.",
+  "simple": "The test expected a certain number of buttons on the page but found far fewer, usually because the page was still loading.",
+  "impact": "Probably no impact on the product. The page may simply have been slow."
+ },
+ {
+  "rx": "PermissionError|OSError|WinError",
+  "kind": "Tool issue",
+  "why": "The test tool itself hit a file/permission problem. Not a product bug.",
+  "fix": "Re-run the test; report only if it repeats.",
+  "simple": "The checking tool had trouble opening one of its own files. Nothing is wrong with the product.",
+  "impact": "No impact on the product. The test just needs to be run again."
+ },
+ {
+  "rx": "strict mode violation",
+  "kind": "Probably a test issue",
+  "why": "The test's locator matched more than one element, so the test could not decide which to use.",
+  "fix": "Make the locator more specific. Not a product bug.",
+  "simple": "The test said \"click that button\" but there were several similar buttons, so it could not choose.",
+  "impact": "No impact on the product. Only the test needs fixing."
+ },
+ {
+  "rx": "Page title expected",
+  "kind": "Possible product bug",
+  "why": "The page title is different from the one recorded when the test was generated.",
+  "fix": "Check whether the title was changed on purpose; if yes, regenerate the project's tests.",
+  "simple": "The name shown on the browser tab is not the same as when the test was created.",
+  "impact": "If the title changed by mistake, bookmarks and search results will show the wrong name."
+ },
+ {
+  "rx": "Page URL expected|to_have_url",
+  "kind": "Possible product bug",
+  "why": "After an action the page URL was different from what was expected.",
+  "fix": "Check the navigation manually (wrong redirect?).",
+  "simple": "After pressing a button or link, the page did not go where it should.",
+  "impact": "Users land on the wrong page, or nothing happens."
+ },
+ {
+  "rx": "Timeout",
+  "kind": "Possible product bug / slow environment",
+  "why": "The page or element did not appear in time.",
+  "fix": "Re-run once; if it repeats, check page load performance.",
+  "simple": "The test waited, but the page (or that part of it) never showed up in time, like waiting for a lift.",
+  "impact": "If it keeps happening, users will find the site slow or stuck."
+ },
+ {
+  "rx": "to_have_count|resolved to \\d+ elements",
+  "kind": "Possible product bug",
+  "why": "The number of items on screen is different from expected.",
+  "fix": "Compare with the product data; update the test if the data legitimately changed.",
+  "simple": "The page shows more or fewer items than it should.",
+  "impact": "If items are missing, users get incomplete data."
+ },
+ {
+  "rx": "to_be_disabled|to_be_enabled|to_be_checked",
+  "kind": "Possible product bug",
+  "why": "A button/checkbox is in a different state (enabled/disabled, on/off) than expected.",
+  "fix": "Check the validation rule manually.",
+  "simple": "A button or tick-box that should be switched off (or on) is the other way round.",
+  "impact": "Wrong input may go through, or the user cannot move forward."
+ },
+ {
+  "rx": "to_have_text|to_contain_text|to_have_value|to_have_attribute",
+  "kind": "Possible product bug",
+  "why": "A text or value on screen is different from expected.",
+  "fix": "Compare with the expected content.",
+  "simple": "The words shown on screen are not the ones that should be there.",
+  "impact": "Users may see wrong or outdated information."
+ },
+ {
+  "rx": "element\\(s\\) not found|to_be_visible|waiting for get_by",
+  "kind": "Possible product bug",
+  "why": "An expected element or text was not found on the page.",
+  "fix": "Open the page and check whether it is missing or renamed.",
+  "simple": "The test looked for a button or text that should be on the page and could not find it.",
+  "impact": "If it is really missing, the user cannot complete that task."
+ }
+];
 function explain(err){
   const e=err||"";
-  const R=[
-    [/without an? (accessible )?label|accessible label/,"Form field ka label nahi hai","site","Field ke saath <label for=\"...\"> ya aria-label=\"Email\" lagao. Sirf placeholder (halka likha hua) kaafi nahi hota.",
-      "Socho ek form me ek box hai par uske upar koi naam likha nahi (jaise 'Email'). Dekhne wala andaza laga leta hai, par jo insaan screen ko awaaz se sunta hai (screen reader), use sirf 'box' sunai deta hai, ye nahi ki isme kya likhna hai.",
-      "Nabeena ya kam dekhne wale log ye form bhar nahi paate. Kai companies aur audits accessibility ke is niyam par site ko reject bhi kar deti hain."],
-    [/without a name/,"Button/link ka naam nahi hai","site","Har icon-wale button par aria-label=\"...\" lagao (jaise aria-label=\"Close\").",
-      "Ek button sirf ek chhota icon hai (jaise ✕ ya gear), uspar koi shabd nahi likha. Dekhne wale samajh jate hain, par awaaz se sunne wale ko sirf 'button' sunai deta hai.",
-      "Screen-reader use karne wale ko pata nahi chalta ki wo button kya karega."],
-    [/no visible <h1>|no <h1>/,"Page ka mukhya title (heading) nahi hai","site","Page par ek mukhya heading (<h1>) jodo jo bataye ki ye page kis baare me hai.",
-      "Har kitab ke cover par ek naam hota hai. Is page par wo naam (main heading) hi nahi hai, to pata nahi chalta ki ye kis baare me hai.",
-      "Screen reader se use karne wale ko page ka matlab samajh nahi aata, aur Google jaise search engine bhi page ko theek se nahi samajh paate."],
-    [/failed requests|FAILED .*\.(svg|png|jpg|js|css)/,"Ek picture/file load nahi hui (toota hua link)","site","Toota hua link theek karo, ya file ko apne server par rakho taaki bahari website par nirbhar na rehna pade.",
-      "Page ne kisi doosri website se ek logo/picture manga, par wahan wo mili hi nahi ('404 - not found'). Jaise ghar ke bahar ka board gir gaya ho, us jagah khaali ya toota hua icon dikhta hai.",
-      "Users ko us jagah sahi logo nahi dikhega, site adhuri lagti hai. Doosri website ka link badalne par kabhi bhi aur cheezein bhi toot sakti hain."],
-    [/without alt/,"Image ka alt text nahi hai","site","Har image par alt=\"...\" likho (sirf sajawat wali image par alt=\"\").",
-      "Alt text image ka chhota 'caption' hota hai jo batata hai ki tasveer me kya hai.",
-      "Screen reader wale image ko samajh nahi paate, aur image na khule to bhi kuch likha nahi dikhta."],
-    [/lang attribute|meta name=viewport|no <meta/,"Page ki basic setting adhuri hai","site","<html lang=\"en\"> aur <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> jodo.",
-      "Page ko ye bataya hi nahi gaya ki wo kis bhasha me hai, ya phone ki screen par kaise dikhna hai.",
-      "Awaaz se padhne wale tool galat uchcharan karte hain, aur phone par page chhota ya bigda hua dikh sakta hai."],
-    [/JavaScript errors/,"Page ke peeche ka program atak gaya","site","Browser console kholkar us page ka error dekho aur theek karo.",
-      "Page ke peeche ek program (JavaScript) chalta hai jo buttons aur hisson ko kaam karata hai. Wo beech me ruk gaya.",
-      "Koi button ya hissa kaam karna band kar sakta hai, aur user ko samajh nahi aata ki kya hua."],
-    [/Broken links|returned HTTP/,"Link ek aise page par le jata hai jo hai hi nahi","site","Toota hua link theek karo ya hata do.",
-      "Ek link par click karne par wo aisa page kholta hai jo exist hi nahi karta ('Page not found').",
-      "Users ko error page dikhta hai, aur site par bharosa kam hota hai."],
-    [/wider than a 375px/,"Phone par page screen se bada hai","site","Mobile layout theek karo (koi cheez screen se chaudi hai).",
-      "Phone ki chhoti screen par page poora nahi samata, isliye daayen-baayen khiskana padta hai.",
-      "Phone par site use karna mushkil aur khisiyani wala ho jata hai."],
-    [/PermissionError|OSError|WinError/,"Tool ki apni file ki dikkat","tool","Dobara run karo. Baar-baar aaye to batao.",
-      "Jaanch karne wale tool ko apni hi ek file khulne me dikkat aayi. Site me kuch galat nahi.","Site ka koi nuksaan nahi. Bas ye test dobara chalana hoga."],
-    [/strict mode violation/,"Test confuse ho gaya (test ki galti)","test","Test ka locator aur specific karo. Site ka bug nahi.",
-      "Test ne kaha 'us button par click karo' par page par aise kai button the, to wo samajh nahi paya kaunsa.","Site ka koi nuksaan nahi. Sirf test ko theek karna hai."],
-    [/Page title expected/,"Page ka title badal gaya","check","Title jaanboojh kar badla ho to project ke tests Regenerate karo; nahi to ye site ka bug hai.",
-      "Browser ke tab me jo naam dikhta hai (page ka title) wo wahi nahi hai jo test banate waqt record hua tha.",
-      "Agar title galti se badla hai to search engine aur bookmark me galat naam dikhega."],
-    [/Page URL expected|to_have_url/,"Click ke baad galat jagah pahunche","check","Navigation galat jagah gayi (site bug) ya route badal gaya (test update karo).",
-      "Ek button/link dabane par page ko jahan jana chahiye tha wahan nahi gaya.","Users ko galat page milega ya kuch nahi hoga."],
-    [/Timeout/,"Page ya cheez time par nahi aayi","check","Staging slow ho sakti hai. Dobara run karo; baar-baar ho to performance issue hai.",
-      "Test ne intezaar kiya par page ya wo hissa time par aaya hi nahi (jaise lift ka intezaar).","Agar baar-baar ho to users ko site slow ya atki hui lagegi."],
-    [/to_have_count|resolved to \d+ elements/,"Items ki ginti alag hai","check","Data badla ho sakta hai (test update) ya items gayab hain (site bug).",
-      "Page par jitni cheezein dikhni chahiye thi utni nahi dikhin (ya zyada dikhin).","Kuch items gayab hain to users ko adhura data milega."],
-    [/to_be_disabled|to_be_enabled|to_be_checked/,"Button/checkbox ki state galat hai","check","Validation rule badla ya bug hai. Page par khud check karo.",
-      "Koi button ya tick-box jo band (ya khula) hona chahiye tha wo ulta hai.","Galat input jaa sakta hai ya user aage nahi badh paata."],
-    [/to_have_text|to_contain_text|to_have_value|to_have_attribute/,"Likha hua text/value alag hai","check","Content badla (test update karo) ya galat dikh raha hai (site bug).",
-      "Screen par jo likha hona chahiye tha wo nahi hai.","User ko galat ya purani jaankari dikh sakti hai."],
-    [/element\(s\) not found|to_be_visible|waiting for get_by/,"Page par wo cheez mili hi nahi","check","Page khud kholkar dekho. Element hai par naam badla to test update karo; gayab hai to site ka bug.",
-      "Test ne page par ek button/text dhundha jo wahan hona chahiye tha, par wo nahi mila.","Agar wo asli me gayab hai to user ka kaam rukega."],
-  ];
-  for(const [re,why,kind,fix,simple,impact] of R) if(re.test(e)) return {why,kind,fix,simple,impact};
-  return {why:"Error ka asli message neeche dekho.",kind:"check",fix:"Screenshot aur trace khol kar dekho ki kya hua.",simple:"",impact:""};
+  for(const r of RULES_DATA) if(new RegExp(r.rx,"i").test(e)) return r;
+  return {kind:"Needs a look",why:"See the technical error below.",fix:"Open the screenshot / trace and reproduce manually.",simple:"",impact:""};
 }
-const KIND={site:["Site ki kami (quality / accessibility)","var(--bad)","var(--bad-soft)"],tool:["Tool issue","var(--warn)","var(--warn-soft)"],test:["Likely test ki galti","var(--warn)","var(--warn-soft)"],check:["Check karo: site bug ya test update","var(--bad)","var(--bad-soft)"]};
-function whyBox(err){
-  const x=explain(err),k=KIND[x.kind];
-  return `<div class="why"><span class="kind" style="color:${k[1]};background:${k[2]}">${k[0]}</span>
-    <div class="w1">${x.why}</div>
-    ${x.simple?`<div class="w3"><b>Simple me:</b> ${x.simple}</div>`:""}
-    ${x.impact?`<div class="w3"><b>Isse kya farak padta hai:</b> ${x.impact}</div>`:""}
-    <div class="w2">👉 <b>Kya karna hai:</b> ${x.fix}</div>
-    <details class="raw"><summary>Technical error dekho</summary><div class="err">${esc(err)}</div></details></div>`;
+function whereBox(f){
+  const w=(f&&f.where)||{}, e=((f&&f.error)||"").toLowerCase(), rows=[];
+  const a=u=>`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`;
+  if(w.page) rows.push(`<div><b>Open this page:</b> ${a(w.page)}</div>`);
+  if(w.link) rows.push(`<div><b>The link${w.link_text?` (reads "${esc(w.link_text)}")`:""}:</b> ${a(w.link)}</div>`);
+  (w.found_on||[]).forEach(p=>rows.push(`<div><b>You can find this link on the page:</b> ${a(p)}</div>`));
+  let how="";
+  if(w.link&&/broken link|domain does not exist|http [45]/.test(e)) how=(w.found_on&&w.found_on.length?`Open the page above, find the text${w.link_text?` "${esc(w.link_text)}"`:" of the link"}, and click it. `:"Click the link. ")+"You land on an error page instead of the article.";
+  else if(w.page&&/returned http [45]\d\d/.test(e)) how=(w.found_on&&w.found_on.length?`Open ${esc(w.found_on[0])}, find the link that points to this page and click it. `:"Open the page address above. ")+"Instead of the page you get an error ('Page not found'). Visitors who click that link hit a dead end.";
+  else if(/accessible label|no label|without a label/.test(e)) how="Open the page and scroll to the box named in the technical details. A visitor using a screen reader hears only 'edit text', with no idea what to type.";
+  else if(/image/.test(e)&&/did not load/.test(e)) how="Open the page and scroll down. Pictures that should be there show as empty boxes or a broken-picture icon.";
+  else if(/canonical|meta description|og:/.test(e)) how="Nothing looks wrong on screen. It is a hidden setting that search engines (Google) read, so it is only visible in the page source.";
+  else if(w.page) how="Open the page address above in a browser and look for what the 'What happened' line says.";
+  if(how) rows.push(`<div style="margin-top:4px"><b>See it yourself:</b> ${how}</div>`);
+  return rows.length?`<div class="w3" style="background:var(--accent-soft,#eef4ff);border-radius:8px;padding:8px 10px;margin:6px 0">${rows.join("")}</div>`:"";
+}
+function whyBox(err,f){
+  const x=explain(err), soft=/Tool issue|test issue/.test(x.kind);
+  const col=soft?"var(--warn)":"var(--bad)", bg=soft?"var(--warn-soft)":"var(--bad-soft)";
+  return `<div class="why"><span class="kind" style="color:${col};background:${bg}">${esc(x.kind)}</span>
+    <div class="w1">${esc(x.why)}</div>
+    ${whereBox(f||{error:err})}
+    ${x.simple?`<div class="w3"><b>In simple words:</b> ${esc(x.simple)}</div>`:""}
+    ${x.impact?`<div class="w3"><b>Why it matters:</b> ${esc(x.impact)}</div>`:""}
+    <div class="w2">👉 <b>Next step:</b> ${esc(x.fix)}</div>
+    <details class="raw"><summary>Technical error</summary><div class="err">${esc(err)}</div></details></div>`;
 }
 
 // ====================== Projects, views, bug reports ======================
@@ -431,14 +569,14 @@ const pidOf=r=>(r.project&&r.project.id)||"pdlc";
 function scope(d0){   // sirf active project ka run dikhao
   const mine=!d0.project||d0.project.id===active;
   if(mine)return {...d0,_other:null};
-  return {...d0,results:[],started:null,finished:null,running:false,cost:{available:false},budget_hit:null,log:"",_other:d0.running?d0.project.name:null};
+  return {...d0,results:[],started:null,finished:null,running:false,cost:{available:false},budget_hit:null,log:"",report:null,_other:d0.running?d0.project.name:null};
 }
 function renderProjBar(){
   const p=curProj(),j=p.job||{},bar=$("#projbar");
   const st=["queued","crawling","generating"].includes(j.state)?`<span class="pstate ${j.state}">⏳ ${j.state==="queued"?"Queued":j.state==="crawling"?"Reading site":"Writing tests"}</span>`
     :j.state==="failed"?'<span class="pstate failed">✖ Failed</span>':`<span class="pstate ready">✔ Ready${j.pages?` · ${j.pages} pages`:""}${j.tests?` · ${j.tests} tests`:""}</span>`;
   bar.innerHTML=`<div class="card projbar"><div style="flex:1;min-width:240px"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}</h3><div class="u">${esc(p.url)}</div></div>${st}
-    <div class="pact" style="margin:0">${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="file" data-id="${p.id}">👁 View test file</button>`:""}
+    <div class="pact" style="margin:0">${p.builtin?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}
     ${!p.builtin?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button><button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}
     <button class="sbtn" data-a="all">⇦ All projects</button></div></div>`;
 }
@@ -447,6 +585,7 @@ async function projAction(a,id){
   if(a==="open"){setActive(id);return showView("run")}
   if(a==="regen"){const r=await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});const d=await r.json();if(!r.ok)alert(d.message);await loadProjects();return}
   if(a==="del"&&confirm("Delete this project and its generated test files?")){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();showView("projects");loadTests();return}
+  if(a==="cases"){const t=await (await fetch("/api/project-file?id="+id+"&name=TEST_CASES.md")).text();$("#ftitle").textContent="Test case catalogue · "+id;$("#fcode").textContent=t;$("#fmodal").style.display="grid";return}
   if(a==="file"){const t=await (await fetch("/api/project-file?id="+id+"&name=test_auto.py")).text();$("#ftitle").textContent="generated/"+id+"/test_auto.py";$("#fcode").textContent=t;$("#fmodal").style.display="grid"}
 }
 $("#projbar").onclick=e=>{const b=e.target.closest("[data-a]");if(b)projAction(b.dataset.a,b.dataset.id)};
@@ -476,7 +615,7 @@ async function loadProjects(){
     return `<div class="card pcard ${p.id===active?"act":""}" data-open="${p.id}" title="Open this project"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}${p.id===active?'<span class="br" style="color:var(--brand)">active</span>':""}</h3>
       <div class="u">${esc(p.url)}</div>${st}
       <div class="pact">${j.state==="ready"?`<button class="sbtn pri" data-a="open" data-id="${p.id}">▶ Open</button>`:""}
-      ${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="file" data-id="${p.id}">👁 View test file</button>`:""}
+      ${p.builtin?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}
       ${!p.builtin&&!busy?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button>`:""}
       ${!p.builtin?`<button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}</div></div>`}).join("");
   renderProjBar();
@@ -500,8 +639,8 @@ $("#padd").onclick=async()=>{
 // ---- bug report modal
 function updateMailto(){
   if(!curReport)return;const to=$("#rto").value.trim();
-  const body=curReport.text.slice(0,1700)+"\n\n(Full report with screenshots: attach the downloaded .eml / HTML file.)";
-  $("#rmailto").href=`mailto:${to}?subject=${encodeURIComponent(curReport.subject)}&body=${encodeURIComponent(body)}`;
+  const body=curReport.short.body;
+  $("#rmailto").href=`mailto:${to}?subject=${encodeURIComponent(curReport.short.subject)}&body=${encodeURIComponent(body)}`;
 }
 $("#rto").oninput=updateMailto;
 async function openReport(started){
@@ -514,12 +653,25 @@ async function openReport(started){
   curReport=d;$("#rsubj").textContent=d.subject;$("#rsub").textContent=d.project.name+" · "+d.project.url;
   $("#rframe").srcdoc=d.html;if(!$("#rto").value)$("#rto").value=d.mail.to||"";
   $("#reml").href=d.urls.eml;$("#rhtml").href=d.urls.html;updateMailto();
+  [["rpdf","pdf"],["rmd","md"],["rhtmldl","html"]].forEach(([id,fmt])=>$("#"+id).href="/api/report-file?started="+encodeURIComponent(started)+"&fmt="+fmt);
   $("#rsend").hidden=!d.mail.configured;
   $("#rnote").textContent=d.mail.configured?`One-click send is on (from ${d.mail.from}). The mail goes out only when you press “Send now”.`
     :"One-click send is off. Use “Open in my mail app”, or download the .eml and double-click it (it opens as a ready draft with screenshots). To enable Send, add SMTP_HOST, MAIL_FROM… to .env.";
 }
 $("#rclose").onclick=()=>$("#rmodal").style.display="none";
-$("#rcopy").onclick=()=>{if(!curReport)return;navigator.clipboard&&navigator.clipboard.writeText(curReport.text);$("#rcopy").textContent="✔ Copied";setTimeout(()=>$("#rcopy").textContent="📋 Copy as text",1500)};
+$("#rshort").onclick=async()=>{
+  if(!curReport)return;const b=$("#rshort"),old=b.textContent,t=curReport.short.body;
+  const done=ok=>{b.textContent=ok?"✔ Copied - paste in Gmail":"✖ Copy failed";setTimeout(()=>b.textContent=old,2500)};
+  try{await navigator.clipboard.writeText(t);done(true)}
+  catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand("copy")}catch(e2){}a.remove();done(ok)}
+};
+async function deleteReport(started){
+  if(!confirm("Delete this bug report permanently?\n\nThe report, its screenshots and this run's history entry will be removed. This cannot be undone."))return false;
+  const r=await fetch("/api/report-delete",{method:"POST",body:JSON.stringify({started})});const d=await r.json();
+  if(!d.ok){alert(d.message||"Could not delete.");return false}
+  loadReports();refreshRcnt();if(typeof loadHistory==="function")loadHistory();return true;
+}
+$("#rdel").onclick=async()=>{if(lastStarted&&await deleteReport(lastStarted)){$("#rmodal").style.display="none";curReport=null}};
 $("#rsend").onclick=async()=>{
   const to=$("#rto").value.trim();if(!to)return alert("Add at least one recipient.");
   if(!confirm(`Send this bug report to:\n${to}\n\nIt contains test failures and screenshots of the site.`))return;
@@ -550,8 +702,10 @@ async function loadReports(){
       <div class="sub">${new Date(r.started*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})} · ${r.browsers.join(", ")} · ${r.passed}/${r.total} passed</div>
       <div class="sub" style="margin-top:4px">${n.slice(0,4).map(esc).join(", ")}${n.length>4?" …":""}</div></div>
       <button class="sbtn pri" data-s="${r.started}">✉ Review &amp; email</button>
+      <button class="sbtn" data-del="${r.started}" style="color:var(--bad)">🗑 Delete</button>
       ${r.report?`<a class="sbtn" style="text-decoration:none" href="${r.report.eml}" download>⬇ .eml</a>`:""}</div>`}).join("");
   box.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{lastStarted=+b.dataset.s;openReport(+b.dataset.s)});
+  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteReport(+b.dataset.del));
 }
 async function refreshRcnt(){try{const h=await (await fetch("/api/history")).json();const n=h.filter(r=>r.failed&&pidOf(r)===active).length;$("#rcnt").hidden=!n;$("#rcnt").textContent=n}catch(e){}}
 async function initApp(){
@@ -563,10 +717,10 @@ async function initApp(){
 // ---------- Controls covered ----------
 const PAGE_NAMES={home:"New work (home)",inbox:"Inbox",value:"Value","p/lms":"Work & production","p/lms/team":"Team & access","p/lms/steering":"Steering document","p/lms/context":"Context graphs",playbooks:"Playbooks","playbooks/release-readiness":"Playbook detail",skills:"Skills",agents:"Agents",connectors:"Connectors",models:"Model gateway",costs:"Cost & savings",traces:"Traces",audit:"Audit log","projects/new":"New project wizard","p/acme/w/W101":"Work item page"};
 async function loadCoverage(){
-  let c={};if(active!=="pdlc"){$("#pane-coverage").innerHTML='<div class="empty"><b>Not available for this project</b>The “every button” map is built for the PDLC app. Generated projects only open pages (read-only), they do not click controls.</div>';return}
-  try{c=await (await fetch("/api/coverage")).json()}catch(e){}
+  let c={};
+  try{c=await (await fetch("/api/coverage?project="+encodeURIComponent(active))).json()}catch(e){}
   const rows=Object.entries(c),box=$("#pane-coverage");
-  if(!rows.length){box.innerHTML='<div class="empty"><b>No coverage data yet</b>Run the "every safe button" tests (keyword: every_safe_button) to fill this in.</div>';return}
+  if(!rows.length){box.innerHTML='<div class="empty"><b>No coverage data yet</b>Run the "every safe button" tests (keyword: every_safe_button) for this project to fill this in.</div>';return}
   const cl=rows.reduce((a,[,v])=>a+v.clicked,0),sk=rows.reduce((a,[,v])=>a+v.skipped,0);
   box.innerHTML=`<div style="padding:18px 18px 4px"><div class="hstats">
     <div class="hstat"><span>Pages crawled</span><b>${rows.length}</b><small>every button on each page</small></div>
@@ -613,7 +767,7 @@ async function loadHistory(){
     if(r.budget_hit)body+=`<div class="why"><span class="kind" style="color:var(--bad);background:var(--bad-soft)">Budget limit</span><div class="w1">Run automatically stopped because spend crossed ₹${r.budget_hit.budget} (spent ≈ ₹${r.budget_hit.spent}).</div></div>`;
     if(failedList&&failedList.length){
       body+=`<h4>Why it failed</h4>`+failedList.map(f=>{const nm=f.id.split("::")[1],m=nm.match(/\[(.*)\]/),pp=m?m[1].split("-"):[];
-        return `<div class="fcard"><div class="fh"><b>${pretty(nm.split("[")[0])}</b>${pp.length>1?` <span class="sub">· ${pp.slice(1).join("-")}</span>`:""} <span class="br">${pp[0]||""}</span></div>${whyBox(f.error)}${f.shot?`<a href="${f.shot}" target="_blank"><img src="${f.shot}" alt="screenshot at failure"></a>`:""}</div>`}).join("");
+        return `<div class="fcard"><div class="fh"><b>${pretty(nm.split("[")[0])}</b>${pp.length>1?` <span class="sub">· ${pp.slice(1).join("-")}</span>`:""} <span class="br">${pp[0]||""}</span></div>${whyBox(f.error,f)}${f.shot?`<a href="${f.shot}" target="_blank"><img src="${f.shot}" alt="screenshot at failure"></a>`:""}</div>`}).join("");
     }else if(!r.results&&names.length){
       body+=`<h4>Failed tests</h4><div class="sub">${names.join(", ")}</div><div class="sub" style="margin-top:6px">Detailed reasons were not saved for this older run.</div>`;
     }
@@ -635,22 +789,33 @@ async function loadHistory(){
     <div class="hlist">${cards}</div>`;
   $$(".hcard").forEach(d=>d.addEventListener("toggle",()=>{const k=+d.dataset.k;d.open?histOpen.add(k):histOpen.delete(k)}));
 }
-$$(".filters .chip").forEach(c=>c.onclick=()=>{$$(".filters .chip").forEach(x=>x.classList.toggle("on",x===c));filter=c.dataset.f;if(last)render(last)});
+$$(".filters .chip").forEach(c=>c.onclick=()=>{$$(".filters .chip").forEach(x=>x.classList.toggle("on",x===c));filter=c.dataset.f;resPage=0;if(lastRaw)render(lastRaw)});
 
 // explorer
 async function loadTests(){
   const raw=await (await fetch("/api/tests?project="+encodeURIComponent(active))).json(), seen=new Set();
   tests=raw.filter(t=>{const k=t.id.replace(/\[(chromium|firefox|webkit)-?/,"[");if(seen.has(k))return false;seen.add(k);return true});
   const mods={};
-  tests.forEach(t=>{const f=fnOf(t.id);((mods[t.module]??={})[f]??={n:0,markers:t.markers}).n++});
+  tests.forEach(t=>{const f=fnOf(t.id);((mods[t.module]??={})[f]??={n:0,markers:t.markers,tc:t.tc}).n++});
   const box=$("#explorer"); box.innerHTML="";
   Object.entries(mods).forEach(([m,fns])=>{
     const total=Object.values(fns).reduce((a,b)=>a+b.n,0);
     const el=document.createElement("div");el.className="mod";
     el.innerHTML=`<div class="mod-h"><input type="checkbox" data-mod="${m}"> ${m==="ai_e2e"?"AI E2E (paid)":m.replace(/_/g," ")}<small>${total} tests</small></div>`+
-      Object.entries(fns).map(([f,v])=>`<label class="fn" data-q="${f} ${m}"><input type="checkbox" data-fn="${f}" data-mod="${m}"><span class="sd" data-sd="${f}"></span><span class="nm" title="${f}">${pretty(f)}${v.n>1?` <small style="color:var(--muted)">×${v.n}</small>`:""}</span>${v.markers.filter(x=>x!=="xfail").map(x=>`<span class="tag ${x}">${x==="ai_e2e"?"AI ₹ paid":x}</span>`).join("")}${v.markers.includes("xfail")?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</label>`).join("");
+      Object.entries(fns).map(([f,v])=>`<label class="fn" data-q="${f} ${m}"><input type="checkbox" data-fn="${f}" data-mod="${m}"><span class="sd" data-sd="${f}"></span><button class="info" data-info="${f}" title="What does this test do? (steps, expected result, code)" style="border:0;background:none;cursor:pointer;color:var(--accent,#5b5bf0);font-size:14px;padding:0 4px">ⓘ</button><span class="nm" title="${f}">${v.tc?`<small style="color:var(--muted);font-weight:700">${esc(v.tc)}</small> `:""}${pretty(f)}${v.n>1?` <small style="color:var(--muted)">×${v.n}</small>`:""}</span>${v.markers.filter(x=>x!=="xfail").map(x=>`<span class="tag ${x}">${x==="ai_e2e"?"AI ₹ paid":/^p[123]$/.test(x)?x.toUpperCase():x}</span>`).join("")}${v.markers.includes("xfail")?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</label>`).join("");
     box.appendChild(el);
   });
+  box.onclick=async e=>{
+    const b=e.target.closest("[data-info]");if(!b)return;e.preventDefault();e.stopPropagation();
+    const r=await fetch("/api/test-case?project="+encodeURIComponent(active)+"&fn="+encodeURIComponent(b.dataset.info));
+    if(!r.ok)return alert("No details found for this test.");const c=await r.json();
+    const L=[(c.id?c.id+"  -  ":"")+c.title,"=".repeat(60),"Priority : "+(c.priority||"-")+"      Type : "+(c.type||"-")+(c.suite?"      Suite : "+c.suite:""),
+      "File     : "+(c.file||"-"),"","WHAT IT CHECKS",c.objective||"(no description yet)"];
+    if(c.steps&&c.steps.length){L.push("","STEPS");c.steps.forEach((s,i)=>L.push(" "+(i+1)+". "+s))}
+    if(c.expected)L.push("","EXPECTED RESULT",c.expected);
+    L.push("","THE TEST CODE (read-only)","-".repeat(60),c.code||"");
+    $("#ftitle").textContent=(c.id||"Test")+" - what this test does";$("#fcode").textContent=L.join(String.fromCharCode(10));$("#fmodal").style.display="grid";
+  };
   box.onchange=e=>{
     const i=e.target;
     if(i.dataset.fn){i.checked?selected.add(i.dataset.fn):selected.delete(i.dataset.fn)}
@@ -679,7 +844,7 @@ $("#lclose").onclick=closeLive;$("#live").onclick=e=>{if(e.target.id==="live")cl
 // run / stop
 $("#run").onclick=async()=>{
   const cfg={browsers:$$("#browsers .on").map(b=>b.dataset.v),headed:$("#mode .on").dataset.v==="headed",
-    project:active,marker:$("#marker").value,reruns:+$("#reruns").value,keyword:$("#kw").value.trim(),
+    project:active,workers:+$("#workers").value,marker:$("#marker").value,reruns:+$("#reruns").value,keyword:$("#kw").value.trim(),
     ai:$("#ai .on").dataset.v==="on",budget:+$("#budget").value||0};
   if(cfg.ai&&!confirm(`AI tests ON: real agents will run and cost money.
 Run stops automatically after ₹${cfg.budget}. Continue?`))return;
@@ -697,12 +862,13 @@ function costTxt(c,run){if(!c||!c.available)return "–";if(!c.done)return run?"
 function costSub(c,run){if(!c||!c.available)return active==="pdlc"?"site spend not readable":"AI cost not tracked here";if(!c.done)return run?"measuring…":"";return c.calls?`${c.calls} model call(s) on the site`:"UI-only run · no AI calls"}
 function fmt(s){return s>=60?Math.floor(s/60)+"m "+(s%60).toFixed(0)+"s":s.toFixed(1)+"s"}
 function render(d0){
+  lastRaw=d0;
   const d=scope(d0);
   last=d;const R=d.results;
   const c={passed:0,failed:0,other:0};R.forEach(r=>r.outcome==="passed"?c.passed++:r.outcome==="failed"?c.failed++:c.other++);
   const total=R.length, pct=total?Math.round(c.passed/total*100):0;
   const el=((d.finished||Date.now()/1000)-(d.started||Date.now()/1000));
-  $("#kpis").innerHTML=[["Total",total,""],["Passed",c.passed,"ok"],["Failed",c.failed,"bad"],["Skipped / known",c.other,"warn"],["Duration",d.started?fmt(el):"–",""],["Model cost",costTxt(d.cost,d.running),"", costSub(d.cost,d.running)]]
+  $("#kpis").innerHTML=[["Total",total,"",d.running&&expectedCount(d.config)?"of ~"+expectedCount(d.config)+" planned":(d.started?"finished so far":"")],["Passed",c.passed,"ok"],["Failed",c.failed,"bad"],["Skipped / known",c.other,"warn"],["Duration",d.started?fmt(el):"–",""],["Model cost",costTxt(d.cost,d.running),"", costSub(d.cost,d.running)]]
     .map(([l,v,k,sub])=>`<div class="card kpi ${k}"><b>${v}</b><span>${l}</span>${sub?`<small>${sub}</small>`:""}</div>`).join("");
   const dn=$("#donut");dn.style.setProperty("--p",total?c.passed/total*100:0);dn.style.setProperty("--q",total?c.failed/total*100:0);
   const expected=expectedCount(d.config);
@@ -718,14 +884,16 @@ function render(d0){
   const st=$("#state");st.className="pill "+(d.running?"run":"idle");st.lastElementChild.textContent=d.running?"Running":"Idle";
   $("#run").disabled=d0.running;$("#stop").hidden=!d0.running;
   if(d._other)$("#pnote").textContent="⚠ A run is in progress on “"+d._other+"”. Wait for it to finish before starting another.";
-  if(d.report&&!d.running){$("#report").hidden=false;$("#report").href=d.report}
+  {const show=!!(d.report&&!d.running);$("#report").hidden=!show;if(show)$("#report").href=d.report}
   // explorer dots
   const agg={};R.forEach(r=>{const f=fnOf(r.id);agg[f]=agg[f]==="failed"||r.outcome==="failed"?"failed":(agg[f]&&agg[f]!=="passed"?agg[f]:r.outcome)});
   $$("[data-sd]").forEach(s=>{const a=agg[s.dataset.sd];if(a)s.className="sd "+a});
   // table
-  const rows=R.filter(r=>filter==="all"||(filter==="other"?!["passed","failed"].includes(r.outcome):r.outcome===filter))
+  const allRows=R.filter(r=>filter==="all"||(filter==="other"?!["passed","failed"].includes(r.outcome):r.outcome===filter))
     .sort((a,b)=>(b.outcome==="failed")-(a.outcome==="failed")||a.id.localeCompare(b.id));
-  const sig=JSON.stringify([rows.map(r=>[r.id,r.outcome,r.artifacts?1:0]),filter,total]);
+  const pages=Math.max(1,Math.ceil(allRows.length/pageSize));if(resPage>=pages)resPage=pages-1;
+  const rows=allRows.slice(resPage*pageSize,(resPage+1)*pageSize);       // pagination: only one page of rows is drawn
+  const sig=JSON.stringify([rows.map(r=>[r.id,r.outcome,r.artifacts?1:0]),filter,total,resPage,pageSize,allRows.length]);
   if(sig!==lastSig){lastSig=sig;
   if(!rows.length){$("#results").innerHTML=`<div class="empty"><b>${total?"Nothing in this filter":"No results yet"}</b>${total?"":"Run the suite to see pass/fail per test, with screenshots on failure."}</div>`;}
   else $("#results").innerHTML="<table><thead><tr><th>Test</th><th>Browser</th><th>Result</th><th>Time</th></tr></thead><tbody>"+rows.map((r,i)=>{
@@ -733,12 +901,28 @@ function render(d0){
     const base=pretty(name.split("[")[0])+(param?` · <span style="color:var(--muted)">${param}</span>`:"");
     const a=r.artifacts||{};
     return `<tr class="${r.outcome==="failed"?"fail":""}" data-i="${i}"><td><b>${base}</b><div class="sub">${file.replace("tests/","")}</div></td><td><span class="br">${br}</span></td><td><span class="badge ${r.outcome}">${r.outcome}</span></td><td>${r.duration}s</td></tr>`+
-      (r.outcome==="failed"?`<tr class="detail" id="d${i}" ${openSet.has(r.id)?"":"hidden"}><td colspan="4">${whyBox(r.error)}${a.screenshot?`<img src="${a.screenshot}" alt="failure screenshot">`:""}<div style="margin-top:10px">${a.video?`<a href="${a.video}" target="_blank">▶ Video</a>`:""}${a.trace?`<a href="${a.trace}">⬇ Trace</a> <code class="k">playwright show-trace reports${a.trace.replace("/reports","")}</code>`:""}</div></td></tr>`:"");
-  }).join("")+"</tbody></table>";
+      (r.outcome==="failed"?`<tr class="detail" id="d${i}" ${openSet.has(r.id)?"":"hidden"}><td colspan="4">${whyBox(r.error,r)}${a.screenshot?`<img src="${a.screenshot}" alt="failure screenshot">`:""}<div style="margin-top:10px">${a.video?`<a href="${a.video}" target="_blank">▶ Video</a>`:""}${a.trace?`<a href="${a.trace}">⬇ Trace</a> <code class="k">playwright show-trace reports${a.trace.replace("/reports","")}</code>`:""}</div></td></tr>`:"");
+  }).join("")+"</tbody></table>"+pagerHtml(allRows.length,pages);
+  $$("[data-pg]").forEach(b=>b.onclick=()=>{resPage=+b.dataset.pg;lastSig="";render(lastRaw);$("#results").scrollIntoView({block:"start"})});
+  $$("#pgsize").forEach(sel=>sel.onchange=()=>{pageSize=+sel.value;resPage=0;lastSig="";render(lastRaw)});
   $$("tr.fail").forEach(t=>t.onclick=()=>{const id=rows[t.dataset.i].id;openSet.has(id)?openSet.delete(id):openSet.add(id);$("#d"+t.dataset.i).hidden=!openSet.has(id)});
   }
   const con=$("#console"),atEnd=con.scrollTop+con.clientHeight>con.scrollHeight-40;
   if((d.log||"")!==lastLog){lastLog=d.log||"";con.textContent=lastLog||"Waiting…";if(atEnd)con.scrollTop=con.scrollHeight}
+}
+function pagerHtml(n,pages){
+  if(n<=50)return "";
+  const a=resPage*pageSize+1,b=Math.min(n,(resPage+1)*pageSize);
+  return `<div class="pager" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 4px">
+    <span class="sub">Showing ${a}–${b} of ${n}</span>
+    <span style="display:flex;gap:8px;align-items:center">
+      <button class="sbtn" data-pg="0" ${resPage?"":"disabled"}>« First</button>
+      <button class="sbtn" data-pg="${resPage-1}" ${resPage?"":"disabled"}>‹ Prev</button>
+      <span class="sub">Page ${resPage+1} of ${pages}</span>
+      <button class="sbtn" data-pg="${resPage+1}" ${resPage<pages-1?"":"disabled"}>Next ›</button>
+      <button class="sbtn" data-pg="${pages-1}" ${resPage<pages-1?"":"disabled"}>Last »</button>
+      <select id="pgsize" title="Rows per page">${[50,100,200,500].map(v=>`<option value="${v}" ${v===pageSize?"selected":""}>${v} / page</option>`).join("")}</select>
+    </span></div>`;
 }
 function esc(s){return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
 function expectedCount(cfg){

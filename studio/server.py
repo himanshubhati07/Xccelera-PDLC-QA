@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report as bugreport  # noqa: E402
+import bugdoc  # noqa: E402
 from utils import config as env_config  # noqa: E402
 
 REPORTS = ROOT / "reports"
@@ -163,9 +164,14 @@ def project_paths(pid):
 
 
 # ------------------------------------------------------------------ run state
+CURRENT_RUN = REPORTS / "current_run.json"      # written when a run starts, removed when its report is saved
+orphan = {"active": False}                      # True while we wait for a run that outlived a server restart
+ORPHAN_QUIET = int(os.getenv("ORPHAN_QUIET", "90"))   # seconds without a new test result = the run is over
+
+
 def running() -> bool:
     p = state["proc"]
-    return p is not None and p.poll() is None
+    return (p is not None and p.poll() is None) or orphan["active"]
 
 
 def read_live():
@@ -224,19 +230,28 @@ def start_run(cfg: dict):
         extra, penv, _ = project_paths(pid)
         args = [sys.executable, "-m", "pytest"]
         ids = cfg.get("ids") or []
-        args += extra + (ids if pid == "pdlc" else [])
+        args += [x for x in extra if not (ids and x == f"generated/{pid}")]   # run ONLY the chosen tests, not the whole folder
+        if ids and pid == "pdlc":
+            args += ids
+        elif ids:                                   # generated project: many ids -> an args file (Windows command line limit)
+            idf = REPORTS / "run_ids.txt"
+            idf.write_text("\n".join(ids), encoding="utf-8")
+            args += ["@" + str(idf)]
         if cfg.get("marker"):
             args += ["-m", cfg["marker"]]
         if cfg.get("keyword"):
             args += ["-k", cfg["keyword"]]
         for b in cfg.get("browsers") or ["chromium"]:
             args += ["--browser", b]
+        workers = max(1, min(int(cfg.get("workers") or 1), 4))
+        if workers > 1:
+            args += ["-n", str(workers)]            # pytest-xdist: big public sites only (shared staging gets flaky under load)
         if cfg.get("headed") and os.getenv("HEADLESS_ONLY") != "1":
             args += ["--headed"]
         if cfg.get("slowmo"):
             args += ["--slowmo", str(int(cfg["slowmo"]))]
         args += ["--reruns", str(int(cfg.get("reruns", 1))), "-p", "no:logging", "-v"]
-        if LOW_MEMORY:
+        if LOW_MEMORY or (pid != "pdlc" and not cfg.get("keep_video")):   # big public sites: videos/traces made 1 GB reports
             args += ["--video", "off", "--tracing", "off"]    # screenshot on failure stays   # -v: live console me har test ka naam
         REPORTS.mkdir(exist_ok=True)
         ai = bool(cfg.get("ai")) and pid == "pdlc"
@@ -245,16 +260,20 @@ def start_run(cfg: dict):
         state["spend_before"], state["spend_after"] = (read_spend() if pid == "pdlc" else None), None
         state["budget_hit"] = None
         if ai and not state["spend_before"]:
-            return False, "AI tests blocked: site ka Model spend padh nahi paaya, isliye budget guard nahi lag sakta."
+            return False, "AI tests blocked: the site's Model spend could not be read, so the budget guard cannot be applied."
         state["measuring"] = bool(state["spend_before"])
         logf = open(LOG, "w", encoding="utf-8")
         logf.write("$ " + " ".join(args[2:]) + "\n")
         logf.flush()
-        env = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1" if ai else "0", **penv}
+        env = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1" if ai else "0", "STUDIO_RUN": "1", **penv}
         state["proc"] = subprocess.Popen(args, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT,
                                          env={**os.environ, **env})
         logf.close()
         state.update(started=time.time(), finished=None, config=cfg, selected=len(ids))
+        try:
+            CURRENT_RUN.write_text(json.dumps({"started": state["started"], "config": cfg, "project": state["project"]}), encoding="utf-8")
+        except OSError:
+            pass
         threading.Thread(target=watch, args=(state["proc"],), daemon=True).start()
         if ai and cfg.get("budget"):
             threading.Thread(target=budget_guard, args=(state["proc"], float(cfg["budget"]), state["spend_before"]),
@@ -277,7 +296,7 @@ def record_history(rows):
     cfg = state["config"] or {}
     run_dir = REPORTS / "history" / str(int(state["started"]))
     details = []
-    for i, r in enumerate(rows[:300]):
+    for i, r in enumerate(rows[:2000]):
         shot = None
         src = (r.get("artifacts") or {}).get("screenshot")
         if src:  # artifacts folder agle run me saaf hota hai, isliye screenshot ki copy rakhte hain
@@ -288,10 +307,11 @@ def record_history(rows):
             except OSError:
                 shot = None
         details.append({"id": r["id"], "outcome": r["outcome"], "duration": r["duration"],
-                        "error": (r.get("error") or "")[:500], "shot": shot})
+                        "error": (r.get("error") or "")[:500], "shot": shot, "where": r.get("where")})
     count = lambda o: sum(1 for r in rows if r["outcome"] == o)
     entry = {
-        "started": state["started"], "duration": round(time.time() - state["started"], 1),
+        "started": state["started"],
+        "duration": round(max([r["ts"] for r in rows if "ts" in r] or [time.time()]) - state["started"], 1),
         "browsers": cfg.get("browsers") or ["chromium"], "headed": bool(cfg.get("headed")),
         "scope": cfg.get("marker") or ("selected" if cfg.get("keyword") else "all"),
         "total": len(rows), "passed": count("passed"), "failed": count("failed"),
@@ -335,6 +355,10 @@ def finish():
         if state["started"] and not state["finished"] and not running() and not state.get("measuring"):
             state["finished"] = time.time()
             record_history(attach_artifacts(read_live()))
+            try:
+                CURRENT_RUN.unlink()
+            except OSError:
+                pass
 
 
 def budget_guard(proc, budget, before, every=15):
@@ -358,16 +382,64 @@ def watch(proc):
     finish()
 
 
+def case_info(pid, fn):
+    """Everything about one test function: ID, priority, type, what it checks, steps, expected result and its code."""
+    import ast
+    if not re.fullmatch(r"test_\w+", fn or ""):
+        return None
+    if pid == "pdlc":
+        from utils.test_catalog_data import CATALOG
+        files = sorted((ROOT / "tests").glob("test_*.py"))
+        meta = CATALOG.get(fn)
+        info = {"id": meta[0], "priority": meta[1], "type": meta[2]} if meta else {"id": "", "priority": "", "type": ""}
+    else:
+        import autogen
+        files = sorted((GEN / pid).glob("test_*.py"))
+        c = autogen.CASES.get(fn)
+        info = ({"id": c[0], "priority": c[1], "type": c[2], "suite": c[3], "title": c[4], "objective": c[5], "steps": c[6], "expected": c[7]}
+                if c else {"id": "", "priority": "", "type": ""})
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for node in ast.parse(text).body:
+            if isinstance(node, ast.FunctionDef) and node.name == fn:
+                lines = text.split(chr(10))
+                first = min([d.lineno for d in node.decorator_list] + [node.lineno])
+                info["code"] = chr(10).join(lines[first - 1:node.end_lineno])
+                info["file"] = path.relative_to(ROOT).as_posix()
+                doc = ast.get_docstring(node)
+                if doc and not info.get("objective"):
+                    info["objective"] = doc.strip()
+                info.setdefault("title", fn.replace("test_", "", 1).replace("_", " ").capitalize())
+                return info
+    return None
+
+
+def project_of_results(rows):
+    """Which project do these results belong to? The server forgets its state on restart, so work it out from the test ids:
+    generated/<project>/... -> that project, tests/... -> the PDLC suite. None when there are no results."""
+    if state.get("project"):
+        return state["project"]
+    if not rows:
+        return None
+    m = re.match(r"generated/([^/]+)/", rows[0]["id"].replace("\\", "/"))
+    if m:
+        p = get_project(m.group(1))
+        return {"id": m.group(1), "name": (p or {}).get("name", m.group(1)), "url": (p or {}).get("url", "")}
+    return DEFAULT_PROJECT
+
+
 def status():
     rows = attach_artifacts(read_live())
+    proj = project_of_results(rows)
+    bugreport.enrich_where((proj or DEFAULT_PROJECT)["id"], rows)
     if not running():
         finish()
     log = LOG.read_text(encoding="utf-8", errors="replace")[-6000:] if LOG.exists() else ""
-    pid = (state.get("project") or DEFAULT_PROJECT)["id"]
+    pid = (proj or DEFAULT_PROJECT)["id"]
     rep = REPORTS / "report.html" if pid == "pdlc" else REPORTS / "projects" / pid / "report.html"
     return {"running": running(), "started": state["started"], "finished": state["finished"],
             "config": state["config"], "results": rows, "cost": cost_info(), "budget_hit": state.get("budget_hit"),
-            "project": state.get("project"), "log": log,
+            "project": proj, "log": log,
             "report": ("/" + rep.relative_to(ROOT).as_posix()) if rep.exists() else None}
 
 
@@ -401,13 +473,33 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             return self.js(status())
         if path == "/api/history":
-            return self.send(200, json.dumps(load_history()).encode())
+            hist = load_history()
+            for e in hist:
+                bugreport.enrich_where((e.get("project") or {}).get("id"), e.get("results"))
+            return self.send(200, json.dumps(hist).encode())
         if path == "/api/projects":
             return self.js([project_view(p) for p in load_projects()])
+        if path == "/api/test-case":
+            ci = case_info(q.get("project") or "pdlc", q.get("fn", ""))
+            return self.js(ci, 200) if ci else self.js({"error": "test not found"}, 404)
         if path == "/api/project-file":
             name = q.get("name", "")
-            if q.get("id") and get_project(q["id"]) and name in ("test_auto.py", "site_map.json"):
+            if q.get("id") and get_project(q["id"]) and (name in ("test_auto.py", "site_map.json", "TEST_CASES.md") or re.fullmatch(r"(common|test_\w+)\.py", name)):
                 f = GEN / q["id"] / name
+                if q["id"] == "pdlc":                       # hand-written suite: its catalogue lives in docs/
+                    doc = ROOT / "docs" / "TEST_CASES_PDLC.md"
+                    if name == "TEST_CASES.md" and doc.exists():
+                        return self.send(200, doc.read_bytes(), "text/plain; charset=utf-8")
+                    if name == "test_auto.py":              # read-only view of the hand-written test files and page objects
+                        files = sorted((ROOT / "tests").glob("test_*.py")) + [ROOT / "conftest.py"]
+                        txt = ("\n\n").join(f"# {'=' * 20} {p.relative_to(ROOT).as_posix()} {'=' * 20}\n" + p.read_text(encoding="utf-8")
+                                             for p in files if p.exists() and p.name != "test_studio_ui.py")
+                        return self.send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
+                    return self.send(404, b"not found", "text/plain")
+                if name == "test_auto.py":                  # one read-only view of all the generated modules
+                    parts = [(GEN / q["id"] / "common.py")] + sorted((GEN / q["id"]).glob("test_*.py"))
+                    txt = ("\n\n").join(f"# {'=' * 20} {p.name} {'=' * 20}\n" + p.read_text(encoding="utf-8") for p in parts if p.exists())
+                    return self.send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
                 if f.exists():
                     return self.send(200, f.read_bytes(), "text/plain; charset=utf-8")
             return self.send(404, b"not found", "text/plain")
@@ -417,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
                 extra, penv, _ = project_paths(pid)
                 paths = [] if pid == "pdlc" else extra[:3]     # generated/<id> --base-url <url>
                 subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:logging", *paths],
-                               cwd=ROOT, capture_output=True, env={**os.environ, **penv})
+                               cwd=ROOT, capture_output=True, env={**os.environ, **penv, "STUDIO_COLLECT": "1"})
             return self.send(200, COLLECTED.read_bytes() if COLLECTED.exists() else b"[]")
         if path == "/api/report":
             e = entry_by_started(q.get("started", "0"))
@@ -425,10 +517,46 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js({"error": "Run is still being recorded, try again in a few seconds."}, 404)
             b = bugreport.build(e)
             urls = e.get("report") or bugreport.save(e)
-            return self.js({"subject": b["subject"], "html": b["html"], "text": b["text"], "issues": b["issues"],
+            shot_uri = lambda s: bugdoc.data_uri(ROOT / s.lstrip("/"))
+            return self.js({"subject": b["subject"], "html": bugdoc.full_html(e, shot_loader=shot_uri, all_pages=False), "text": b["text"],
+                            "short": bugdoc.short_email(e), "issues": b["issues"],
                             "urls": urls, "mail": bugreport.smtp_config(), "project": bugreport.project_of(e)})
+        if path == "/api/report-file":            # full details as a download: md / html / pdf
+            e = entry_by_started(q.get("started", "0"))
+            fmt = q.get("fmt", "")
+            if not e or fmt not in ("md", "html", "pdf"):
+                return self.js({"error": "report or format not found"}, 404)
+            stem = re.sub(r"[^A-Za-z0-9_-]+", "-", (bugreport.project_of(e)["name"] + "-bug-report")).strip("-")
+            out = REPORTS / "bug_reports" / str(int(e["started"]))
+            out.mkdir(parents=True, exist_ok=True)
+            shot_uri = lambda s: bugdoc.data_uri(ROOT / s.lstrip("/"))
+            if fmt == "md":
+                data, ctype = bugdoc.markdown(e).encode("utf-8"), "text/markdown; charset=utf-8"
+            else:
+                htm = bugdoc.full_html(e, shot_loader=shot_uri)
+                if fmt == "html":
+                    data, ctype = htm.encode("utf-8"), "text/html; charset=utf-8"
+                else:
+                    src, dst = out / "report_full.html", out / "report.pdf"
+                    src.write_text(htm, encoding="utf-8")
+                    try:
+                        subprocess.run([sys.executable, str(STUDIO / "make_pdf.py"), str(src), str(dst)], check=True,
+                                       timeout=120, capture_output=True)
+                    except Exception as ex:  # noqa: BLE001
+                        return self.js({"error": "Could not make the PDF: " + str(ex)[:200]}, 500)
+                    data, ctype = dst.read_bytes(), "application/pdf"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", f'attachment; filename="{stem}.{fmt}"')
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/coverage":
-            f = REPORTS / "control_coverage.json"
+            pid = q.get("project") or "pdlc"
+            if pid != "pdlc" and not get_project(pid):
+                return self.send(200, b"{}")
+            f = REPORTS / "control_coverage.json" if pid == "pdlc" else REPORTS / "projects" / pid / "control_coverage.json"
             return self.send(200, f.read_bytes() if f.exists() else b"{}")
         if path == "/api/live":
             f = REPORTS / "live" / "current.json"
@@ -447,8 +575,9 @@ class Handler(BaseHTTPRequestHandler):
             ok, msg = start_run(body)
             return self.js({"ok": ok, "message": msg}, 200 if ok else 409)
         if path == "/api/stop":
-            if running():
-                state["proc"].terminate()
+            p = state["proc"]
+            if p is not None and p.poll() is None:
+                p.terminate()
             return self.js({"ok": True})
         if path == "/api/projects":
             p, msg = create_project(body.get("name"), body.get("url"))
@@ -463,6 +592,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.js({"ok": True})
         if path == "/api/projects/delete":
             return self.js({"ok": delete_project(body.get("id"))})
+        if path == "/api/report-delete":
+            try:
+                started = float(body.get("started", 0))
+            except (TypeError, ValueError):
+                return self.js({"ok": False, "message": "Bad request"}, 400)
+            if running() and abs((state.get("started") or 0) - started) < 0.01:
+                return self.js({"ok": False, "message": "This run is still in progress."}, 409)
+            hist = load_history()
+            keep = [e for e in hist if abs(e["started"] - started) >= 0.01]
+            if len(keep) == len(hist):
+                return self.js({"ok": False, "message": "Report not found (already deleted?)."}, 404)
+            HISTORY.write_text(json.dumps(keep, indent=1), encoding="utf-8")
+            for sub in ("bug_reports", "history"):          # the report files and the failure screenshots of that run
+                shutil.rmtree(REPORTS / sub / str(int(started)), ignore_errors=True)
+            return self.js({"ok": True, "message": "Report deleted."})
         if path == "/api/mail-send":
             e = entry_by_started(body.get("started", 0))
             if not e:
@@ -489,7 +633,7 @@ def bootstrap_seeds():
     if added:
         save_extra(projects + added)
     pending = [p for p in load_projects() if not p.get("builtin")
-               and not (GEN / p["id"] / "test_auto.py").exists()]
+               and not list((GEN / p["id"]).glob("test_*.py"))]
     for p in pending:
         (GEN / p["id"]).mkdir(parents=True, exist_ok=True)
         (GEN / p["id"] / "_status.json").write_text(
@@ -505,7 +649,37 @@ def bootstrap_seeds():
         threading.Thread(target=worker, daemon=True).start()
 
 
+def recover_orphan_run():
+    """If the server was restarted while a run was going, that run kept going but nobody was left to write its
+    report. Pick it up: wait until it has gone quiet, then save its history entry and bug report."""
+    if not CURRENT_RUN.exists():
+        return
+    try:
+        info = json.loads(CURRENT_RUN.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if any(abs(e["started"] - info["started"]) < 0.01 for e in load_history()):
+        CURRENT_RUN.unlink(missing_ok=True)
+        return
+    orphan["active"] = True
+    state.update(started=info["started"], finished=None, config=info.get("config") or {}, project=info.get("project"))
+    state["spend_before"] = state["spend_after"] = None
+    state["measuring"] = False
+
+    def worker():
+        deadline = time.time() + 3600
+        while time.time() < deadline:
+            last = LIVE.stat().st_mtime if LIVE.exists() else 0
+            if time.time() - max(last, info["started"]) > ORPHAN_QUIET:
+                break
+            time.sleep(3)
+        orphan["active"] = False
+        finish()
+    threading.Thread(target=worker, daemon=True).start()
+
+
 if __name__ == "__main__":
+    recover_orphan_run()
     bootstrap_seeds()
     port = int(os.getenv("PORT", "8899"))          # Render PORT deta hai
     host = os.getenv("HOST", "127.0.0.1")          # server par HOST=0.0.0.0
