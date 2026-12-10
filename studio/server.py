@@ -105,11 +105,13 @@ def autogen_busy() -> bool:
     return any(pr.poll() is None for pr in jobs.values())
 
 
-def start_autogen(p):
+def start_autogen(p, mode=""):
+    """mode "" = full (re)generate, "update" = check the site for changes (tests untouched), "apply" = apply the approved changes."""
     (GEN / p["id"]).mkdir(parents=True, exist_ok=True)
-    (GEN / p["id"] / "_status.json").write_text(json.dumps({"state": "crawling", "msg": "Starting...", "ts": time.time()}))
+    if not mode:
+        (GEN / p["id"] / "_status.json").write_text(json.dumps({"state": "crawling", "msg": "Starting...", "ts": time.time()}))
     logf = open(GEN / p["id"] / "_autogen.log", "w", encoding="utf-8")
-    jobs[p["id"]] = subprocess.Popen([sys.executable, str(STUDIO / "autogen.py"), p["id"], p["url"], p["name"]],
+    jobs[p["id"]] = subprocess.Popen([sys.executable, str(STUDIO / "autogen.py")] + ([mode] if mode else []) + [p["id"], p["url"], p["name"]],
                                      cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT,
                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     logf.close()    # child ke paas apna handle hai; warna Windows par folder delete nahi hota
@@ -392,6 +394,10 @@ def case_info(pid, fn):
         files = sorted((ROOT / "tests").glob("test_*.py"))
         meta = CATALOG.get(fn)
         info = {"id": meta[0], "priority": meta[1], "type": meta[2]} if meta else {"id": "", "priority": "", "type": ""}
+        from utils.test_catalog_details import DETAILS
+        d = DETAILS.get(fn)
+        if d:
+            info["objective"], info["steps"], info["expected"] = d[0], [x.strip() for x in d[1].split("|")], d[2]
     else:
         import autogen
         files = sorted((GEN / pid).glob("test_*.py"))
@@ -437,7 +443,12 @@ def status():
     log = LOG.read_text(encoding="utf-8", errors="replace")[-6000:] if LOG.exists() else ""
     pid = (proj or DEFAULT_PROJECT)["id"]
     rep = REPORTS / "report.html" if pid == "pdlc" else REPORTS / "projects" / pid / "report.html"
-    return {"running": running(), "started": state["started"], "finished": state["finished"],
+    planned = 0
+    try:
+        planned = int(json.loads((REPORTS / "run_plan.json").read_text(encoding="utf-8")).get("total", 0)) if running() else 0
+    except (OSError, ValueError):
+        pass
+    return {"running": running(), "started": state["started"], "finished": state["finished"], "planned": planned,
             "config": state["config"], "results": rows, "cost": cost_info(), "budget_hit": state.get("budget_hit"),
             "project": proj, "log": log,
             "report": ("/" + rep.relative_to(ROOT).as_posix()) if rep.exists() else None}
@@ -479,6 +490,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(hist).encode())
         if path == "/api/projects":
             return self.js([project_view(p) for p in load_projects()])
+        if path == "/api/projects/update":
+            pr = get_project(q.get("id"))
+            f = GEN / (pr["id"] if pr else "_none") / "_update.json"
+            try:
+                return self.js(json.loads(f.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                return self.js({"state": "none"})
         if path == "/api/test-case":
             ci = case_info(q.get("project") or "pdlc", q.get("fn", ""))
             return self.js(ci, 200) if ci else self.js({"error": "test not found"}, 404)
@@ -589,6 +607,27 @@ class Handler(BaseHTTPRequestHandler):
             if LOW_MEMORY and (running() or autogen_busy()):
                 return self.js({"ok": False, "message": "Server is busy, try again in a minute."}, 409)
             start_autogen(p)
+            return self.js({"ok": True})
+        if path in ("/api/projects/update-check", "/api/projects/update-apply"):
+            pr = get_project(body.get("id"))
+            if not pr or pr.get("builtin"):
+                return self.js({"ok": False, "message": "Not found"}, 404)
+            if running() or autogen_busy():
+                return self.js({"ok": False, "message": "Something is already running (a test run or another project job). Try again in a minute."}, 409)
+            if path.endswith("check"):
+                sf = GEN / pr["id"] / "_status.json"
+                try:
+                    prev = json.loads(sf.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    prev = {}
+                (GEN / pr["id"] / "_update.json").unlink(missing_ok=True)       # never show an old result for a new check
+                sf.write_text(json.dumps({**prev, "state": "crawling", "msg": "Checking the site for changes (your tests are not touched)", "ts": time.time()}))
+                start_autogen(pr, "update")
+            else:
+                ids = [x for x in (body.get("apply") or []) if isinstance(x, str)]
+                (GEN / pr["id"] / "_update_decisions.json").write_text(json.dumps(ids), encoding="utf-8")
+                (GEN / pr["id"] / "_status.json").write_text(json.dumps({"state": "generating", "msg": "Applying the approved changes", "ts": time.time()}))
+                start_autogen(pr, "apply")
             return self.js({"ok": True})
         if path == "/api/projects/delete":
             return self.js({"ok": delete_project(body.get("id"))})

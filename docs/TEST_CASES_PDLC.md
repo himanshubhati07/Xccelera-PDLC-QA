@@ -4,6 +4,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 
 | ID | Module | Priority | Type | Title | Runs |
 |---|---|---|---|---|---|
+| TC-AI-001 | test_ai_e2e | P3 | Functional | Small enhancement reaches first approval gate | AI (off by default) |
 | TC-API-001 | test_api | P1 | Security | Api sends no secret looking values | 1 |
 | TC-API-002 | test_api | P2 | API | Connector count matches between platform and connectors list | 1 |
 | TC-API-003 | test_api | P1 | API | Cost numbers add up | 1 |
@@ -107,7 +108,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-MOD-024 | test_modules | P3 | Functional | Steering design decisions tab | 1 |
 | TC-MOD-025 | test_modules | P2 | Functional | Steering files open | 7 |
 | TC-MOD-026 | test_modules | P2 | Functional | Steering precedence and guardrails | 1 |
-| TC-MOD-027 | ? | P2 | Functional | Suggestion chip fills work box | 0 |
+| TC-MOD-027 | test_modules | P2 | Functional | Suggestion chip fills work box | AI (off by default) |
 | TC-MOD-028 | test_modules | P2 | Functional | Team permissions and members | 1 |
 | TC-MOD-029 | test_modules | P3 | Functional | Team search filters members | 1 |
 | TC-MOD-030 | test_modules | P3 | Functional | Traces page filters | 1 |
@@ -121,814 +122,1279 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-QLT-006 | test_site_health | P2 | SEO / Basics | Page basics title lang single h1 | 18 |
 | TC-QLT-007 | test_site_health | P1 | Quality | Page has no console or network errors | 18 |
 
+## TC-AI-001 - Small enhancement reaches first approval gate
+
+- **Priority:** P3   **Type:** Functional
+- **Module:** test_ai_e2e
+- **What it checks:** A small enhancement request reaches the first approval gate. AI (paid, off by default) - runs only with -m ai_e2e - uses real AI agents, so it costs money. Currently a template (skipped).
+- **Steps:**
+  1. Open Home
+  2. Submit a small enhancement request
+  3. Wait for the agents to work
+- **Expected result:** The work item reaches the first human approval gate without errors.
+- **Automated as:** `test_small_enhancement_reaches_first_approval_gate` (AI (paid, off by default))
+
 ## TC-API-001 - Api sends no secret looking values
 
 - **Priority:** P1   **Type:** Security
 - **Module:** test_api
-- **What it checks:** Cheap safety net: nothing in the public JSON should look like a key, token or password.
+- **What it checks:** Makes sure the public API never leaks secrets.
+- **Steps:**
+  1. Call /api/bootstrap, /api/platform, /api/gateway and /api/agents
+  2. Scan every key and value in the JSON
+- **Expected result:** No key/value looks like api_key, secret, password, token or authorization.
 - **Automated as:** `test_api_sends_no_secret_looking_values` (1 run(s))
 
 ## TC-API-002 - Connector count matches between platform and connectors list
 
 - **Priority:** P2   **Type:** API
 - **Module:** test_api
-- **What it checks:** Connector count matches between platform and connectors list
+- **What it checks:** Checks connector ids are unique across the platform data.
+- **Steps:**
+  1. Call /api/platform
+  2. Collect all connector ids
+- **Expected result:** No connector id appears twice.
 - **Automated as:** `test_connector_count_matches_between_platform_and_connectors_list` (1 run(s))
 
 ## TC-API-003 - Cost numbers add up
 
 - **Priority:** P1   **Type:** API
 - **Module:** test_api
-- **What it checks:** Cost numbers add up
+- **What it checks:** Checks the cost figures are arithmetically consistent.
+- **Steps:**
+  1. Call the cost endpoint
+  2. Read baseline, spend and saved
+- **Expected result:** baseline >= spend >= 0 and baseline - spend equals saved (within rounding).
 - **Automated as:** `test_cost_numbers_add_up` (1 run(s))
 
 ## TC-API-004 - Endpoint answers quickly with expected fields
 
 - **Priority:** P1   **Type:** API
 - **Module:** test_api
-- **What it checks:** Endpoint answers quickly with expected fields
+- **What it checks:** Smoke-tests each of the 19 GET endpoints.
+- **Steps:**
+  1. Call the endpoint
+  2. Check status, content type, JSON keys and response time
+- **Expected result:** Status 200, JSON body with the expected top-level keys, answered in under 8 seconds.
 - **Automated as:** `test_endpoint_answers_quickly_with_expected_fields` (19 run(s))
 
 ## TC-API-005 - Every work item belongs to a known project
 
 - **Priority:** P1   **Type:** API
 - **Module:** test_api
-- **What it checks:** Every work item belongs to a known project
+- **What it checks:** Checks no work item points to a missing project.
+- **Steps:**
+  1. Call the work-items and projects APIs
+  2. Compare each item's project id
+- **Expected result:** Every work item's project id exists in the project list.
 - **Automated as:** `test_every_work_item_belongs_to_a_known_project` (1 run(s))
 
 ## TC-API-006 - Steering document is complete
 
 - **Priority:** P2   **Type:** API
 - **Module:** test_api
-- **What it checks:** Steering document is complete
+- **What it checks:** Checks the steering document has real content.
+- **Steps:**
+  1. Call the steering API
+  2. Inspect priorities, floor, guardrails and documents
+- **Expected result:** At least 2 distinct priorities, floor between 1 and 5, guardrails not empty, at least 4 documents.
 - **Automated as:** `test_steering_document_is_complete` (1 run(s))
 
 ## TC-API-007 - Ui agent names all exist in api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui agent names all exist in api
+- **What it checks:** UI agents must be real API agents.
+- **Steps:**
+  1. Open Agents page
+  2. Read every agent row
+  3. Compare with /api/agents
+- **Expected result:** Each agent shown in the table exists in the API.
 - **Automated as:** `test_ui_agent_names_all_exist_in_api` (1 run(s))
 
 ## TC-API-008 - Ui audit rows match api for the current organisation
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui audit rows match api for the current organisation
+- **What it checks:** Audit log row count equals the API.
+- **Steps:**
+  1. Open Audit log
+  2. Count rows
+  3. Call the audit API for the same organisation
+- **Expected result:** Row count matches the API count.
 - **Automated as:** `test_ui_audit_rows_match_api_for_the_current_organisation` (1 run(s))
 
 ## TC-API-009 - Ui connector total equals api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui connector total equals api
+- **What it checks:** Connector total on screen equals the API.
+- **Steps:**
+  1. Open Connectors
+  2. Read the total
+  3. Call the connectors API
+- **Expected result:** The two numbers are equal.
 - **Automated as:** `test_ui_connector_total_equals_api` (1 run(s))
 
 ## TC-API-010 - Ui cost numbers equal api
 
 - **Priority:** P1   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Reads the API before and after the screen; the shown number must lie between them
+- **What it checks:** Model spend shown on Cost page matches the API.
+- **Steps:**
+  1. Open Cost & savings
+  2. Read Model spend
+  3. Call the cost API
+- **Expected result:** The spend lies between the API's before and after values.
 - **Automated as:** `test_ui_cost_numbers_equal_api` (1 run(s))
 
 ## TC-API-011 - Ui graph size equals api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui graph size equals api
+- **What it checks:** Context graph size text matches the API.
+- **Steps:**
+  1. Open Context graph
+  2. Read 'N nodes - M edges'
+  3. Call the graph API
+- **Expected result:** Node and edge counts equal the API.
 - **Automated as:** `test_ui_graph_size_equals_api` (1 run(s))
 
 ## TC-API-012 - Ui organisations and projects equal api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui organisations and projects equal api
+- **What it checks:** Organisation and project dropdowns list what the API has.
+- **Steps:**
+  1. Open the Organisation and Switch-project dropdowns
+  2. Compare with the API
+- **Expected result:** Every option matches the API list.
 - **Automated as:** `test_ui_organisations_and_projects_equal_api` (1 run(s))
 
 ## TC-API-013 - Ui playbook total equals api for the current organisation
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** 30 playbooks exist in the backend, but the default organisation must show only its own (org == None).
+- **What it checks:** Playbook total is correct for the current organisation.
+- **Steps:**
+  1. Open Playbooks
+  2. Read the total
+  3. Compare with the API for the default organisation
+- **Expected result:** Total equals the API and playbooks of other organisations are not shown.
 - **Automated as:** `test_ui_playbook_total_equals_api_for_the_current_organisation` (1 run(s))
 
 ## TC-API-014 - Ui skill names all exist in api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui skill names all exist in api
+- **What it checks:** Skill names on screen exist in the API.
+- **Steps:**
+  1. Open Skills
+  2. Read every skill name
+  3. Compare with /api/skills
+- **Expected result:** All names are found in the API.
 - **Automated as:** `test_ui_skill_names_all_exist_in_api` (1 run(s))
 
 ## TC-API-015 - Ui steering matches api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui steering matches api
+- **What it checks:** Steering screen matches the API.
+- **Steps:**
+  1. Open Steering
+  2. Read guardrails, .md file buttons, floor (n/5) and precedence order
+  3. Compare with the API
+- **Expected result:** All values equal the API.
 - **Automated as:** `test_ui_steering_matches_api` (1 run(s))
 
 ## TC-API-016 - Ui team size equals api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui team size equals api
+- **What it checks:** Team size on screen equals the project's member count.
+- **Steps:**
+  1. Open the Team page of the LMS project
+  2. Read the people count
+  3. Call /api/projects/lms
+- **Expected result:** People count equals the number of members.
 - **Automated as:** `test_ui_team_size_equals_api` (1 run(s))
 
 ## TC-API-017 - Ui value dashboard numbers equal api
 
 - **Priority:** P1   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui value dashboard numbers equal api
+- **What it checks:** Value dashboard figures match the API.
+- **Steps:**
+  1. Open Value dashboard
+  2. Read MTTR, evidence days and compliance tax
+  3. Compare with the API
+- **Expected result:** All three figures equal the API.
 - **Automated as:** `test_ui_value_dashboard_numbers_equal_api` (1 run(s))
 
 ## TC-API-018 - Ui viewing as lists known people only
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui viewing as lists known people only
+- **What it checks:** 'Viewing as' only offers known people.
+- **Steps:**
+  1. Open the 'Viewing as' menu
+  2. Read all users
+  3. Compare with the API
+- **Expected result:** At least 10 users, all known to the API.
 - **Automated as:** `test_ui_viewing_as_lists_known_people_only` (1 run(s))
 
 ## TC-API-019 - Ui work items in progress equals api
 
 - **Priority:** P2   **Type:** Data consistency
 - **Module:** test_api
-- **What it checks:** Ui work items in progress equals api
+- **What it checks:** In-progress count equals the API.
+- **Steps:**
+  1. Open the project overview
+  2. Read the In progress count
+  3. Compare with the work-items API
+- **Expected result:** Counts are equal.
 - **Automated as:** `test_ui_work_items_in_progress_equals_api` (1 run(s))
 
 ## TC-API-020 - Unknown api route is a clean 404 not a server error
 
 - **Priority:** P2   **Type:** API
 - **Module:** test_api
-- **What it checks:** Unknown api route is a clean 404 not a server error
+- **What it checks:** An unknown API address must not crash the server.
+- **Steps:**
+  1. Call a route that does not exist
+- **Expected result:** The status is not 5xx (a clean 404).
 - **Automated as:** `test_unknown_api_route_is_a_clean_404_not_a_server_error` (1 run(s))
 
 ## TC-CTL-001 - Add member dialog validation
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Add member dialog validation
+- **What it checks:** Add-member dialog only enables Add when valid.
+- **Steps:**
+  1. Open Team
+  2. Open Add member
+  3. Check Add is disabled
+  4. Pick a role
+- **Expected result:** Add is disabled until a role is chosen; it is never clicked.
 - **Automated as:** `test_add_member_dialog_validation` (1 run(s))
 
 ## TC-CTL-002 - Add skill dialog
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Add skill dialog
+- **What it checks:** Add-skill dialog opens and shows its form.
+- **Steps:**
+  1. Open Skills
+  2. Click Add skill
+  3. Check the form fields
+  4. Close
+- **Expected result:** Dialog opens with its fields and closes with Cancel; nothing is saved.
 - **Automated as:** `test_add_skill_dialog` (1 run(s))
 
 ## TC-CTL-003 - Agent model dialog
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Agent model dialog
+- **What it checks:** Agent model dialog opens.
+- **Steps:**
+  1. Open Agents
+  2. Open an agent's model dialog
+  3. Close it
+- **Expected result:** Dialog appears with model options and closes cleanly.
 - **Automated as:** `test_agent_model_dialog` (1 run(s))
 
 ## TC-CTL-004 - Context graph controls and search
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Context graph controls and search
+- **What it checks:** Graph controls and search work.
+- **Steps:**
+  1. Open Context graph
+  2. Use zoom controls and the search box
+- **Expected result:** Controls respond and search highlights or filters nodes without errors.
 - **Automated as:** `test_context_graph_controls_and_search` (1 run(s))
 
 ## TC-CTL-005 - Every internal link opens
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Every internal link opens
+- **What it checks:** Internal links on key pages open real pages.
+- **Steps:**
+  1. For traces, audit, playbooks and the LMS project: click each internal link
+- **Expected result:** Each link opens a page with content (no blank or error page).
 - **Automated as:** `test_every_internal_link_opens` (4 run(s))
 
 ## TC-CTL-006 - Every safe button works
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Every safe button works
+- **What it checks:** Clicks every safe button on every page (18 routes).
+- **Steps:**
+  1. Open the route
+  2. Click each button not on the unsafe list
+  3. Close any dialog
+- **Expected result:** Page stays alive, no JavaScript errors, no write request is attempted.
 - **Automated as:** `test_every_safe_button_works` (18 run(s))
 
 ## TC-CTL-007 - New project wizard step two is reachable
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** New project wizard step two is reachable
+- **What it checks:** New-project wizard moves to step 2.
+- **Steps:**
+  1. Open New project
+  2. Type a name
+  3. Click Next
+- **Expected result:** Step 2 appears; Create is never clicked.
 - **Automated as:** `test_new_project_wizard_step_two_is_reachable` (1 run(s))
 
 ## TC-CTL-008 - Playbook evaluation and skills tabs
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Playbook evaluation and skills tabs
+- **What it checks:** Playbook Evaluation and Skills tabs open.
+- **Steps:**
+  1. Open a playbook
+  2. Click the Evaluation tab
+  3. Click the Skills tab
+- **Expected result:** Each tab shows its content; Evaluate is not clicked.
 - **Automated as:** `test_playbook_evaluation_and_skills_tabs` (1 run(s))
 
 ## TC-CTL-009 - Register connector dialog tabs
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Register connector dialog tabs
+- **What it checks:** Register-connector dialog tabs work.
+- **Steps:**
+  1. Open Connectors
+  2. Open Register
+  3. Switch tabs
+- **Expected result:** Each tab shows; Register is visible but never clicked.
 - **Automated as:** `test_register_connector_dialog_tabs` (1 run(s))
 
 ## TC-CTL-010 - Sidebar and topbar controls
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Sidebar and topbar controls
+- **What it checks:** Sidebar and top bar controls work.
+- **Steps:**
+  1. Click every sidebar item and top-bar control
+- **Expected result:** Each opens its page or popup without errors.
 - **Automated as:** `test_sidebar_and_topbar_controls` (1 run(s))
 
 ## TC-CTL-011 - Steering edit mode opens and cancels
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Steering edit mode opens and cancels
+- **What it checks:** Steering edit mode opens and can be cancelled.
+- **Steps:**
+  1. Open Steering
+  2. Click Edit
+  3. Check Add value and Save are shown
+  4. Cancel
+- **Expected result:** Edit mode shows its controls; nothing is saved.
 - **Automated as:** `test_steering_edit_mode_opens_and_cancels` (1 run(s))
 
 ## TC-CTL-012 - Team role and rule editors open
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Team role and rule editors open
+- **What it checks:** Team role and rule editors open.
+- **Steps:**
+  1. Open Team
+  2. Open the role editor and the rule editor
+  3. Close them
+- **Expected result:** Both open and close without saving.
 - **Automated as:** `test_team_role_and_rule_editors_open` (1 run(s))
 
 ## TC-CTL-013 - Trace row detail
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Trace row detail
+- **What it checks:** A trace row opens its detail.
+- **Steps:**
+  1. Open Traces
+  2. Click a row
+- **Expected result:** Detail panel shows the trace information.
 - **Automated as:** `test_trace_row_detail` (1 run(s))
 
 ## TC-CTL-014 - Work item page tabs
 
 - **Priority:** P3   **Type:** UI controls
 - **Module:** test_every_control
-- **What it checks:** Finished ticket (ACME-101) ka page: har tab khulta hai, Message box disabled/enabled check, kuch bheja nahi.
+- **What it checks:** Finished work item page: every tab opens.
+- **Steps:**
+  1. Open finished ticket ACME-101
+  2. Click each tab
+  3. Check the Message box state
+- **Expected result:** All tabs open; Message box is disabled/enabled correctly; nothing is sent.
 - **Automated as:** `test_work_item_page_tabs` (1 run(s))
 
 ## TC-DSH-001 - Dashboard defines every function it needs
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Dashboard defines every function it needs
+- **What it checks:** QA Studio page has all its JavaScript functions.
+- **Steps:**
+  1. Load the dashboard
+  2. Check each function it calls exists
+- **Expected result:** No missing function.
 - **Automated as:** `test_dashboard_defines_every_function_it_needs` (1 run(s))
 
 ## TC-DSH-002 - Dashboard loads without javascript errors
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Dashboard loads without javascript errors
+- **What it checks:** QA Studio loads cleanly.
+- **Steps:**
+  1. Open the dashboard in a browser
+- **Expected result:** No JavaScript error appears in the console.
 - **Automated as:** `test_dashboard_loads_without_javascript_errors` (1 run(s))
 
 ## TC-DSH-003 - Failure reasons are explained in plain language
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Failure reasons are explained in plain language
+- **What it checks:** Technical errors get a plain-English explanation.
+- **Steps:**
+  1. Feed known error messages to the explainer
+- **Expected result:** The plain-language text matches the expected wording.
 - **Automated as:** `test_failure_reasons_are_explained_in_plain_language` (15 run(s))
 
 ## TC-DSH-004 - Project card click opens the project
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Project card click opens the project
+- **What it checks:** Clicking a project card opens it.
+- **Steps:**
+  1. Open Projects
+  2. Click a card
+- **Expected result:** The project's page opens.
 - **Automated as:** `test_project_card_click_opens_the_project` (1 run(s))
 
 ## TC-DSH-005 - Result tabs switch
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Result tabs switch
+- **What it checks:** Result tabs switch.
+- **Steps:**
+  1. Open Results
+  2. Click each tab
+- **Expected result:** The matching content shows.
 - **Automated as:** `test_result_tabs_switch` (1 run(s))
 
 ## TC-DSH-006 - Sidebar views switch
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Sidebar views switch
+- **What it checks:** Sidebar views switch.
+- **Steps:**
+  1. Click each sidebar item
+- **Expected result:** The matching view becomes visible.
 - **Automated as:** `test_sidebar_views_switch` (3 run(s))
 
 ## TC-DSH-007 - Unknown error falls back gracefully
 
 - **Priority:** P3   **Type:** Dashboard
 - **Module:** test_studio_ui
-- **What it checks:** Unknown error falls back gracefully
+- **What it checks:** Unknown errors still get a sensible message.
+- **Steps:**
+  1. Feed an unrecognised error to the explainer
+- **Expected result:** A generic readable fallback is shown, no crash.
 - **Automated as:** `test_unknown_error_falls_back_gracefully` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Add skill form validation unlocks only when filled
+- **What it checks:** Add-skill submit unlocks only when filled.
+- **Steps:**
+  1. Open Add skill
+  2. Check submit is disabled
+  3. Fill the fields
+- **Expected result:** Submit is disabled when empty, enabled when filled; never clicked.
 - **Automated as:** `test_add_skill_form_validation_unlocks_only_when_filled` (1 run(s))
 
 ## TC-FLW-002 - Connectors project scope buttons
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Connectors project scope buttons
+- **What it checks:** Project scope buttons change the connector view.
+- **Steps:**
+  1. Open Connectors
+  2. Click each project scope button
+- **Expected result:** The list updates for each scope.
 - **Automated as:** `test_connectors_project_scope_buttons` (1 run(s))
 
 ## TC-FLW-003 - Connectors sort and group keep all
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Connectors sort and group keep all
+- **What it checks:** Sort/group never drop connectors.
+- **Steps:**
+  1. Open Connectors
+  2. Apply each sort and group
+- **Expected result:** The total number of connectors stays the same.
 - **Automated as:** `test_connectors_sort_and_group_keep_all` (7 run(s))
 
 ## TC-FLW-004 - Connectors status and mode filters
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Connectors status and mode filters
+- **What it checks:** Connector Status and Mode filters work.
+- **Steps:**
+  1. Open Connectors
+  2. Apply Status and Mode filters
+- **Expected result:** Results narrow correctly and can be reset.
 - **Automated as:** `test_connectors_status_and_mode_filters` (7 run(s))
 
 ## TC-FLW-005 - Every connector card offers the four modes but none is clicked
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Every connector card offers the four modes but none is clicked
+- **What it checks:** Each connector offers four access modes.
+- **Steps:**
+  1. Open Connectors
+  2. Inspect each card
+- **Expected result:** Every card shows Off, Read-only, Draft-only and Write; none is clicked.
 - **Automated as:** `test_every_connector_card_offers_the_four_modes_but_none_is_clicked` (1 run(s))
 
 ## TC-FLW-006 - Graph node click shows details
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Graph node click shows details
+- **What it checks:** Clicking a graph node shows its details.
+- **Steps:**
+  1. Open Context graph
+  2. Click a node on each tab
+- **Expected result:** A detail panel for that node appears.
 - **Automated as:** `test_graph_node_click_shows_details` (3 run(s))
 
 ## TC-FLW-007 - Graph tabs have different graphs
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Graph tabs have different graphs
+- **What it checks:** Each graph tab shows a different graph.
+- **Steps:**
+  1. Open Context graph
+  2. Switch tabs
+- **Expected result:** The graphs differ between tabs.
 - **Automated as:** `test_graph_tabs_have_different_graphs` (1 run(s))
 
 ## TC-FLW-008 - Home attach opens file chooser and input rules
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Home attach opens file chooser and input rules
+- **What it checks:** Home attach button offers a file chooser.
+- **Steps:**
+  1. Open Home
+  2. Click Attach
+- **Expected result:** A multi-file chooser opens accepting .pdf, .docx, .csv, .xlsx, .json.
 - **Automated as:** `test_home_attach_opens_file_chooser_and_input_rules` (1 run(s))
 
 ## TC-FLW-009 - Home work box accepts multiline without sending
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Home work box accepts multiline without sending
+- **What it checks:** Work box accepts multi-line text.
+- **Steps:**
+  1. Type text
+  2. Press Shift+Enter
+  3. Type more
+- **Expected result:** Text stays in the box on several lines; Send is enabled but never clicked.
 - **Automated as:** `test_home_work_box_accepts_multiline_without_sending` (1 run(s))
 
 ## TC-FLW-010 - Inbox item opens its work item
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Opening a notification normally marks it read (POST /api/notifications/read). We ABORT that request so
+- **What it checks:** An inbox item opens its work item.
+- **Steps:**
+  1. Open Inbox
+  2. Click an item (mark-read request is blocked)
+- **Expected result:** The matching work item page opens.
 - **Automated as:** `test_inbox_item_opens_its_work_item` (1 run(s))
 
 ## TC-FLW-011 - Phone width menu opens navigation
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Phone width menu opens navigation
+- **What it checks:** Phone-size menu opens the navigation.
+- **Steps:**
+  1. Resize to 390 px wide
+  2. Click the menu button
+- **Expected result:** The navigation links appear.
 - **Automated as:** `test_phone_width_menu_opens_navigation` (1 run(s))
 
 ## TC-FLW-012 - Playbook card opens detail and use for new work link points home
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Playbook card opens detail and use for new work link points home
+- **What it checks:** Playbook card opens details with working links.
+- **Steps:**
+  1. Open Playbooks
+  2. Click a card
+- **Expected result:** Detail shows a 'Use for new work' link to Home (#/?pb=) and an 'All playbooks' link.
 - **Automated as:** `test_playbook_card_opens_detail_and_use_for_new_work_link_points_home` (1 run(s))
 
 ## TC-FLW-013 - Playbooks search with no match shows empty state and clears
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Playbooks search with no match shows empty state and clears
+- **What it checks:** Playbook search with no match shows an empty state.
+- **Steps:**
+  1. Search for nonsense
+  2. Clear the search
+- **Expected result:** Empty message appears, then the full list returns.
 - **Automated as:** `test_playbooks_search_with_no_match_shows_empty_state_and_clears` (1 run(s))
 
 ## TC-FLW-014 - Playbooks single filter narrows or keeps
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Playbooks single filter narrows or keeps
+- **What it checks:** Playbook filters behave.
+- **Steps:**
+  1. Apply Category, Status and Regulation filters one by one
+- **Expected result:** Total narrows or stays the same, never grows.
 - **Automated as:** `test_playbooks_single_filter_narrows_or_keeps` (11 run(s))
 
 ## TC-FLW-015 - Playbooks sort and group keep every playbook
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Playbooks sort and group keep every playbook
+- **What it checks:** Playbook sort/group keep every playbook.
+- **Steps:**
+  1. Apply each sort and group
+- **Expected result:** The number of playbooks is unchanged.
 - **Automated as:** `test_playbooks_sort_and_group_keep_every_playbook` (7 run(s))
 
 ## TC-FLW-016 - Register connector external agent form fields
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Register connector external agent form fields
+- **What it checks:** Register external agent form has its fields.
+- **Steps:**
+  1. Open Register connector
+  2. Choose external agent / MCP
+- **Expected result:** The expected fields appear; nothing is submitted.
 - **Automated as:** `test_register_connector_external_agent_form_fields` (1 run(s))
 
 ## TC-FLW-017 - Skill search no match
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Skill search no match
+- **What it checks:** Skill search with no match.
+- **Steps:**
+  1. Search for nonsense in Skills
+- **Expected result:** Empty state is shown.
 - **Automated as:** `test_skill_search_no_match` (1 run(s))
 
 ## TC-FLW-018 - Skills single filter narrows or keeps
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Skills single filter narrows or keeps
+- **What it checks:** Skill filters behave.
+- **Steps:**
+  1. Apply Agent, Data, Connector and Retrieval filters
+- **Expected result:** Total narrows or stays the same.
 - **Automated as:** `test_skills_single_filter_narrows_or_keeps` (11 run(s))
 
 ## TC-FLW-019 - Skills sort and group keep every skill
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Skills sort and group keep every skill
+- **What it checks:** Skill sort/group keep every skill.
+- **Steps:**
+  1. Apply each sort and group
+- **Expected result:** Skill count unchanged.
 - **Automated as:** `test_skills_sort_and_group_keep_every_skill` (6 run(s))
 
 ## TC-FLW-020 - Steering edit mode changes are discarded by cancel
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Steering edit mode changes are discarded by cancel
+- **What it checks:** Cancel discards steering edits.
+- **Steps:**
+  1. Edit mode
+  2. Add and remove a guardrail, edit, reorder
+  3. Click Cancel
+- **Expected result:** Original steering is back; nothing saved.
 - **Automated as:** `test_steering_edit_mode_changes_are_discarded_by_cancel` (1 run(s))
 
 ## TC-FLW-021 - Steering floor and decision type controls
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Steering floor and decision type controls
+- **What it checks:** Floor and decision-type controls respond.
+- **Steps:**
+  1. Edit mode
+  2. Change floor and decision types
+- **Expected result:** Controls respond; nothing is saved.
 - **Automated as:** `test_steering_floor_and_decision_type_controls` (1 run(s))
 
 ## TC-FLW-022 - Switching organisation changes the projects
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Switching organisation changes the projects
+- **What it checks:** Switching organisation changes projects.
+- **Steps:**
+  1. Pick another organisation
+- **Expected result:** The project list changes to that organisation's projects.
 - **Automated as:** `test_switching_organisation_changes_the_projects` (1 run(s))
 
 ## TC-FLW-023 - Switching project updates the page
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Switching project updates the page
+- **What it checks:** Switching project updates the page.
+- **Steps:**
+  1. Open the project switcher
+  2. Pick each of 8 projects
+- **Expected result:** The page heading shows the chosen project.
 - **Automated as:** `test_switching_project_updates_the_page` (8 run(s))
 
 ## TC-FLW-024 - Team add member dialog choices
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Team add member dialog choices
+- **What it checks:** Add-member dialog choices work.
+- **Steps:**
+  1. Open Add member
+  2. Choose roles
+- **Expected result:** Choosing a role enables Add; never clicked.
 - **Automated as:** `test_team_add_member_dialog_choices` (1 run(s))
 
 ## TC-FLW-025 - Team filters
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Team filters
+- **What it checks:** Team Role and Availability filters work.
+- **Steps:**
+  1. Apply each filter
+- **Expected result:** Member list narrows correctly.
 - **Automated as:** `test_team_filters` (5 run(s))
 
 ## TC-FLW-026 - Team sort by most roles
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Team sort by most roles
+- **What it checks:** Team can be sorted by most roles.
+- **Steps:**
+  1. Choose sort 'Most roles'
+- **Expected result:** Members with most roles come first.
 - **Automated as:** `test_team_sort_by_most_roles` (1 run(s))
 
 ## TC-FLW-027 - Team what if simulator responds to a fact
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Picking a fact (e.g. regulation RBI) asks the server 'who would approve?': a calculation, nothing is saved.
+- **What it checks:** What-if simulator reacts to a fact.
+- **Steps:**
+  1. Open the simulator
+  2. Enter a fact (e.g. an RBI fact)
+- **Expected result:** Simulator output changes accordingly.
 - **Automated as:** `test_team_what_if_simulator_responds_to_a_fact` (1 run(s))
 
 ## TC-FLW-028 - Traces filters add up
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Traces filters add up
+- **What it checks:** Trace filters add up.
+- **Steps:**
+  1. Open Traces
+  2. Count All, Model calls and Tool calls
+- **Expected result:** Model + Tool equals All.
 - **Automated as:** `test_traces_filters_add_up` (1 run(s))
 
 ## TC-FLW-029 - Traces scope and run filter
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Traces scope and run filter
+- **What it checks:** Trace scope and run filter work.
+- **Steps:**
+  1. Change scope
+  2. Pick a run
+- **Expected result:** The list narrows accordingly.
 - **Automated as:** `test_traces_scope_and_run_filter` (1 run(s))
 
 ## TC-FLW-030 - Work item page shows steps and artifacts
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_flows
-- **What it checks:** Work item page shows steps and artifacts
+- **What it checks:** Work item shows its steps and artifacts.
+- **Steps:**
+  1. Open a work item
+- **Expected result:** Steps and artifacts are listed.
 - **Automated as:** `test_work_item_page_shows_steps_and_artifacts` (1 run(s))
 
 ## TC-HOM-001 - Home loads with correct title
 
 - **Priority:** P1   **Type:** Functional
 - **Module:** test_home
-- **What it checks:** Home loads with correct title
+- **What it checks:** Home page loads with the right title.
+- **Steps:**
+  1. Open the home page
+  2. Read the title and heading
+- **Expected result:** Title equals the expected title in test data and the heading is visible.
 - **Automated as:** `test_home_loads_with_correct_title` (1 run(s))
 
 ## TC-HOM-002 - No login gate on staging
 
 - **Priority:** P1   **Type:** Functional
 - **Module:** test_home
-- **What it checks:** Staging par login form nahi hai: password field nahi hona chahiye.
+- **What it checks:** Staging has no login wall.
+- **Steps:**
+  1. Open the home page
+  2. Look for a password field
+- **Expected result:** No password field exists.
 - **Automated as:** `test_no_login_gate_on_staging` (1 run(s))
 
 ## TC-HOM-003 - Empty work input keeps send disabled
 
 - **Priority:** P1   **Type:** Functional
 - **Module:** test_home_controls
-- **What it checks:** Validation analog: khaali input par Send disabled rehta hai.
+- **What it checks:** Send stays disabled with an empty work box.
+- **Steps:**
+  1. Open Home
+  2. Leave the box empty
+- **Expected result:** The Send button is disabled.
 - **Automated as:** `test_empty_work_input_keeps_send_disabled` (1 run(s))
 
 ## TC-HOM-004 - Project switcher lists projects
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_home_controls
-- **What it checks:** Project switcher lists projects
+- **What it checks:** Home project switcher lists projects.
+- **Steps:**
+  1. Open the project switcher
+- **Expected result:** It lists projects including 'Banking Loan Management System'.
 - **Automated as:** `test_project_switcher_lists_projects` (1 run(s))
 
 ## TC-HOM-005 - Typing enables send and clearing disables
 
 - **Priority:** P1   **Type:** Functional
 - **Module:** test_home_controls
-- **What it checks:** Typing enables send and clearing disables
+- **What it checks:** Send follows the work box content.
+- **Steps:**
+  1. Type text
+  2. Clear the box
+- **Expected result:** Send enables when typing, disables when cleared; never clicked.
 - **Automated as:** `test_typing_enables_send_and_clearing_disables` (1 run(s))
 
 ## TC-HOM-006 - User switcher changes viewer
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_home_controls
-- **What it checks:** User switcher changes viewer
+- **What it checks:** User switcher changes the viewer.
+- **Steps:**
+  1. Open the user switcher
+  2. Choose another user
+- **Expected result:** The viewer shown changes.
 - **Automated as:** `test_user_switcher_changes_viewer` (1 run(s))
 
 ## TC-MOD-001 - Agents table has effort controls
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Agents table has effort controls
+- **What it checks:** Agents table shows agents and controls.
+- **Steps:**
+  1. Open Agents
+- **Expected result:** At least 6 rows, Orchestrator shows 'High' effort, add-external-agent button exists.
 - **Automated as:** `test_agents_table_has_effort_controls` (1 run(s))
 
 ## TC-MOD-002 - Apps popup offers jira and ide
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Apps popup offers jira and ide
+- **What it checks:** Apps popup lists integrations.
+- **Steps:**
+  1. Click the apps icon
+- **Expected result:** Jira and IDE options appear.
 - **Automated as:** `test_apps_popup_offers_jira_and_ide` (1 run(s))
 
 ## TC-MOD-003 - Audit log table
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Audit log table
+- **What it checks:** Audit log has the right columns and rows.
+- **Steps:**
+  1. Open Audit log
+- **Expected result:** Expected columns and rows are shown.
 - **Automated as:** `test_audit_log_table` (1 run(s))
 
 ## TC-MOD-004 - Connectors search and filters
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Connectors search and filters
+- **What it checks:** Connector search and filters work.
+- **Steps:**
+  1. Search and filter on Connectors
+- **Expected result:** Results narrow accordingly.
 - **Automated as:** `test_connectors_search_and_filters` (1 run(s))
 
 ## TC-MOD-005 - Context graph tabs
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Context graph tabs
+- **What it checks:** Context graph tabs show their graph.
+- **Steps:**
+  1. Open Context graph
+  2. Switch tabs
+- **Expected result:** Size text and Zoom in control appear on each tab.
 - **Automated as:** `test_context_graph_tabs` (3 run(s))
 
 ## TC-MOD-006 - Cost and savings page
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Cost and savings page
+- **What it checks:** Cost & savings page shows its sections.
+- **Steps:**
+  1. Open Cost & savings
+- **Expected result:** All sections are present.
 - **Automated as:** `test_cost_and_savings_page` (1 run(s))
 
 ## TC-MOD-007 - Developer access dialog
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Developer access dialog
+- **What it checks:** Developer access dialog works.
+- **Steps:**
+  1. Open Developer access
+- **Expected result:** MCP URL and IDE buttons are shown.
 - **Automated as:** `test_developer_access_dialog` (1 run(s))
 
 ## TC-MOD-008 - Every persona can open inbox and team
 
 - **Priority:** P1   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Every 'Viewing as' person can open the Inbox and the Team page without errors.
+- **What it checks:** Every persona can open Inbox and Team.
+- **Steps:**
+  1. For each of 20 personas open Inbox and Team
+- **Expected result:** No page errors.
 - **Automated as:** `test_every_persona_can_open_inbox_and_team` (20 run(s))
 
 ## TC-MOD-009 - Inbox all tab lists notifications
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Inbox all tab lists notifications
+- **What it checks:** Inbox 'All' tab lists notifications.
+- **Steps:**
+  1. Open Inbox
+  2. Click All
+- **Expected result:** Notifications are listed.
 - **Automated as:** `test_inbox_all_tab_lists_notifications` (1 run(s))
 
 ## TC-MOD-010 - Inbox tabs and actions
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Inbox tabs and actions
+- **What it checks:** Inbox tabs exist.
+- **Steps:**
+  1. Open Inbox
+- **Expected result:** 'Needs you' and 'All' tabs are present.
 - **Automated as:** `test_inbox_tabs_and_actions` (1 run(s))
 
 ## TC-MOD-011 - Model gateway tiers and routing
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Model gateway tiers and routing
+- **What it checks:** Model gateway shows tiers and routing.
+- **Steps:**
+  1. Open Models
+- **Expected result:** Tiers and routing sections appear.
 - **Automated as:** `test_model_gateway_tiers_and_routing` (1 run(s))
 
 ## TC-MOD-012 - New project wizard requires name
 
 - **Priority:** P1   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** New project wizard requires name
+- **What it checks:** New-project wizard needs a name.
+- **Steps:**
+  1. Open New project
+  2. Leave name empty
+  3. Type a name
+- **Expected result:** Next is disabled when empty and enabled when filled; never clicked.
 - **Automated as:** `test_new_project_wizard_requires_name` (1 run(s))
 
 ## TC-MOD-013 - Organisation switcher lists every organisation
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Organisation switcher lists every organisation
+- **What it checks:** Organisation switcher lists all organisations.
+- **Steps:**
+  1. Open the organisation switcher
+- **Expected result:** Every organisation is listed.
 - **Automated as:** `test_organisation_switcher_lists_every_organisation` (1 run(s))
 
 ## TC-MOD-014 - Persona switch changes inbox owner
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Persona switch changes inbox owner
+- **What it checks:** Switching persona changes the inbox owner.
+- **Steps:**
+  1. Switch persona
+  2. Open Inbox
+- **Expected result:** Inbox owner changes.
 - **Automated as:** `test_persona_switch_changes_inbox_owner` (1 run(s))
 
 ## TC-MOD-015 - Playbook detail tabs
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Playbook detail tabs
+- **What it checks:** Playbook detail tabs open.
+- **Steps:**
+  1. Open a playbook
+  2. Click Flow, Skills, Evaluation
+- **Expected result:** Each tab shows; Evaluate is not clicked.
 - **Automated as:** `test_playbook_detail_tabs` (1 run(s))
 
 ## TC-MOD-016 - Playbook flow diagram renders on medium screen
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Playbook flow diagram renders on medium screen
+- **What it checks:** Flow diagram renders on a 1026 px screen (known bug, xfail).
+- **Steps:**
+  1. Resize to 1026 px
+  2. Open playbook Flow
+- **Expected result:** Diagram should render; currently fails (KNOWN BUG).
 - **Automated as:** `test_playbook_flow_diagram_renders_on_medium_screen` (1 run(s))
 
 ## TC-MOD-017 - Playbooks list and search
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Playbooks list and search
+- **What it checks:** Playbook list and search.
+- **Steps:**
+  1. Open Playbooks
+  2. Search
+- **Expected result:** At least 5 cards; search narrows the list.
 - **Automated as:** `test_playbooks_list_and_search` (1 run(s))
 
 ## TC-MOD-018 - Project overview regulations and live services
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Project overview regulations and live services
+- **What it checks:** Project overview shows tags and tabs.
+- **Steps:**
+  1. Open a project
+- **Expected result:** Title, regulation and service tags and the In progress / Finished / All tabs appear.
 - **Automated as:** `test_project_overview_regulations_and_live_services` (1 run(s))
 
 ## TC-MOD-019 - Project settings dialog opens and closes without saving
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Project settings dialog opens and closes without saving
+- **What it checks:** Project settings opens and closes.
+- **Steps:**
+  1. Open Project settings
+  2. Close
+- **Expected result:** Industries and GitHub are shown; nothing saved.
 - **Automated as:** `test_project_settings_dialog_opens_and_closes_without_saving` (1 run(s))
 
 ## TC-MOD-020 - Project switcher lists the organisations projects
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Project switcher lists the organisations projects
+- **What it checks:** Switcher lists the organisation's projects.
+- **Steps:**
+  1. Open the project switcher
+- **Expected result:** Projects of the organisation appear.
 - **Automated as:** `test_project_switcher_lists_the_organisations_projects` (1 run(s))
 
 ## TC-MOD-021 - Project triggers are listed not fired
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Project triggers are listed not fired
+- **What it checks:** Triggers are listed, never fired.
+- **Steps:**
+  1. Open project triggers
+- **Expected result:** 2 'Simulate event' and 1 'Run now' are shown; none clicked.
 - **Automated as:** `test_project_triggers_are_listed_not_fired` (1 run(s))
 
 ## TC-MOD-022 - Skill detail dialog
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Skill detail dialog
+- **What it checks:** Skill detail dialog shows its content.
+- **Steps:**
+  1. Open 'Task & sprint planning'
+- **Expected result:** Prompt, Org guardrails and promptfoo sections appear.
 - **Automated as:** `test_skill_detail_dialog` (1 run(s))
 
 ## TC-MOD-023 - Skill library lists skills
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Skill library lists skills
+- **What it checks:** Skill library lists skills.
+- **Steps:**
+  1. Open Skills
+- **Expected result:** At least 10 cards and an Add skill button.
 - **Automated as:** `test_skill_library_lists_skills` (1 run(s))
 
 ## TC-MOD-024 - Steering design decisions tab
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Steering design decisions tab
+- **What it checks:** Design decisions tab shows decisions.
+- **Steps:**
+  1. Open Steering
+  2. Design decisions
+- **Expected result:** D1 and 'Agent pick' appear.
 - **Automated as:** `test_steering_design_decisions_tab` (1 run(s))
 
 ## TC-MOD-025 - Steering files open
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Steering files open
+- **What it checks:** Steering files open.
+- **Steps:**
+  1. Click each of the 7 steering file buttons
+- **Expected result:** Each becomes pressed (aria-pressed) and shows content.
 - **Automated as:** `test_steering_files_open` (7 run(s))
 
 ## TC-MOD-026 - Steering precedence and guardrails
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Steering precedence and guardrails
+- **What it checks:** Steering shows heading and guardrails.
+- **Steps:**
+  1. Open Steering
+- **Expected result:** Heading, precedence and guardrails are visible.
 - **Automated as:** `test_steering_precedence_and_guardrails` (1 run(s))
 
 ## TC-MOD-027 - Suggestion chip fills work box
 
 - **Priority:** P2   **Type:** Functional
-- **Module:** ?
-- **What it checks:** Suggestion chip fills work box
-- **Automated as:** `test_suggestion_chip_fills_work_box` (0 run(s))
+- **Module:** test_modules
+- **What it checks:** A suggestion chip fills the work box. AI (paid, off by default) - runs only with -m ai_e2e - it calls POST /api/intake.
+- **Steps:**
+  1. Open Home
+  2. Click a suggestion chip
+- **Expected result:** The chip text appears in the work box. Deselected by default because the backend call may be paid.
+- **Automated as:** `test_suggestion_chip_fills_work_box` (AI (paid, off by default))
 
 ## TC-MOD-028 - Team permissions and members
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Team permissions and members
+- **What it checks:** Team page shows permissions and members.
+- **Steps:**
+  1. Open Team
+- **Expected result:** Permissions, members, add-member button and people count appear.
 - **Automated as:** `test_team_permissions_and_members` (1 run(s))
 
 ## TC-MOD-029 - Team search filters members
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Team search filters members
+- **What it checks:** Team search filters members.
+- **Steps:**
+  1. Type in the team search
+- **Expected result:** List narrows to matches.
 - **Automated as:** `test_team_search_filters_members` (1 run(s))
 
 ## TC-MOD-030 - Traces page filters
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Traces page filters
+- **What it checks:** Traces filters exist.
+- **Steps:**
+  1. Open Traces
+  2. Use All, Model calls, Tool calls
+- **Expected result:** Filters work and a Cost column is shown.
 - **Automated as:** `test_traces_page_filters` (1 run(s))
 
 ## TC-MOD-031 - Value dashboard metrics
 
 - **Priority:** P2   **Type:** Functional
 - **Module:** test_modules
-- **What it checks:** Value dashboard metrics
+- **What it checks:** Value dashboard shows its metrics.
+- **Steps:**
+  1. Open Value dashboard
+- **Expected result:** Each metric is present.
 - **Automated as:** `test_value_dashboard_metrics` (6 run(s))
 
 ## TC-NAV-001 - Sidebar navigation
 
 - **Priority:** P1   **Type:** Navigation
 - **Module:** test_navigation
-- **What it checks:** Sidebar navigation
+- **What it checks:** Every sidebar link goes to its page.
+- **Steps:**
+  1. Click each link from test_data/navigation.json
+- **Expected result:** URL ends with the route and the page heading is visible.
 - **Automated as:** `test_sidebar_navigation` (15 run(s))
 
 ## TC-QLT-001 - Every button and link has an accessible name
 
 - **Priority:** P2   **Type:** Accessibility
 - **Module:** test_site_health
-- **What it checks:** Every button and link has an accessible name
+- **What it checks:** Buttons and links have names for screen readers.
+- **Steps:**
+  1. Open each route
+  2. Check every button and link
+- **Expected result:** Each has an accessible name.
 - **Automated as:** `test_every_button_and_link_has_an_accessible_name` (18 run(s))
 
 ## TC-QLT-002 - Every form field has a label
 
 - **Priority:** P2   **Type:** Accessibility
 - **Module:** test_site_health
-- **What it checks:** Every form field has a label
+- **What it checks:** Form fields are labelled.
+- **Steps:**
+  1. Open each route
+  2. Check each field
+- **Expected result:** Each has a label.
 - **Automated as:** `test_every_form_field_has_a_label` (18 run(s))
 
 ## TC-QLT-003 - Images have alt text
 
 - **Priority:** P2   **Type:** Accessibility
 - **Module:** test_site_health
-- **What it checks:** Images have alt text
+- **What it checks:** Images have alt text.
+- **Steps:**
+  1. Open each route
+  2. Check images
+- **Expected result:** Every image has alt text.
 - **Automated as:** `test_images_have_alt_text` (18 run(s))
 
 ## TC-QLT-004 - Keyboard escape closes dialogs
 
 - **Priority:** P3   **Type:** Accessibility
 - **Module:** test_site_health
-- **What it checks:** Keyboard escape closes dialogs
+- **What it checks:** Escape closes dialogs.
+- **Steps:**
+  1. Open Project settings
+  2. Press Escape
+- **Expected result:** The dialog closes.
 - **Automated as:** `test_keyboard_escape_closes_dialogs` (1 run(s))
 
 ## TC-QLT-005 - Keyboard tab reaches navigation and shows focus
 
 - **Priority:** P3   **Type:** Accessibility
 - **Module:** test_site_health
-- **What it checks:** Keyboard tab reaches navigation and shows focus
+- **What it checks:** Keyboard Tab reaches many controls.
+- **Steps:**
+  1. Press Tab 14 times
+- **Expected result:** At least 8 distinct controls get focus.
 - **Automated as:** `test_keyboard_tab_reaches_navigation_and_shows_focus` (1 run(s))
 
 ## TC-QLT-006 - Page basics title lang single h1
 
 - **Priority:** P2   **Type:** SEO / Basics
 - **Module:** test_site_health
-- **What it checks:** Page basics title lang single h1
+- **What it checks:** Page basics are present.
+- **Steps:**
+  1. Open each route
+- **Expected result:** Title, lang attribute and a visible h1 exist.
 - **Automated as:** `test_page_basics_title_lang_single_h1` (18 run(s))
 
 ## TC-QLT-007 - Page has no console or network errors
 
 - **Priority:** P1   **Type:** Quality
 - **Module:** test_site_health
-- **What it checks:** Page has no console or network errors
+- **What it checks:** No browser errors on any page.
+- **Steps:**
+  1. Open each route
+  2. Watch console and network
+- **Expected result:** No console, network or JavaScript errors and no blocked writes.
 - **Automated as:** `test_page_has_no_console_or_network_errors` (18 run(s))

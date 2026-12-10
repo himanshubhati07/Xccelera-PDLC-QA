@@ -1,0 +1,56 @@
+name: Playwright tests
+
+# Read-only tests against the PDLC staging site. They never press Save / Send / Kick off / Approve, and a safety net
+# aborts every POST/PUT/PATCH/DELETE. A normal run costs no AI tokens.
+#
+#  - every push / pull request to main  -> fast smoke set (about 40 tests)
+#  - "Run workflow" button (Actions tab) -> choose smoke or the whole suite
+#  - nightly run is OFF. To turn it on, remove the '#' in front of the schedule lines.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "What to run"
+        type: choice
+        options: [smoke, everything]
+        default: smoke
+#  schedule:
+#    - cron: "30 1 * * *"      # every day 01:30 UTC
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.3-noble     # browsers are already inside
+    env:
+      BASE_URL: https://pdlc-staging.xccelera.ai/
+      HEADLESS: "true"
+      LOW_MEMORY: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python packages
+        run: pip install --no-cache-dir --break-system-packages -r requirements.txt
+
+      - name: Run tests
+        run: |
+          if [ "${{ github.event.inputs.scope }}" = "everything" ]; then
+            pytest --reruns 1
+          else
+            pytest -m smoke --reruns 1
+          fi
+
+      - name: Upload report, screenshots, videos and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: |
+            reports/report.html
+            reports/artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

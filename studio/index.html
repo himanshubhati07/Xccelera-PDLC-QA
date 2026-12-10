@@ -170,6 +170,44 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
 .empty{padding:50px 20px;text-align:center;color:var(--muted)}
 .empty b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
 .link{color:var(--brand);font-weight:700;text-decoration:none}
+
+/* QA polish */
+#sumbody .card .body{overflow-x:auto}#sumbody td,#sumbody th{padding:8px 10px}
+#cbarrow select,#view-cases select{width:auto;min-width:150px}
+#ctab thead th{position:sticky;top:0;background:var(--panel);z-index:2;border-bottom:2px solid var(--line)}
+#ctab tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+#ctab tbody tr:hover td{background:var(--brand-soft)}
+.pri{display:inline-block;min-width:34px;text-align:center;padding:2px 9px;border-radius:8px;font-weight:800;font-size:12px}
+.pri.P1{background:var(--bad-soft);color:var(--bad)} .pri.P2{background:var(--warn-soft);color:var(--warn)} .pri.P3{background:var(--brand-soft);color:var(--brand)}
+.ctiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0 4px}
+.ctile{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--panel);box-shadow:var(--shadow)}
+.ctile b{display:block;font-size:24px;letter-spacing:-.5px}.ctile span{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em}
+.ctile.ok b{color:var(--ok)}.ctile.bad b{color:var(--bad)}.ctile.p1 b{color:var(--bad)}
+.card{transition:box-shadow .15s}.card:hover{box-shadow:0 2px 4px rgba(20,25,60,.08),0 12px 32px rgba(20,25,60,.1)}
+.nav{transition:background .12s,transform .12s}.nav:hover{transform:translateX(2px)}
+
+/* Colourful theme */
+:root{--c1:#6366f1;--c2:#06b6d4;--c3:#f59e0b;--c4:#ec4899;--c5:#10b981;--c6:#8b5cf6}
+header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--brand) 9%,var(--panel)) 55%,color-mix(in srgb,var(--c2) 14%,var(--panel)) 100%);border-bottom:3px solid transparent;border-image:linear-gradient(90deg,var(--c1),var(--c2),var(--c5),var(--c3),var(--c4)) 1}
+.side .nav.on{background:linear-gradient(90deg,var(--c1),var(--c6));color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.35)}
+.side .nav.on .cnt{background:rgba(255,255,255,.25);color:#fff}
+.card h2{color:var(--brand);border-left:4px solid var(--c2);padding-left:12px;margin-left:0}
+.ctile{border:0;border-top:4px solid var(--c1);background:linear-gradient(180deg,color-mix(in srgb,var(--c1) 9%,var(--panel)),var(--panel))}
+.ctile:nth-child(2){border-top-color:var(--bad);background:linear-gradient(180deg,var(--bad-soft),var(--panel))}
+.ctile:nth-child(3){border-top-color:var(--c3);background:linear-gradient(180deg,var(--warn-soft),var(--panel))}
+.ctile:nth-child(4){border-top-color:var(--c2);background:linear-gradient(180deg,color-mix(in srgb,var(--c2) 12%,var(--panel)),var(--panel))}
+.ctile:nth-child(5){border-top-color:var(--ok);background:linear-gradient(180deg,var(--ok-soft),var(--panel))}
+.ctile:nth-child(6){border-top-color:var(--bad);background:linear-gradient(180deg,var(--bad-soft),var(--panel))}
+.ctile:nth-child(7){border-top-color:var(--c6);background:linear-gradient(180deg,color-mix(in srgb,var(--c6) 12%,var(--panel)),var(--panel))}
+.ctile b{font-size:28px}
+.tbadge{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:700;font-size:12px}
+.t0{background:#e0e7ff;color:#4338ca}.t1{background:#cffafe;color:#0e7490}.t2{background:#fef3c7;color:#b45309}.t3{background:#fce7f3;color:#be185d}.t4{background:#d1fae5;color:#047857}.t5{background:#ede9fe;color:#6d28d9}
+:root[data-theme=dark] .t0{background:#25286b;color:#c7d2fe}:root[data-theme=dark] .t1{background:#0b3a45;color:#67e8f9}:root[data-theme=dark] .t2{background:#4a3208;color:#fcd34d}:root[data-theme=dark] .t3{background:#4a1230;color:#f9a8d4}:root[data-theme=dark] .t4{background:#0c3a2b;color:#6ee7b7}:root[data-theme=dark] .t5{background:#33256b;color:#c4b5fd}
+.run-btn{background:linear-gradient(90deg,var(--c1),var(--c2))}
+.chip.on{background:linear-gradient(90deg,var(--c1),var(--c6));border-color:transparent}
+#ctab thead th{color:var(--brand);background:color-mix(in srgb,var(--brand) 7%,var(--panel))}
+.badge.passed{box-shadow:inset 0 0 0 1px var(--ok)}.badge.failed{box-shadow:inset 0 0 0 1px var(--bad)}
+.logo{box-shadow:0 6px 18px rgba(99,102,241,.45)}
 </style>
 </head>
 <body>
@@ -187,6 +225,8 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
 <nav class="side">
   <button class="nav on" data-view="run">▶ Test runs</button>
   <button class="nav" data-view="projects">🌐 Projects <span class="cnt n" id="pcnt">1</span></button>
+  <button class="nav" data-view="cases">📋 Test cases <span class="cnt n" id="ccnt">0</span></button>
+  <button class="nav" data-view="summary">📊 Summary</button>
   <button class="nav" data-view="reports">✉ Bug reports <span class="cnt" id="rcnt" hidden>0</span></button>
   <div class="actproj"><span>ACTIVE PROJECT</span><b id="actname">Xccelera AI PDLC Suite</b><span id="acturl"></span></div>
 </nav>
@@ -293,6 +333,26 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
   <div class="pgrid" id="plist"></div>
 </section>
 
+<section class="view" id="view-cases" hidden>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Test cases</h2>
+  <div class="sub" id="csub">Every test of the active project in one table: filter, open the details (ⓘ), tick and run only what you need.</div>
+  <div class="ctiles" id="ctiles"></div>
+  <div class="card" style="margin-top:14px"><div class="body">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <input id="cq" placeholder="Search ID or title (e.g. TC-API, login, 404)" style="flex:1;min-width:220px">
+      <span id="cpri" style="display:flex;gap:6px"><button class="chip on" data-p="">All</button><button class="chip" data-p="p1">P1</button><button class="chip" data-p="p2">P2</button><button class="chip" data-p="p3">P3</button></span>
+      <select id="ctype"></select><select id="cmod"></select><select id="cstat"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;margin:12px 0" id="cbar"><b id="cshown"></b><span style="flex:1"></span>
+      <button class="sbtn" id="csel">Tick all shown</button><button class="sbtn" id="cclr">Clear</button><button class="run-btn" id="crun" style="padding:8px 16px">▶ Run ticked</button></div>
+    <div style="overflow:auto;max-height:68vh"><table id="ctab"></table></div>
+  </div></div>
+</section>
+<section class="view" id="view-summary" hidden>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">QA summary</h2>
+  <div class="sub" id="sumsub">Latest run of the active project: verdict, results by priority and type, what failed, and the trend.</div>
+  <div id="sumbody" style="margin-top:14px"></div>
+</section>
 <section class="view" id="view-reports" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Bug reports</h2>
   <div class="sub">Whenever a run finds issues, a mail-ready report is prepared automatically. Nothing is sent until you press Send.</div>
@@ -338,6 +398,11 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
   </div>
 </div>
 
+<div class="modal" id="umodal" style="display:none"><div class="card" style="max-width:1000px">
+  <div style="display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)"><div style="flex:1"><b id="utitle" style="font-size:16px">Changes found on the site</b><div class="sub" id="usub"></div></div><button class="sbtn" id="uclose">Close</button></div>
+  <div style="padding:14px 20px;overflow:auto;flex:1" id="ubody"></div>
+  <div style="display:flex;gap:10px;align-items:center;padding:14px 20px;border-top:1px solid var(--line)"><span class="sub" id="unote" style="flex:1">Nothing changes until you press Apply. Unticked items are ignored and will be shown again next time.</span><button class="run-btn" id="uapply" style="padding:9px 18px">Apply ticked changes</button></div>
+</div></div>
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let tests=[], selected=new Set(), openSet=new Set(), lastSig="", lastLog="", filter="all", last=null, wasRunning=false, lastRaw=null, resPage=0, pageSize=200;
@@ -558,10 +623,10 @@ try{active=localStorage.getItem("qs_proj")||"pdlc"}catch(e){}
 const curProj=()=>projects.find(p=>p.id===active)||projects[0]||{id:"pdlc",name:"Xccelera AI PDLC Suite",url:""};
 
 function showView(v){
-  ["run","projects","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
+  ["run","projects","cases","summary","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
   $("#projbar").style.display=v==="run"?"":"none";
   $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v));
-  if(v==="projects")loadProjects();if(v==="reports")loadReports();
+  if(v==="projects")loadProjects();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="reports")loadReports();
 }
 $$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
 
@@ -569,7 +634,7 @@ const pidOf=r=>(r.project&&r.project.id)||"pdlc";
 function scope(d0){   // sirf active project ka run dikhao
   const mine=!d0.project||d0.project.id===active;
   if(mine)return {...d0,_other:null};
-  return {...d0,results:[],started:null,finished:null,running:false,cost:{available:false},budget_hit:null,log:"",report:null,_other:d0.running?d0.project.name:null};
+  return {...d0,results:[],started:null,finished:null,running:false,planned:0,cost:{available:false},budget_hit:null,log:"",report:null,_other:d0.running?d0.project.name:null};
 }
 function renderProjBar(){
   const p=curProj(),j=p.job||{},bar=$("#projbar");
@@ -577,12 +642,13 @@ function renderProjBar(){
     :j.state==="failed"?'<span class="pstate failed">✖ Failed</span>':`<span class="pstate ready">✔ Ready${j.pages?` · ${j.pages} pages`:""}${j.tests?` · ${j.tests} tests`:""}</span>`;
   bar.innerHTML=`<div class="card projbar"><div style="flex:1;min-width:240px"><h3>${esc(p.name)} ${p.builtin?'<span class="br">built-in</span>':""}</h3><div class="u">${esc(p.url)}</div></div>${st}
     <div class="pact" style="margin:0">${p.builtin?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}
-    ${!p.builtin?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button><button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}
+    ${!p.builtin?`<button class="sbtn" data-a="upd" data-id="${p.id}">🔍 Check for changes</button><button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button><button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}
     <button class="sbtn" data-a="all">⇦ All projects</button></div></div>`;
 }
 async function projAction(a,id){
   if(a==="all")return showView("projects");
   if(a==="open"){setActive(id);return showView("run")}
+  if(a==="upd")return startUpdateCheck(id);
   if(a==="regen"){const r=await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});const d=await r.json();if(!r.ok)alert(d.message);await loadProjects();return}
   if(a==="del"&&confirm("Delete this project and its generated test files?")){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();showView("projects");loadTests();return}
   if(a==="cases"){const t=await (await fetch("/api/project-file?id="+id+"&name=TEST_CASES.md")).text();$("#ftitle").textContent="Test case catalogue · "+id;$("#fcode").textContent=t;$("#fmodal").style.display="grid";return}
@@ -597,7 +663,7 @@ function setActive(id,reload=true){
   $("#projsel").value=id;$("#actname").textContent=p.name;$("#acturl").textContent=p.url;
   try{$("#target").textContent=new URL(p.url).host}catch(e){$("#target").textContent=p.url}
   $("#aiblock").style.display=id==="pdlc"?"":"none";
-  renderProjBar();refreshRcnt();last=null;lastSig="";
+  renderProjBar();refreshRcnt();last=null;lastSig="";selected.clear();if(!$("#view-cases").hidden)loadCases();
   if(!$("#pane-history").hidden)loadHistory();if(!$("#pane-coverage").hidden)loadCoverage();
   if(reload){selected.clear();$("#sel-note").textContent="Nothing ticked below → runs the whole scope.";loadTests()}
 }
@@ -616,6 +682,7 @@ async function loadProjects(){
       <div class="u">${esc(p.url)}</div>${st}
       <div class="pact">${j.state==="ready"?`<button class="sbtn pri" data-a="open" data-id="${p.id}">▶ Open</button>`:""}
       ${p.builtin?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}${!p.builtin&&j.state==="ready"?`<button class="sbtn" data-a="cases" data-id="${p.id}">📋 Test cases</button><button class="sbtn" data-a="file" data-id="${p.id}">👁 View test code</button>`:""}
+      ${!p.builtin&&!busy&&j.state==="ready"?`<button class="sbtn pri" data-a="upd" data-id="${p.id}">🔍 Check for changes</button>`:""}
       ${!p.builtin&&!busy?`<button class="sbtn" data-a="regen" data-id="${p.id}">↻ Regenerate</button>`:""}
       ${!p.builtin?`<button class="sbtn dng" data-a="del" data-id="${p.id}">🗑 Delete</button>`:""}</div></div>`}).join("");
   renderProjBar();
@@ -829,6 +896,115 @@ $("#csv").onclick=()=>{if(!last||!last.results.length)return alert("Run tests fi
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const csv=["test,browser,result,seconds,error"].concat(last.results.map(r=>{const m=r.id.match(/\[(.*?)(-|\])/);return [r.id,m?m[1]:"",r.outcome,r.duration,r.error].map(q).join(",")})).join("\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));a.download="qa-results.csv";a.click()};
+
+// ---- Test cases table view
+let cRows=[], cPri="";
+const TYPENAME=t=>!t?"-":t==="api"?"API":t==="seo"?"SEO":t.replace(/_/g," ").replace(/^./,c=>c.toUpperCase());
+const NOTTYPE=new Set(["smoke","regression","ai_e2e","xfail","p1","p2","p3","tc"]);
+async function loadCases(){
+  await loadTests();
+  const byFn={};
+  tests.forEach(t=>{const f=fnOf(t.id);const r=byFn[f]??={fn:f,module:t.module,tc:t.tc||"",pri:(t.markers.find(x=>/^p[123]$/.test(x))||"").toUpperCase(),type:t.type||"",ai:t.markers.includes("ai_e2e"),bug:t.markers.includes("xfail"),n:0};r.n++});
+  cRows=Object.values(byFn).sort((a,b)=>(a.tc||"~").localeCompare(b.tc||"~")||a.fn.localeCompare(b.fn));
+  const opt=(id,all,vals)=>{const el=$(id),cur=el.value;el.innerHTML=`<option value="">${all}</option>`+[...new Set(vals)].filter(Boolean).sort().map(v=>`<option>${esc(v)}</option>`).join("");el.value=cur};
+  opt("#ctype","All types",cRows.map(r=>r.type));$$("#ctype option").forEach(o=>{if(o.value)o.textContent=TYPENAME(o.value)});opt("#cmod","All modules",cRows.map(r=>r.module));
+  $("#ccnt").textContent=cRows.length;renderCases();
+}
+function caseStatus(fn){
+  if(!last||!last.results)return "none";const rs=last.results.filter(r=>fnOf(r.id)===fn);if(!rs.length)return "none";
+  return rs.some(r=>r.outcome==="failed")?"failed":rs.every(r=>r.outcome==="skipped")?"skipped":"passed";
+}
+function caseFiltered(){
+  const q=$("#cq").value.toLowerCase(),ty=$("#ctype").value,mo=$("#cmod").value,st=$("#cstat").value;
+  return cRows.filter(r=>(!q||(r.tc+" "+r.fn+" "+pretty(r.fn)).toLowerCase().includes(q))&&(!cPri||r.pri.toLowerCase()===cPri)&&(!ty||r.type===ty)&&(!mo||r.module===mo)&&(!st||caseStatus(r.fn)===st));
+}
+function renderCases(){
+  const rows=caseFiltered();
+  const cnt=f=>cRows.filter(f).length, stc=k=>cnt(r=>caseStatus(r.fn)===k);
+  $("#ctiles").innerHTML=[["","Total cases",cRows.length],["p1","P1 critical",cnt(r=>r.pri==="P1")],["","P2 high",cnt(r=>r.pri==="P2")],["","P3 medium",cnt(r=>r.pri==="P3")],["ok","Passed (last run)",stc("passed")],["bad","Failed (last run)",stc("failed")],["","Not run yet",stc("none")]].map(t=>`<div class="ctile ${t[0]}"><b>${t[2]}</b><span>${t[1]}</span></div>`).join("");
+  $("#cshown").textContent=rows.length+" of "+cRows.length+" test cases · "+selected.size+" ticked";
+  const badge={passed:["var(--ok-soft,#dcfce7)","var(--ok,#16a34a)","Passed"],failed:["var(--bad-soft)","var(--bad)","Failed"],skipped:["var(--warn-soft)","var(--warn)","Skipped"],none:["var(--bg)","var(--muted)","Not run"]};
+  $("#ctab").innerHTML="<thead><tr><th></th><th>ID</th><th>Title</th><th>Priority</th><th>Type</th><th>Module</th><th>Runs</th><th>Last result</th><th></th></tr></thead><tbody>"+rows.slice(0,500).map(r=>{
+    const s=badge[caseStatus(r.fn)];
+    return `<tr><td><input type="checkbox" data-cf="${r.fn}" ${selected.has(r.fn)?"checked":""}></td><td><b>${esc(r.tc||"-")}</b></td><td>${esc(pretty(r.fn))}${r.bug?' <span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</td>
+    <td><span class="pri ${r.pri}">${r.pri||"-"}</span></td><td>${r.type?`<span class="tbadge t${[...r.type].reduce((a,c)=>a+c.charCodeAt(0),0)%6}">${esc(TYPENAME(r.type))}</span>`:"-"}</td><td>${r.ai?"AI (paid, off by default)":esc(r.module.replace(/_/g," "))}</td><td>${r.ai?"-":r.n}</td>
+    <td><span style="background:${s[0]};color:${s[1]};padding:2px 9px;border-radius:99px;font-weight:700;font-size:12px">${s[2]}</span></td><td><button class="info" data-info="${r.fn}" title="Details" style="border:0;background:none;cursor:pointer;font-size:15px">ⓘ</button></td></tr>`}).join("")+"</tbody>"+(rows.length>500?`<tfoot><tr><td colspan="9" class="sub">Showing the first 500 - narrow the filters to see the rest.</td></tr></tfoot>`:"");
+}
+["#cq","#ctype","#cmod","#cstat"].forEach(i=>$(i).addEventListener("input",renderCases));
+$("#cpri").onclick=e=>{const b=e.target.closest("[data-p]");if(!b)return;cPri=b.dataset.p;$$("#cpri .chip").forEach(x=>x.classList.toggle("on",x===b));renderCases()};
+$("#ctab").onchange=e=>{const i=e.target;if(i.dataset.cf){i.checked?selected.add(i.dataset.cf):selected.delete(i.dataset.cf);renderCases()}};
+$("#ctab").onclick=e=>{const b=e.target.closest("[data-info]");if(b){const x=$('#explorer [data-info="'+b.dataset.info+'"]');if(x)x.click()}};
+$("#csel").onclick=()=>{caseFiltered().forEach(r=>selected.add(r.fn));renderCases()};
+$("#cclr").onclick=()=>{selected.clear();renderCases()};
+$("#crun").onclick=()=>{if(!selected.size)return alert("Tick at least one test case first.");
+  $$("#explorer input[data-fn]").forEach(c=>c.checked=selected.has(c.dataset.fn));
+  $("#sel-note").textContent=selected.size+" test function(s) selected - only these will run.";showView("run");$("#run").click()};
+
+// ---- Smart Update: check the site for changes, review, apply only what was approved
+let updPid=null;
+async function startUpdateCheck(id){
+  const r=await fetch("/api/projects/update-check",{method:"POST",body:JSON.stringify({id})});const d=await r.json();
+  if(!r.ok)return alert(d.message);updPid=id;await loadProjects();pollUpdate();
+}
+async function pollUpdate(){
+  const pj=(projects.find(x=>x.id===updPid)||{}).job||{};
+  if(["crawling","generating"].includes(pj.state)){await loadProjects();return setTimeout(pollUpdate,2500)}
+  const u=await (await fetch("/api/projects/update?id="+encodeURIComponent(updPid))).json();
+  if(u.state==="failed")return alert("Check failed: "+u.error);
+  if(u.state!=="ready")return;
+  showUpdate(u);
+}
+const CH={added:["➕ New","var(--ok-soft)","var(--ok)"],removed:["➖ Missing","var(--warn-soft)","var(--warn)"],changed:["⚠ Changed","var(--bad-soft)","var(--bad)"]};
+function showUpdate(u){
+  const it=u.items||[], s=u.summary||{};
+  $("#usub").textContent=it.length?`${s.added||0} new · ${s.removed||0} missing · ${s.changed||0} changed. Unchanged pages keep their tests, IDs and history.`:"No changes found. The tests already match the site.";
+  $("#ubody").innerHTML=it.length?`<table><thead><tr><th style="width:30px"><input type="checkbox" id="uall"></th><th>Change</th><th>What</th><th>Details</th></tr></thead><tbody>`+it.map((i,n)=>{
+    const c=CH[i.change];
+    return `<tr><td><input type="checkbox" data-u="${esc(i.id)}" ${i.default==="apply"?"checked":""}></td><td><span style="background:${c[1]};color:${c[2]};padding:2px 9px;border-radius:99px;font-weight:700;font-size:12px;white-space:nowrap">${c[0]}</span></td>
+    <td><b>${esc(i.kind)}</b><br><span style="word-break:break-all">${esc(i.label)}</span></td>
+    <td>${i.field?`<b>${esc(i.field)}</b>:<br><span style="color:var(--bad)">was: ${esc(JSON.stringify(i.old))}</span><br><span style="color:var(--ok)">now: ${esc(JSON.stringify(i.new))}</span><br>`:(i.detail?esc(i.detail)+"<br>":"")}<span class="sub">${esc(i.note)}</span></td></tr>`}).join("")+"</tbody></table>":'<div class="empty"><b>All good</b>No new, missing or changed pages.</div>';
+  $("#uapply").style.display=it.length?"":"none";
+  const all=$("#uall");if(all)all.onchange=()=>$$("#ubody [data-u]").forEach(c=>c.checked=all.checked);
+  $("#umodal").style.display="grid";
+}
+$("#uclose").onclick=()=>{$("#umodal").style.display="none"};
+$("#uapply").onclick=async()=>{
+  const ids=$$("#ubody [data-u]:checked").map(c=>c.dataset.u);
+  if(!ids.length)return alert("Tick at least one change to apply, or press Close.");
+  if(!confirm("Apply "+ids.length+" change(s)? Only these will be added/removed/accepted."))return;
+  const r=await fetch("/api/projects/update-apply",{method:"POST",body:JSON.stringify({id:updPid,apply:ids})});const d=await r.json();
+  if(!r.ok)return alert(d.message);$("#umodal").style.display="none";await loadProjects();
+  const w=async()=>{await loadProjects();const j=(projects.find(x=>x.id===updPid)||{}).job||{};if(["crawling","generating"].includes(j.state))setTimeout(w,2500);else{if(active===updPid)loadTests();alert(j.msg||"Done")}};w();
+};
+
+// ---- QA summary view
+async function loadSummary(){
+  if(!tests.length)await loadTests();
+  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
+  const box=$("#sumbody");
+  if(!h.length){box.innerHTML='<div class="empty"><b>No runs yet for '+esc(curProj().name)+'</b>Run some tests first, the summary builds itself from the results.</div>';return}
+  const runs=h.slice().reverse(), r=runs[0], res=r.results||[];
+  const meta={};tests.forEach(t=>{meta[fnOf(t.id)]={pri:(t.markers.find(x=>/^p[123]$/.test(x))||"").toUpperCase()||"-",type:t.type||"other"}});
+  const rate=x=>(x.passed+x.failed)?Math.round(x.passed/(x.passed+x.failed)*100):null;
+  const rt=rate(r), verdict=r.failed?["bad","NOT READY",r.failed+" test(s) failed"]:["ok","READY","All executed tests passed"];
+  const group=key=>{const g={};res.forEach(x=>{const k=key(meta[fnOf(x.id)]||{pri:"-",type:"other"});const o=g[k]??={passed:0,failed:0,other:0};x.outcome==="passed"?o.passed++:x.outcome==="failed"?o.failed++:o.other++});return g};
+  const table=(g,order)=>`<table><thead><tr><th></th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Pass rate</th></tr></thead><tbody>`+(order||Object.keys(g).sort()).filter(k=>g[k]).map(k=>{const o=g[k],pr=(o.passed+o.failed)?Math.round(o.passed/(o.passed+o.failed)*100):null;
+    return `<tr><td><b>${esc(k==="other"?"Other":TYPENAME(k)===k?k:TYPENAME(k))}</b></td><td style="color:var(--ok)">${o.passed}</td><td style="color:var(--bad)">${o.failed}</td><td>${o.other}</td><td><div style="background:var(--line);border-radius:99px;height:8px;min-width:60px"><div style="width:${pr||0}%;height:8px;border-radius:99px;background:${o.failed?"var(--bad)":"var(--ok)"}"></div></div> ${pr===null?"-":pr+"%"}</td></tr>`}).join("")+"</tbody></table>";
+  const bars=runs.slice(0,20).reverse().map(x=>{const q=rate(x);return `<div title="${new Date(x.started*1000).toLocaleString()} - ${q===null?"-":q+"%"}" style="flex:1;min-width:8px;height:${Math.max(6,(q||0)*0.9)}px;border-radius:5px 5px 0 0;background:${x.failed?"var(--bad)":"var(--ok)"}"></div>`}).join("");
+  const fails=res.filter(x=>x.outcome==="failed"), fc={};fails.forEach(x=>{const f=fnOf(x.id);(fc[f]??=[]).push(x)});
+  const failRows=Object.entries(fc).map(([f,a])=>`<tr><td><b>${esc(pretty(f))}</b> <small style="color:var(--muted)">×${a.length}</small></td><td>${(meta[f]||{}).pri||"-"}</td><td class="sub">${esc((a[0].error||"").split("\n")[0].slice(0,160))}</td></tr>`).join("");
+  box.innerHTML=`<div class="ctiles">
+    <div class="ctile ${verdict[0]}"><b>${verdict[1]}</b><span>${verdict[2]}</span></div>
+    <div class="ctile ok"><b>${r.passed}</b><span>Passed</span></div><div class="ctile bad"><b>${r.failed}</b><span>Failed</span></div>
+    <div class="ctile"><b>${r.other||0}</b><span>Skipped / other</span></div><div class="ctile"><b>${rt===null?"-":rt+"%"}</b><span>Pass rate</span></div>
+    <div class="ctile"><b>${fmt(r.duration)}</b><span>Duration</span></div></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;margin-top:14px">
+     <div class="card"><h2>By priority</h2><div class="body">${table(group(m=>m.pri),["P1","P2","P3","-"])}</div></div>
+     <div class="card"><h2>By type of testing</h2><div class="body">${table(group(m=>m.type))}</div></div>
+     <div class="card"><h2>Trend · last ${Math.min(20,runs.length)} runs</h2><div class="body"><div style="display:flex;align-items:flex-end;gap:4px;height:100px">${bars}</div></div></div>
+     <div class="card"><h2>What failed (${fails.length})</h2><div class="body">${fails.length?`<table><thead><tr><th>Test</th><th>Priority</th><th>Reason</th></tr></thead><tbody>${failRows}</tbody></table>`:'<div class="sub">Nothing failed in the latest run. 🎉</div>'}</div></div></div>
+    <div class="sub" style="margin-top:10px">Latest run: ${new Date(r.started*1000).toLocaleString()} · scope: ${esc(r.scope||"")} · ${r.total} test executions</div>`;
+}
 // live view
 let liveTimer=null;
 async function liveTick(){
@@ -868,16 +1044,16 @@ function render(d0){
   const c={passed:0,failed:0,other:0};R.forEach(r=>r.outcome==="passed"?c.passed++:r.outcome==="failed"?c.failed++:c.other++);
   const total=R.length, pct=total?Math.round(c.passed/total*100):0;
   const el=((d.finished||Date.now()/1000)-(d.started||Date.now()/1000));
-  $("#kpis").innerHTML=[["Total",total,"",d.running&&expectedCount(d.config)?"of ~"+expectedCount(d.config)+" planned":(d.started?"finished so far":"")],["Passed",c.passed,"ok"],["Failed",c.failed,"bad"],["Skipped / known",c.other,"warn"],["Duration",d.started?fmt(el):"–",""],["Model cost",costTxt(d.cost,d.running),"", costSub(d.cost,d.running)]]
+  $("#kpis").innerHTML=[["Total",total,"",d.running&&(d.planned||expectedCount(d.config))?"of "+(d.planned?"":"~")+(d.planned||expectedCount(d.config))+" planned":(d.started?"finished so far":"")],["Passed",c.passed,"ok"],["Failed",c.failed,"bad"],["Skipped / known",c.other,"warn"],["Duration",d.started?fmt(el):"–",""],["Model cost",costTxt(d.cost,d.running),"", costSub(d.cost,d.running)]]
     .map(([l,v,k,sub])=>`<div class="card kpi ${k}"><b>${v}</b><span>${l}</span>${sub?`<small>${sub}</small>`:""}</div>`).join("");
   const dn=$("#donut");dn.style.setProperty("--p",total?c.passed/total*100:0);dn.style.setProperty("--q",total?c.failed/total*100:0);
-  const expected=expectedCount(d.config);
+  const expected=d.planned||expectedCount(d.config);      // the server knows the real number (survives a page refresh)
   const prog=d.running?Math.min(99,expected?Math.round(total/expected*100):35):(total?100:0);
   dn.classList.toggle("run",!!d.running);
   if(d.running){dn.style.setProperty("--g",expected?prog:0);dn.dataset.t=expected?prog+"%":"…";$("#dlabel").textContent=expected?"PROGRESS":"RUNNING"}
   else{dn.dataset.t=total?pct+"%":"–";$("#dlabel").textContent="PASS RATE"}
   $("#pbar").style.width=prog+"%";
-  $("#ptext").textContent=d.running?`Running… ${total}${expected?" / ~"+expected:""} tests done · ${c.passed} passed${c.failed?`, ${c.failed} failed`:""} so far`:(total?(c.failed?`Finished with ${c.failed} failure(s)`:"All tests passed 🎉"):"Ready to run");
+  $("#ptext").textContent=d.running?`Running… ${total}${expected?" / "+(d.planned?"":"~")+expected:""} tests done · ${c.passed} passed${c.failed?`, ${c.failed} failed`:""} so far`:(total?(c.failed?`Finished with ${c.failed} failure(s)`:"All tests passed 🎉"):"Ready to run");
   $("#ptime").textContent=d.started?fmt(el):"0.0s";
   if(d.budget_hit){$("#ptext").textContent=`Stopped: budget ₹${d.budget_hit.budget} crossed (spent ≈ ₹${d.budget_hit.spent})`}
   $("#pnote").textContent=d.running?`Browsers: ${(d.config.browsers||[]).join(", ")} · ${d.config.headed?"headed":"headless"}`:"Pick browsers, press Run, and results stream in live.";

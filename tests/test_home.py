@@ -15,5 +15,5 @@ def test_home_loads_with_correct_title(home, page):
 
 @pytest.mark.smoke
 def test_no_login_gate_on_staging(home, page):
-    """Staging par login form nahi hai: password field nahi hona chahiye."""
+    """Staging has no login form: there must be no password field."""
     expect(page.locator("input[type=password]")).to_have_count(0)

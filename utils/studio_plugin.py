@@ -13,6 +13,7 @@ STUDIO_RUN = os.getenv("STUDIO_RUN") == "1"
 STUDIO_COLLECT = STUDIO_RUN or os.getenv("STUDIO_COLLECT") == "1"
 LIVE = REPORTS / "live.jsonl"
 COLLECTED = REPORTS / "collected.json"
+PLAN = REPORTS / "run_plan.json"
 
 
 def pytest_sessionstart(session):
@@ -20,6 +21,18 @@ def pytest_sessionstart(session):
         return
     REPORTS.mkdir(exist_ok=True)
     LIVE.write_text("", encoding="utf-8")
+    PLAN.unlink(missing_ok=True)                     # the plan of the previous run is stale
+
+
+TYPE_MARKERS = {"functional", "ui", "accessibility_seo", "validation", "security", "responsive", "links", "completeness", "performance", "seo",
+                "accessibility", "api", "navigation", "data_consistency", "quality", "dashboard", "ui_controls"}
+
+
+def pytest_collection_finish(session):
+    """After -k / -m / explicit ids were applied: how many tests will REALLY run. The dashboard shows it as the
+    progress target, also after the page was refreshed (the browser cannot know what was ticked any more)."""
+    if STUDIO_RUN and not hasattr(session.config, "workerinput"):
+        PLAN.write_text(json.dumps({"total": len(session.items), "ts": time.time()}), encoding="utf-8")
 
 
 @pytest.hookimpl(tryfirst=True)  # -k / -m ke deselect se PEHLE chalao, taaki list hamesha poori rahe
@@ -31,6 +44,7 @@ def pytest_collection_modifyitems(session, config, items):
         "module": Path(i.nodeid.split("::")[0]).stem.replace("test_", ""),
         "name": i.name,
         "markers": sorted({m.name for m in i.iter_markers() if m.name in ("smoke", "regression", "xfail", "ai_e2e", "p1", "p2", "p3")}),
+        "type": next((m.name for m in i.iter_markers() if m.name in TYPE_MARKERS), ""),
         "tc": next((m.args[0] for m in i.iter_markers("tc") if m.args), ""),
     } for i in items]
     COLLECTED.write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 
 @pytest.mark.regression
 def test_empty_work_input_keeps_send_disabled(home):
-    """Validation analog: khaali input par Send disabled rehta hai."""
+    """Validation: with an empty work box the Send button stays disabled."""
     expect(home.work_input).to_have_value("")
     expect(home.send_button).to_be_disabled()
 

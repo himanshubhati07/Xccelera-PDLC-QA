@@ -13,13 +13,14 @@ from pathlib import Path
 import pytest
 
 from utils.test_catalog_data import CATALOG, TYPE_MARKER
+from utils.test_catalog_details import DETAILS
 
 ROOT = Path(__file__).resolve().parent.parent
 _missing = []
 
 
 def _is_pdlc(item) -> bool:
-    return item.nodeid.replace("\\", "/").startswith("tests/") and "test_ai_e2e" not in item.nodeid and "test_catalog" not in item.nodeid
+    return item.nodeid.replace("\\", "/").startswith("tests/") and "test_catalog" not in item.nodeid
 
 
 def pytest_itemcollected(item):
@@ -53,7 +54,7 @@ def _docstrings():
 
 
 def write_document():
-    res = subprocess.run([sys.executable, "-m", "pytest", "tests", "--collect-only", "-q", "-o", "addopts=", "-p", "no:logging"],
+    res = subprocess.run([sys.executable, "-m", "pytest", "tests", "--collect-only", "-q"],
                          capture_output=True, text=True, cwd=ROOT)
     runs, module = collections.Counter(), {}
     for line in res.stdout.splitlines():
@@ -62,6 +63,10 @@ def write_document():
             fn = rest.split("[")[0]
             runs[fn] += 1
             module[fn] = Path(f).stem
+    for path in (ROOT / "tests").glob("test_*.py"):      # tests deselected by default (AI) are not in the collect
+        for n in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(n, ast.FunctionDef):
+                module.setdefault(n.name, path.stem)
     docs = _docstrings()
     pretty = lambda fn: fn.replace("test_", "", 1).replace("_", " ").capitalize()
     rows = sorted(CATALOG.items(), key=lambda kv: kv[1][0])
@@ -69,11 +74,20 @@ def write_document():
          "Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run only critical tests: `pytest -m p1`.", "",
          "| ID | Module | Priority | Type | Title | Runs |", "|---|---|---|---|---|---|"]
     for fn, (tcid, prio, typ) in rows:
-        L.append(f"| {tcid} | {module.get(fn, '?')} | {prio} | {typ} | {pretty(fn)} | {runs.get(fn, 0)} |")
+        runs_txt = str(runs[fn]) if runs.get(fn) else "AI (off by default)"
+        L.append(f"| {tcid} | {module.get(fn, '?')} | {prio} | {typ} | {pretty(fn)} | {runs_txt} |")
     L.append("")
     for fn, (tcid, prio, typ) in rows:
+        obj, steps, exp = DETAILS.get(fn, (docs.get(fn) or pretty(fn), "", ""))
+        n = runs.get(fn, 0)
         L += [f"## {tcid} - {pretty(fn)}", "", f"- **Priority:** {prio}   **Type:** {typ}", f"- **Module:** {module.get(fn, '?')}",
-              f"- **What it checks:** {docs.get(fn) or pretty(fn)}", f"- **Automated as:** `{fn}` ({runs.get(fn, 0)} run(s))", ""]
+              f"- **What it checks:** {obj}"]
+        if steps:
+            L.append("- **Steps:**")
+            L += [f"  {i}. {x.strip()}" for i, x in enumerate(steps.split("|"), 1)]
+        if exp:
+            L.append(f"- **Expected result:** {exp}")
+        L += [f"- **Automated as:** `{fn}` ({str(n) + ' run(s)' if n else 'AI (paid, off by default)'})", ""]
     (ROOT / "docs").mkdir(exist_ok=True)
     (ROOT / "docs" / "TEST_CASES_PDLC.md").write_text("\n".join(L), encoding="utf-8")
     return len(rows)

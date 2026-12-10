@@ -325,7 +325,7 @@ def test_new_project_wizard_step_two_is_reachable(guard):
 
 @pytest.mark.regression
 def test_work_item_page_tabs(guard):
-    """Finished ticket (ACME-101) ka page: har tab khulta hai, Message box disabled/enabled check, kuch bheja nahi."""
+    """Finished ticket (ACME-101) page: every tab opens, the Message box state is checked, nothing is sent."""
     page, blocked, errors = guard
     open_route(page, "p/acme/w/W101")
     expect(page.get_by_role("heading").first).to_be_visible()

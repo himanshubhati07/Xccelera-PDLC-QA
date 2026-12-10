@@ -123,6 +123,7 @@ CATALOG = {
     "test_result_tabs_switch": ("TC-DSH-005", "P3", "Dashboard"),
     "test_sidebar_views_switch": ("TC-DSH-006", "P3", "Dashboard"),
     "test_unknown_error_falls_back_gracefully": ("TC-DSH-007", "P3", "Dashboard"),
+ "test_small_enhancement_reaches_first_approval_gate": ("TC-AI-001", "P3", "Functional"),
 }
 
 TYPE_MARKER = {"API": "api", "Functional": "functional", "Navigation": "navigation", "Accessibility": "accessibility",
