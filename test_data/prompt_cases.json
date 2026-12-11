@@ -1,0 +1,16 @@
+[
+ {
+  "id": "TC-AI-002",
+  "created": 1796983905.104654,
+  "title": "EMI request reaches product gate",
+  "prompt": "Show the EMI breakdown on the loan statement",
+  "project": "",
+  "priority": "P2",
+  "keywords": "EMI",
+  "expect_gate": "Prioritised?",
+  "max_cost": 20.0,
+  "timeout": 240,
+  "watch_all": false,
+  "notes": "Example saved prompt test case: a small loan-statement request should be understood and stop at the first human gate."
+ }
+]

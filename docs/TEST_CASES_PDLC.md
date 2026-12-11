@@ -126,12 +126,17 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 
 - **Priority:** P3   **Type:** Functional
 - **Module:** test_ai_e2e
-- **What it checks:** A small enhancement request reaches the first approval gate. AI (paid, off by default) - runs only with -m ai_e2e - uses real AI agents, so it costs money. Currently a template (skipped).
+- **What it checks:** Runs one prompt through the real PDLC cycle on the live site: Send, the site's AI reads the prompt, Kick off, then follows every step until the first approval gate (or the end). AI (paid, off by default) - runs only with -m ai_e2e. Creates a ticket and costs money, so it also needs AI_E2E_CONFIRM=1 (the dashboard Prompt lab sets it).
 - **Steps:**
-  1. Open Home
-  2. Submit a small enhancement request
-  3. Wait for the agents to work
-- **Expected result:** The work item reaches the first human approval gate without errors.
+  1. Note the model spend (before)
+  2. Type the prompt on Home (optionally pick a project) and press Send
+  3. Wait for the site's plan (what it understood and the steps) and the Kick off button
+  4. Press Kick off
+  5. Follow the work item step by step (steps, outputs, event log)
+  6. Stop at the first approval gate, or keep watching until the cycle ends if a human approves on the site
+  7. Read the spend again (after)
+  8. Check cost, expected words and that no forbidden write was made
+- **Expected result:** The site shows its plan for the prompt; a work item starts and moves through its steps; it reaches an approval gate or finishes; after - before is within AI_E2E_MAX_COST (default 20); this test never approves, resets or changes settings; no JavaScript errors. Everything is shown live in the dashboard Prompt lab and saved to reports/prompt_lab/.
 - **Automated as:** `test_small_enhancement_reaches_first_approval_gate` (AI (paid, off by default))
 
 ## TC-API-001 - Api sends no secret looking values
@@ -1398,3 +1403,17 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   2. Watch console and network
 - **Expected result:** No console, network or JavaScript errors and no blocked writes.
 - **Automated as:** `test_page_has_no_console_or_network_errors` (18 run(s))
+
+# Prompt test cases (run from the dashboard Prompt lab)
+
+Each case sends one prompt through the real PDLC cycle. They are paid/AI runs and are never part of the normal test run.
+
+| ID | Priority | Title | Project | Must stop at | Must contain | Cost limit |
+|---|---|---|---|---|---|---|
+| TC-AI-002 | P2 | EMI request reaches product gate | site default | Prioritised? | EMI | 20.0 |
+
+## TC-AI-002 - EMI request reaches product gate
+
+- **Prompt:** Show the EMI breakdown on the loan statement
+- **Steps:** 1. Open the site and pick the project. 2. Send the prompt. 3. Wait for the site's plan and press Kick off. 4. Follow the work item step by step (the tool never approves a gate).
+- **Expected result:** the site understands the prompt, a work item is created, the cycle stops at "Prioritised?", the result contains: EMI, total cost stays under 20.0.

@@ -226,6 +226,7 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
   <button class="nav on" data-view="run">▶ Test runs</button>
   <button class="nav" data-view="projects">🌐 Projects <span class="cnt n" id="pcnt">1</span></button>
   <button class="nav" data-view="cases">📋 Test cases <span class="cnt n" id="ccnt">0</span></button>
+  <button class="nav" data-view="lab" id="navlab">🧪 Prompt lab</button>
   <button class="nav" data-view="summary">📊 Summary</button>
   <button class="nav" data-view="reports">✉ Bug reports <span class="cnt" id="rcnt" hidden>0</span></button>
   <div class="actproj"><span>ACTIVE PROJECT</span><b id="actname">Xccelera AI PDLC Suite</b><span id="acturl"></span></div>
@@ -348,6 +349,36 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
     <div style="overflow:auto;max-height:68vh"><table id="ctab"></table></div>
   </div></div>
 </section>
+<section class="view" id="view-lab" hidden>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Prompt lab</h2>
+  <div class="sub">Type a prompt, it is sent to the live PDLC website by a real browser, and you see what the website did: steps, output, cost, time and pass/fail checks.</div>
+  <div style="display:grid;grid-template-columns:minmax(320px,430px) 1fr;gap:16px;margin-top:14px;align-items:start" id="labgrid">
+   <div class="card"><h2>New prompt</h2><div class="body">
+     <div id="labeditnote" class="note" hidden style="margin:0 0 10px"></div>
+     <div style="display:flex;gap:10px"><div style="flex:3"><label class="lbl" style="margin-top:0">Test case title (to save it)</label><input id="labtitle" type="text" placeholder="e.g. EMI request reaches product gate"></div><div style="flex:1"><label class="lbl" style="margin-top:0">Priority</label><select id="labpri"><option>P1</option><option selected>P2</option><option>P3</option></select></div></div>
+     <details id="labmodels" style="margin:4px 0 8px"><summary style="cursor:pointer"><b>Model settings on the website now</b> <span id="labmodsum" class="sub">(loading…)</span></summary><div id="labmodbody" style="margin-top:6px"></div></details>
+     <label class="lbl">Prompt (what a user would type on the site)</label>
+     <textarea id="labprompt" rows="4" maxlength="500" style="width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit">Show the EMI breakdown on the loan statement</textarea>
+     <label class="lbl">Project on the website</label>
+     <select id="labproj"><option value="">Site default</option></select>
+     <label class="lbl">Cycle should stop at this gate (optional, e.g. Prioritised?, or "done")</label>
+     <input id="labgate" type="text" placeholder="e.g. Prioritised?">
+     <label class="lbl">The result must contain these words (optional, comma separated)</label>
+     <input id="labkw" type="text" placeholder="e.g. EMI, loan">
+     <div style="display:flex;gap:10px"><div style="flex:1"><label class="lbl">Cost limit</label><input id="labcost" type="text" value="20"></div><div style="flex:1"><label class="lbl">Max wait (sec)</label><input id="labtime" type="text" value="240" title="For the whole cycle use a bigger number, e.g. 1800"></div></div>
+     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px"><input type="checkbox" id="labask" style="margin-top:3px"> <span><b>Ask me at every approval gate.</b> A popup opens here; only if you press OK the gate is approved on the website (as the person who owns it) and the cycle moves on. Nothing is approved without your OK.</span></label>
+     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="labwatch" style="margin-top:3px"> <span>Follow the <b>whole PDLC cycle</b> until it finishes (you approve the gates yourself on the website; this tool never approves). Unticked: stops at the first approval gate.</span></label>
+     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="labheaded"> Also open a visible browser window on this computer</label>
+     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;color:var(--bad)"><input type="checkbox" id="labok" style="margin-top:3px"> <span><b>Real run:</b> this creates a ticket on the website and uses the real AI, which costs money. It never approves a gate itself.</span></label>
+     <div style="display:flex;gap:8px;margin-top:14px"><button class="sbtn" id="labdry" style="flex:1">Dry run (free)</button><button class="run-btn" id="labgo" style="flex:1">▶ Run on website</button></div>
+     <div style="display:flex;gap:8px;margin-top:8px"><button class="sbtn pri" id="labsave" style="flex:1">💾 Save as test case</button><button class="sbtn" id="labnew" style="flex:1" hidden>＋ New</button></div>
+     <div class="sub" style="margin-top:8px">Dry run only types the prompt in the box and does not press Send, so it costs nothing and checks that the page is reachable.</div>
+   </div></div>
+   <div><div class="card" id="labcur" hidden><h2>Current run</h2><div class="body" id="labcurbody"></div></div>
+     <div class="card" style="margin-top:14px"><h2>Saved prompt test cases</h2><div class="body" id="labcases"></div></div>
+     <div class="card" style="margin-top:14px"><h2>Earlier prompt runs</h2><div class="body" id="labhist"></div></div></div>
+  </div>
+</section>
 <section class="view" id="view-summary" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">QA summary</h2>
   <div class="sub" id="sumsub">Latest run of the active project: verdict, results by priority and type, what failed, and the trend.</div>
@@ -380,7 +411,7 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
     </div></div>
 </div></div>
 <div class="modal" id="fmodal"><div class="card">
-  <div class="mhead"><div style="flex:1"><b id="ftitle">Generated test file</b><div class="sub">Plain Playwright + pytest. You can edit it, or press Regenerate on the project to rewrite it.</div></div>
+  <div class="mhead"><div style="flex:1"><b id="ftitle">Generated test file</b><div class="sub" id="fsub">Plain Playwright + pytest. You can edit it, or press Regenerate on the project to rewrite it.</div></div>
   <button class="sbtn" id="fcopy">📋 Copy</button><button class="icon-btn" id="fclose">✕ Close</button></div>
   <div style="padding:14px;overflow:auto"><pre class="code" id="fcode"></pre></div>
 </div></div>
@@ -403,6 +434,15 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
   <div style="padding:14px 20px;overflow:auto;flex:1" id="ubody"></div>
   <div style="display:flex;gap:10px;align-items:center;padding:14px 20px;border-top:1px solid var(--line)"><span class="sub" id="unote" style="flex:1">Nothing changes until you press Apply. Unticked items are ignored and will be shown again next time.</span><button class="run-btn" id="uapply" style="padding:9px 18px">Apply ticked changes</button></div>
 </div></div>
+<div class="modal" id="amodal" style="display:none"><div class="card" style="max-width:1150px">
+  <div style="display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)"><div style="flex:1"><b id="atitle" style="font-size:16px">AI call details</b><div class="sub" id="asub"></div></div><button class="sbtn" id="acopy">📋 Copy</button><button class="sbtn" id="aclose">Close</button></div>
+  <div style="padding:14px 20px;overflow:auto;flex:1" id="abody"></div>
+</div></div>
+<div class="modal" id="pmodal" style="display:none"><div class="card" style="max-width:620px">
+  <div style="padding:16px 20px;border-bottom:1px solid var(--line)"><b style="font-size:17px">✋ Approval needed</b><div class="sub" id="psub"></div></div>
+  <div style="padding:14px 20px" id="pbody"></div>
+  <div style="display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--line);justify-content:flex-end"><button class="sbtn" id="pstop">Don't approve (stop here)</button><button class="run-btn" id="pok" style="padding:9px 18px">✓ OK - approve on the website</button></div>
+</div></div>
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let tests=[], selected=new Set(), openSet=new Set(), lastSig="", lastLog="", filter="all", last=null, wasRunning=false, lastRaw=null, resPage=0, pageSize=200;
@@ -423,6 +463,102 @@ $$(".tab").forEach(t=>t.onclick=()=>{$$(".tab").forEach(x=>x.classList.toggle("o
 // ---------- Plain-language reason for a failure (English; generated from studio/report.py so the dashboard
 // and the e-mailed bug report always say the same thing) ----------
 const RULES_DATA=[
+ {
+  "rx": "no verifier agent",
+  "kind": "Product bug (feature missing)",
+  "why": "The demo document says a verifier checks every step. The platform has no verifier: no agent, skill or step that verifies the other agents' work.",
+  "fix": "Add the verifier step (or agent) to the workflows, or change the demo document.",
+  "simple": "Imagine a factory where one worker builds and nobody inspects. The document promises an inspector after every step; there is none.",
+  "impact": "Wrong or incomplete agent output can pass straight to the people who approve, with nothing to catch it first."
+ },
+ {
+  "rx": "marked succeeded although it hit errors",
+  "kind": "Product bug (run status is wrong)",
+  "why": "A run is shown as 'succeeded' although its phases hit errors, such as a 401 (access refused) from a connector or a lost connection.",
+  "fix": "Make the run fail (or show a warning) when a phase could not do its job, and fix the connector login behind the 401.",
+  "simple": "It is like a parcel marked 'delivered' when the courier never reached the door. The status says everything went fine, the work was not done.",
+  "impact": "People trust a green run, so missing tickets, pages or designs are noticed late."
+ },
+ {
+  "rx": "status is 'succeeded' but the release says",
+  "kind": "Product bug (run status is wrong)",
+  "why": "The run is shown as 'succeeded', but its own release record says no-go and nothing was deployed.",
+  "fix": "Set the run status from the real outcome: a blocked release must not end as 'succeeded'.",
+  "simple": "The final report says \"we did not ship\", yet the dashboard shows a green tick.",
+  "impact": "Managers read the green tick and think the release went out."
+ },
+ {
+  "rx": "no Jira ticket was created",
+  "kind": "Product bug (phase output empty)",
+  "why": "The finished run has no Jira tickets, although the PDF says Org B shows them. The Atlassian connection was refused (401).",
+  "fix": "Reconnect Atlassian for this project and re-run the phase so that the tickets are really created.",
+  "simple": "The planning phase should leave Jira tickets behind for the developers. None exist.",
+  "impact": "The team has no tickets to work from, and the demo has nothing to show for this phase."
+ },
+ {
+  "rx": "no Figma designs to show|no Figma file or link",
+  "kind": "Setup issue (demo data not ready)",
+  "why": "The finished run has no Figma designs to show: the UI/UX phase did not run, or it returned no Figma file.",
+  "fix": "Run the UI/UX phase with Figma connected, so the run keeps a design file.",
+  "simple": "The demo wants to open the finished screens designs of the product. This run never made any.",
+  "impact": "The 'Figma designs' part of the Org B showcase would be empty."
+ },
+ {
+  "rx": "is '[a-z_]+' but \\d+ run\\(s\\) exist",
+  "kind": "Setup issue (connector not connected)",
+  "why": "A project has started real runs, but a connector those phases need (Atlassian or Figma) is not connected.",
+  "fix": "Connect the connector on the project (Settings, Connectors).",
+  "simple": "The phases try to use Jira or Figma, but the key to that door was never given, so every call is refused.",
+  "impact": "The phases cannot create tickets or designs, so their output is empty."
+ },
+ {
+  "rx": "must BOTH approve|accepts any \\d+ of",
+  "kind": "Possible product bug (approval rule)",
+  "why": "The demo document says both roles must approve this phase, but the platform lets either one of them approve it.",
+  "fix": "Decide which is right. If both must approve, set the gate to require all listed roles; if one is enough, update the document and this test.",
+  "simple": "The document says \"the architect AND the tech lead approve\". On the platform one person is enough, so the second person is never asked.",
+  "impact": "A phase can move forward with half of the sign-off the demo promises."
+ },
+ {
+  "rx": "no organisation / onboarding endpoint|no invite endpoint|no sign-up / accept-invite endpoint",
+  "kind": "Product bug (feature missing)",
+  "why": "The platform has no organisation sign-up, onboarding or invite service. The demo document starts with exactly these steps.",
+  "fix": "Build the organisation onboarding, e-mail invite and member sign-up, or take these steps out of the demo plan.",
+  "simple": "The demo says: the admin enters the organisation's domain and type and invites people by e-mail, and a member signs up from that e-mail. The platform does not have this at all, only a login page for people who already have an account.",
+  "impact": "The first two steps of the demo cannot be shown, and nobody can join without an admin creating the account by hand."
+ },
+ {
+  "rx": "page the demo PDF needs|has no form fields",
+  "kind": "Product bug (page missing)",
+  "why": "A page the demo document needs does not exist yet. Opening its address shows \"Not Found\".",
+  "fix": "Build the page (organisation onboarding, sign-up or accept-invite) or remove it from the demo plan.",
+  "simple": "You type the page address and the site answers \"Not Found\", like knocking on a door that is not there.",
+  "impact": "The demo step that needs this page cannot be shown."
+ },
+ {
+  "rx": "PDF says|PDF expects|PDF lists|PDF calls it|the PDF has phase|phase names/order differ|workflow is not listed",
+  "kind": "Possible product bug (differs from the PDF)",
+  "why": "The workflow on the platform is not the same as the one in the demo document: its name, its phases, or who approves a phase is different.",
+  "fix": "Compare the two. Change the playbook on the platform to match the document, or update the document and this test if the platform is right.",
+  "simple": "The document says one thing (for example \"Impact analysis is approved by the architect and tech lead\") and the platform does another (for example it asks the product owner).",
+  "impact": "The demo would show something different from what was promised, and the wrong people may be asked to approve."
+ },
+ {
+  "rx": "no project has all eight roles|accounts exist",
+  "kind": "Setup issue (demo data not ready)",
+  "why": "The demo needs one real person for each of the eight roles, and the platform does not have them yet.",
+  "fix": "Create the missing accounts and give each person a role in the demo project (Team & access page).",
+  "simple": "Each approval in the demo is done by logging in as a different person (business analyst, PM, architect, tech lead, UX, platform, QA, security). Right now there are only a few accounts, so most roles have nobody.",
+  "impact": "The demo cannot be run end to end, because some gates have nobody who can approve them."
+ },
+ {
+  "rx": "no finished '.*' run",
+  "kind": "Setup issue (demo data not ready)",
+  "why": "There is no finished run of this workflow to show as the \"Org B\" example.",
+  "fix": "Run the workflow once to the end on a demo project, with every phase output and every approval in place.",
+  "simple": "The plan is to switch to a second organisation that already finished the workflow, while the live one is still working. That finished run does not exist yet.",
+  "impact": "While an agent phase is still running in the demo there is nothing ready to show."
+ },
  {
   "rx": "without an? (accessible )?label|accessible label",
   "kind": "Accessibility issue",
@@ -510,6 +646,38 @@ const RULES_DATA=[
   "fix": "Re-run the test; if it repeats, check that the page loads completely.",
   "simple": "The test expected a certain number of buttons on the page but found far fewer, usually because the page was still loading.",
   "impact": "Probably no impact on the product. The page may simply have been slow."
+ },
+ {
+  "rx": "missing: .*(meta description|canonical|og:title)",
+  "kind": "SEO issue",
+  "why": "A search-engine tag is missing (meta description, canonical link or Open Graph title).",
+  "fix": "Add the missing tag to the page <head>.",
+  "simple": "These tags tell Google and social networks what the page is about and which address is the official one.",
+  "impact": "Search results and link previews can look poor, and duplicate pages can confuse ranking."
+ },
+ {
+  "rx": "did not load",
+  "kind": "Product bug",
+  "why": "An image on the page did not load (broken image).",
+  "fix": "Fix the image address or upload the missing file; avoid depending on an external icon service that may remove files.",
+  "simple": "The page asks for a picture that is not there, so visitors see an empty gap or a broken-image icon.",
+  "impact": "The page looks unfinished and visitors can miss information the picture carried."
+ },
+ {
+  "rx": "without rel=noopener",
+  "kind": "Security hygiene",
+  "why": "A link opens a new tab without rel=noopener.",
+  "fix": "Add rel=\"noopener noreferrer\" to every link with target=_blank.",
+  "simple": "A page opened in a new tab can sometimes take control of the original tab unless the link says it must not.",
+  "impact": "A small security and privacy risk for visitors."
+ },
+ {
+  "rx": "has \\d+ visible <h1>",
+  "kind": "Accessibility issue",
+  "why": "The page has more than one main heading (<h1>).",
+  "fix": "Keep exactly one <h1> and use h2/h3 below it.",
+  "simple": "A page should have one main title; several confuse screen readers and search engines.",
+  "impact": "Screen-reader users and search engines can misread what the page is about."
  },
  {
   "rx": "PermissionError|OSError|WinError",
@@ -606,7 +774,7 @@ function whereBox(f){
   return rows.length?`<div class="w3" style="background:var(--accent-soft,#eef4ff);border-radius:8px;padding:8px 10px;margin:6px 0">${rows.join("")}</div>`:"";
 }
 function whyBox(err,f){
-  const x=explain(err), soft=/Tool issue|test issue/.test(x.kind);
+  const x=explain(err), soft=/Tool issue|test issue|Setup issue/.test(x.kind);
   const col=soft?"var(--warn)":"var(--bad)", bg=soft?"var(--warn-soft)":"var(--bad-soft)";
   return `<div class="why"><span class="kind" style="color:${col};background:${bg}">${esc(x.kind)}</span>
     <div class="w1">${esc(x.why)}</div>
@@ -623,10 +791,10 @@ try{active=localStorage.getItem("qs_proj")||"pdlc"}catch(e){}
 const curProj=()=>projects.find(p=>p.id===active)||projects[0]||{id:"pdlc",name:"Xccelera AI PDLC Suite",url:""};
 
 function showView(v){
-  ["run","projects","cases","summary","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
+  ["run","projects","cases","lab","summary","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
   $("#projbar").style.display=v==="run"?"":"none";
   $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v));
-  if(v==="projects")loadProjects();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="reports")loadReports();
+  if(v==="projects")loadProjects();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="lab")labInit();if(v==="reports")loadReports();
 }
 $$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
 
@@ -881,7 +1049,7 @@ async function loadTests(){
     if(c.steps&&c.steps.length){L.push("","STEPS");c.steps.forEach((s,i)=>L.push(" "+(i+1)+". "+s))}
     if(c.expected)L.push("","EXPECTED RESULT",c.expected);
     L.push("","THE TEST CODE (read-only)","-".repeat(60),c.code||"");
-    $("#ftitle").textContent=(c.id||"Test")+" - what this test does";$("#fcode").textContent=L.join(String.fromCharCode(10));$("#fmodal").style.display="grid";
+    $("#ftitle").textContent=(c.id||"Test")+" - what this test does";$("#fsub").textContent=active==="pdlc"?"Hand-written test (read-only here). Edit it in the tests/ folder, then regenerate the catalogue with: python -m utils.test_catalog":"Plain Playwright + pytest. You can edit the file, or use Check for changes to update the site data.";$("#fcode").textContent=L.join(String.fromCharCode(10));$("#fmodal").style.display="grid";
   };
   box.onchange=e=>{
     const i=e.target;
@@ -1002,9 +1170,195 @@ async function loadSummary(){
      <div class="card"><h2>By priority</h2><div class="body">${table(group(m=>m.pri),["P1","P2","P3","-"])}</div></div>
      <div class="card"><h2>By type of testing</h2><div class="body">${table(group(m=>m.type))}</div></div>
      <div class="card"><h2>Trend · last ${Math.min(20,runs.length)} runs</h2><div class="body"><div style="display:flex;align-items:flex-end;gap:4px;height:100px">${bars}</div></div></div>
+     <div class="card" id="sumprompt"><h2>Prompt test cases</h2><div class="body"><div class="sub">Loading…</div></div></div>
      <div class="card"><h2>What failed (${fails.length})</h2><div class="body">${fails.length?`<table><thead><tr><th>Test</th><th>Priority</th><th>Reason</th></tr></thead><tbody>${failRows}</tbody></table>`:'<div class="sub">Nothing failed in the latest run. 🎉</div>'}</div></div></div>
-    <div class="sub" style="margin-top:10px">Latest run: ${new Date(r.started*1000).toLocaleString()} · scope: ${esc(r.scope||"")} · ${r.total} test executions</div>`;
+    <div class="sub" style="margin-top:10px" id="sumfoot">Latest run: ${new Date(r.started*1000).toLocaleString()} · scope: ${esc(r.scope||"")} · ${r.total} test executions</div>`;
+  try{const pc=await (await fetch("/api/prompt-cases")).json();const el=$("#sumprompt .body");
+    const ran=pc.filter(c=>c.last);
+    el.innerHTML=pc.length?`<div class="sub" style="margin-bottom:6px">${pc.length} saved · ${ran.filter(c=>c.last.state==="passed").length} passed · ${ran.filter(c=>c.last.state==="failed").length} failed · ${pc.length-ran.length} never run</div><table><thead><tr><th>Test case</th><th>Last</th><th>Cost</th></tr></thead><tbody>`+pc.map(c=>`<tr><td><b>${esc(c.id)}</b> ${esc(c.title)}</td><td>${c.last?(c.last.state==="passed"?"🟢 passed":"🔴 "+esc(c.last.state)):"⚪ never run"}</td><td>${c.last&&c.last.cost!=null?c.last.cost:"-"}</td></tr>`).join("")+"</tbody></table>":'<div class="sub">No saved prompt test cases yet. Create them in the Prompt lab tab.</div>'}catch(e){}
 }
+
+
+// ---- saved prompt test cases
+let labEditId=null, labCases=[];
+const caseBody=()=>({id:labEditId,title:$("#labtitle").value,priority:$("#labpri").value,prompt:$("#labprompt").value,project:$("#labproj").value,keywords:$("#labkw").value,
+  expect_gate:$("#labgate").value,max_cost:$("#labcost").value,timeout:$("#labtime").value,watch_all:$("#labwatch").checked||$("#labask").checked});
+async function casesLoad(){
+  try{labCases=await (await fetch("/api/prompt-cases")).json()}catch(e){labCases=[]}
+  const dot={passed:"🟢",failed:"🔴",running:"🔵"};
+  $("#labcases").innerHTML=labCases.length?`<table><thead><tr><th>ID</th><th>Test case</th><th>Pri</th><th>Last real run</th><th>Runs</th><th>Avg cost</th><th></th></tr></thead><tbody>`+labCases.map(c=>`<tr>
+    <td><b>${esc(c.id)}</b></td><td><b>${esc(c.title)}</b><br><span class="sub">${esc(c.prompt.slice(0,70))}${c.prompt.length>70?"…":""}${c.expect_gate?` · stops at: ${esc(c.expect_gate)}`:""}${c.keywords?` · words: ${esc(c.keywords)}`:""}</span></td>
+    <td><span class="pri ${esc(c.priority)}">${esc(c.priority)}</span></td>
+    <td>${c.last?`${dot[c.last.state]||""} ${esc(c.last.state)}<br><span class="sub">${new Date(c.last.started*1000).toLocaleDateString()} · cost ${c.last.cost==null?"-":c.last.cost}</span>`:'<span class="sub">never run</span>'}</td>
+    <td>${c.runs}<br><span class="sub">${(c.history||[]).map(x=>dot[x]||"⚪").join("")}</span></td><td>${c.avg_cost==null?"-":c.avg_cost}</td>
+    <td style="white-space:nowrap"><button class="sbtn" data-c="dry" data-id="${esc(c.id)}">Dry</button> <button class="sbtn pri" data-c="run" data-id="${esc(c.id)}">▶ Run</button> <button class="sbtn" data-c="edit" data-id="${esc(c.id)}">✎</button> <button class="sbtn dng" data-c="del" data-id="${esc(c.id)}">🗑</button></td></tr>`).join("")+"</tbody></table>"
+    :'<div class="sub">No saved test cases yet. Fill the form on the left and press <b>Save as test case</b>. A saved case keeps the prompt, the project, the words and gate it must reach and its cost limit, so you can run it again with one click and compare runs.</div>';
+}
+function caseFill(c){
+  labEditId=c?c.id:null;
+  $("#labtitle").value=c?c.title:"";$("#labpri").value=c?c.priority:"P2";$("#labprompt").value=c?c.prompt:"";$("#labkw").value=c?c.keywords:"";$("#labgate").value=c?c.expect_gate:"";
+  $("#labcost").value=c?c.max_cost:20;$("#labtime").value=c?c.timeout:240;$("#labwatch").checked=c?c.watch_all:false;
+  const ok=[...$("#labproj").options].some(o=>o.value===(c?c.project:""));$("#labproj").value=ok?(c?c.project:""):"";
+  $("#labeditnote").hidden=!c;$("#labnew").hidden=!c;if(c)$("#labeditnote").textContent="Editing "+c.id+" - press Save to update it, or New to start a fresh one.";
+}
+$("#labcases").onclick=async e=>{
+  const b=e.target.closest("[data-c]");if(!b)return;const c=labCases.find(x=>x.id===b.dataset.id);if(!c)return;
+  if(b.dataset.c==="edit")return caseFill(c);
+  if(b.dataset.c==="del"){if(confirm("Delete test case "+c.id+"? Its past runs stay in the history."))await fetch("/api/prompt-cases/delete",{method:"POST",body:JSON.stringify({id:c.id})});return casesLoad()}
+  const dry=b.dataset.c==="dry";
+  if(!dry&&!confirm("Run "+c.id+" on the live PDLC website now?\n\nIt creates a ticket and the site will count AI usage/cost. This tool never approves a gate."))return;
+  const r=await fetch("/api/prompt-lab/run",{method:"POST",body:JSON.stringify({case_id:c.id,dry,confirm:!dry,headed:$("#labheaded").checked})});const d=await r.json();
+  if(!r.ok)return alert(d.message);labId=d.id;labShow(d.id);labList();
+};
+$("#labsave").onclick=async()=>{
+  const r=await fetch("/api/prompt-cases",{method:"POST",body:JSON.stringify(caseBody())});const d=await r.json();
+  if(!r.ok)return alert(d.message);caseFill(d.case);await casesLoad();
+};
+$("#labnew").onclick=()=>caseFill(null);
+
+function cycleInfo(w){
+  if(!w)return null;
+  const nodes=(w.graph&&w.graph.nodes)||[], ns=w.ns||{};
+  const cnt=k=>nodes.filter(n=>(ns[n.id]||{}).st===k).length;
+  const wait=(w.waitingOn||[])[0];
+  if(w.status==="done")return {kind:"ok",icon:"🏁",title:"Cycle completed",text:`All ${nodes.length||""} steps finished (${w.progress||100}%).`,wait:false};
+  if(w.status==="waiting"||wait)return {kind:"warn",icon:"⏸",title:"Paused at a gate - waiting for a human",
+    text:`${wait?`<b>${esc(wait.label)}</b> needs approval from <b>${esc((wait.roles||[]).join(", "))}</b>.`:`<b>${esc(w.curLabel||"")}</b>`} Done: ${cnt("done")} · waiting: ${cnt("waiting")+cnt("active")} · pending: ${cnt("pending")} of ${nodes.length} steps (${w.progress||0}%).`,wait:true};
+  if(w.status==="failed"||w.status==="error")return {kind:"bad",icon:"⛔",title:"Cycle failed",text:`At <b>${esc(w.curLabel||"")}</b>.`,wait:false};
+  return {kind:"run",icon:"🔄",title:"Cycle is running",text:`Now at <b>${esc(w.curLabel||"")}</b> (${w.progress||0}%).`,wait:false};
+}
+function cycleBanner(d){
+  const w=d.work_item;
+  if(!w)return d.dry?`<div class="note" style="margin:10px 0">🧪 <b>Dry run:</b> the prompt was typed but not sent, so no PDLC cycle was started.</div>`:"";
+  const c=cycleInfo(w), col={ok:["var(--ok-soft)","var(--ok)"],warn:["var(--warn-soft)","var(--warn)"],bad:["var(--bad-soft)","var(--bad)"],run:["var(--brand-soft)","var(--brand)"]}[c.kind];
+  const verdict=d.stopped==="cost_limit"?`⛔ <b>Stopped by the cost limit</b>: this run cost ${d.cost} but the limit was ${d.max_cost}. The test stopped watching and never approves a gate, so the cycle stays paused on the website.`:d.state==="passed"?`The test <b>passed</b>: ${c.wait?"it reached the expected gate and stopped there (the tool never approves).":c.kind==="ok"?"the whole cycle finished.":"all checks are green."}`:d.state==="failed"?"The test <b>failed</b>, see the checks below.":d.state==="interrupted"?"The <b>test stopped early</b>; the cycle itself keeps going on the website and is read live below.":"The test is still running.";
+  return `<div style="margin:10px 0;padding:12px 14px;border-radius:12px;background:${col[0]};border-left:5px solid ${col[1]}"><div style="font-size:15px;font-weight:800;color:${col[1]}">${c.icon} ${c.title} <span class="sub" style="font-weight:600">· ${esc(w.key||"")} · ${esc(w.pbName||"")}</span></div><div style="margin-top:4px">${c.text}</div><div class="sub" style="margin-top:4px">${verdict}</div></div>`;
+}
+
+
+// ---- model settings of the website (Model gateway) shown before every run
+async function labModels(){
+  try{const g=await (await fetch("/api/prompt-lab/gateway")).json();if(g.error)throw 0;
+    const t=g.tiers||{},m=g.mismatch||[];
+    $("#labmodsum").innerHTML=Object.entries(t).map(([k,v])=>`${k}: <b>${esc((v.model||"").replace("claude-",""))}</b>`).join(" · ")+(m.length?' <span style="color:var(--bad);font-weight:700">⚠ mismatch</span>':"");
+    $("#labmodbody").innerHTML=`<table><thead><tr><th>Tier</th><th>Setting says</th><th>Effort</th><th>Commercial API uses</th><th>VPC-hosted (PII data) uses</th></tr></thead><tbody>`+Object.entries(t).map(([k,v])=>{
+      const c=((g.endpoints.commercial||{}).models||{})[k],vp=((g.endpoints.vpc||{}).models||{})[k],norm=x=>String(x||"").replace(/\s*\(.*\)$/,"");
+      const bad=x=>norm(x)!==norm(v.model)?' style="color:var(--bad);font-weight:700"':"";
+      return `<tr><td><b>${esc(k)}</b></td><td>${esc(v.model)}</td><td>${esc(v.effort)}</td><td${bad(c)}>${esc(c||"-")}</td><td${bad(vp)}>${esc(vp||"-")}</td></tr>`}).join("")+"</tbody></table>"+
+      (m.length?`<div class="note" style="margin-top:8px">⚠ <b>The website's settings disagree with each other.</b> The tier setting says one model, but the data-routing list still points to another. The website decides which one is really called; this tool does not change it. After the run, every AI call is checked and the result is shown in the checks and in <b>AI call details</b>. Real calls may use the model in the red cells.</div>`:'<div class="sub" style="margin-top:6px">Settings agree: the model set for each tier is the one used on every route.</div>');
+  }catch(e){$("#labmodsum").textContent="(could not read the website's settings)"}
+}
+
+// ---- Prompt lab
+let labId=null, labTimer=null;
+function labInit(){labModels();casesLoad();labList();if(labId)labShow(labId);
+  fetch("/api/prompt-lab/projects").then(r=>r.json()).then(a=>{const el=$("#labproj");if(el.options.length>1||!a.length)return;a.forEach(x=>{const o=document.createElement("option");o.value=x.name;o.textContent=x.name;el.appendChild(o)})}).catch(()=>{})}
+async function labList(){
+  let a=[];try{a=await (await fetch("/api/prompt-lab/runs")).json()}catch(e){}
+  const col={passed:"var(--ok)",failed:"var(--bad)",running:"var(--brand)",interrupted:"var(--warn)"};
+  $("#labhist").innerHTML=a.length?`<table><thead><tr><th>When</th><th>Prompt</th><th>Test</th><th>Cycle status</th><th>Cost</th><th>Time</th></tr></thead><tbody>`+a.map(r=>`<tr style="cursor:pointer" data-lab="${r.id}"><td>${new Date(r.started*1000).toLocaleString([],{dateStyle:"short",timeStyle:"short"})}</td><td>${r.case?`<b>${esc(r.case)}</b> `:""}${esc((r.prompt||"").slice(0,70))}${r.dry?' <span class="br">dry</span>':""}</td><td style="color:${col[r.state]||"inherit"};font-weight:700">${r.state}</td><td>${r.cycle?(r.cycle.status==="done"?"🏁 completed":r.cycle.status==="waiting"?"⏸ waiting at "+esc(r.cycle.at||""):esc(r.cycle.status||"")+" · "+esc(r.cycle.at||"")):(r.dry?'<span class="sub">dry run</span>':"-")}${r.cycle&&r.cycle.progress!=null?` <span class="sub">${r.cycle.progress}%</span>`:""}</td><td>${r.cost==null?"-":r.cost}</td><td>${r.seconds==null?"-":r.seconds+"s"}</td></tr>`).join("")+"</tbody></table>":'<div class="sub">No prompt runs yet.</div>';
+}
+$("#labhist").onclick=e=>{const t=e.target.closest("[data-lab]");if(t){labId=t.dataset.lab;labShow(labId)}};
+async function labShow(id){
+  clearTimeout(labTimer);
+  const r=await fetch("/api/prompt-lab/run?id="+encodeURIComponent(id));if(!r.ok)return;const d=await r.json();
+  $("#labcur").hidden=false;
+  if(d.state!=="running"&&d.work_item&&d.work_item.id){try{const fr=await fetch("/api/prompt-lab/item?wid="+encodeURIComponent(d.work_item.id));if(fr.ok){d.work_item=await fr.json();d.refreshed=true}}catch(e){}}
+  const live=d.state==="running", img=live?`/reports/prompt_lab/${id}_live.jpg?${Date.now()}`:`/reports/prompt_lab/${id}.png?${Date.now()}`;
+  const tag={passed:["var(--ok-soft)","var(--ok)","PASSED"],failed:["var(--bad-soft)","var(--bad)","FAILED"],running:["var(--brand-soft)","var(--brand)","RUNNING…"],interrupted:["var(--warn-soft)","var(--warn)","INTERRUPTED"]}[d.state]||["var(--bg)","var(--muted)",d.state];
+  const w=d.work_item, ns=(w&&w.ns)||{}, nodes=(w&&w.graph&&w.graph.nodes)||[];
+  const stIcon=st=>({done:"✅",active:"🔄",running:"🔄",waiting:"⏸",pending:"⚪",skipped:"➖"}[st]||"⚪");
+  const flow=w?`<div style="margin-top:12px"><b>PDLC cycle for this prompt</b> <span class="sub">${esc(w.pbName||"")} · ${esc(w.key||"")} · ${w.progress||0}% · ${w.calls||0} AI calls · cost ${w.cost==null?"-":w.cost}</span>
+    <div style="background:var(--line);border-radius:99px;height:8px;margin:6px 0"><div style="width:${w.progress||0}%;height:8px;border-radius:99px;background:linear-gradient(90deg,var(--brand),var(--brand2))"></div></div>
+    ${w.cls?`<div class="sub" style="margin-bottom:6px">What the site understood from the prompt: <b>${esc(w.cls.type||"")}</b> · size ${esc(w.cls.size||"-")} · risk <b>${esc(w.cls.risk||"-")}</b>${(w.cls.systems||[]).length?" · systems: "+esc(w.cls.systems.join(", ")):""}${(w.cls.regs||[]).length?" · regulations: "+esc(w.cls.regs.join(", ")):""}</div>`:""}
+    ${(w.waitingOn&&w.waitingOn.length)?`<div class="note" style="margin:6px 0">⏸ Waiting for a human: ${w.waitingOn.map(x=>"<b>"+esc(x.label)+"</b> ("+esc((x.roles||[]).join(", "))+")").join("; ")}. Approve it on the website, this tool will keep showing the next steps.</div>`:""}
+    <ol style="padding-left:20px;margin:6px 0">${nodes.map(n=>{const x=ns[n.id]||{};const outs=(x.outputs||[]).map(o=>esc(o.title||o.kind||"output")).join(", ");return `<li>${stIcon(x.st)} <b>${esc(n.label||n.id)}</b> <span class="sub">${esc(n.type||"")}${x.st?" · "+esc(x.st):""}${outs?" · output: "+outs:""}</span></li>`}).join("")}</ol>
+    <details><summary><b>Event log</b> (${(w.events||[]).length})</summary><pre class="code" style="max-height:220px;overflow:auto;white-space:pre-wrap">${esc((w.events||[]).slice(-40).map(e=>new Date(e.t*1000).toLocaleTimeString()+"  "+e.text).join("\n"))}</pre></details></div>`:"";
+  const worked=flow+(d.preview?`<details style="margin-top:10px"><summary><b>Plan the website showed after Send (before Kick off)</b></summary><pre class="code" style="max-height:220px;overflow:auto;white-space:pre-wrap">${esc(d.preview)}</pre></details>`:"");
+  $("#labcurbody").innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="background:${tag[0]};color:${tag[1]};padding:3px 12px;border-radius:99px;font-weight:800">${tag[2]}</span>
+    <span>⏱ ${d.seconds!=null?d.seconds+"s":"-"}</span><span>💰 cost ${d.cost!=null?d.cost:(d.work_item&&d.work_item.cost!=null?d.work_item.cost+" (work item)":"-")} (limit ${d.max_cost})</span><span>🤖 ${d.work_item&&d.work_item.calls!=null?d.work_item.calls:"-"} AI calls</span><span>📈 ${d.work_item&&d.work_item.progress!=null?d.work_item.progress+"%":"-"} done</span><button class="sbtn pri" id="labai" style="margin-left:auto">🤖 AI call details</button>${d.dry?'<span class="br">dry run - nothing sent</span>':""}${live?'<button class="sbtn dng" id="labstop">■ Stop</button>':""}</div>
+    ${cycleBanner(d)}
+    <div style="margin:10px 0">${d.case?`<b>${esc(d.case)}</b> · ${esc(d.case_title||"")}<br>`:""}<b>Prompt:</b> ${esc(d.prompt||"")}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+     <div><b>What the website looks like${live?" (live)":" (last screen)"}</b><br><img src="${img}" style="width:100%;border:1px solid var(--line);border-radius:10px;margin-top:6px" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='/reports/prompt_lab/${id}_live.jpg?'+Date.now()}else this.style.display='none'"></div>
+     <div><b>Steps</b><ol style="padding-left:18px;margin:6px 0">${(d.timeline||[]).map(t=>`<li><span class="sub">${t.t}s</span> ${esc(t.text)}</li>`).join("")||"<li class='sub'>Starting the browser…</li>"}</ol>
+      <b>Checks</b><ul style="list-style:none;padding:0;margin:6px 0">${(d.checks||[]).map(c=>`<li>${c.ok?"✅":"❌"} ${esc(c.name)}${c.ok||!c.detail?"":` <span class="sub">(${esc(c.detail)})</span>`}</li>`).join("")||"<li class='sub'>No checks yet</li>"}</ul></div></div>
+    ${d.error?`<div class="note" style="margin-top:10px">${esc(d.error)}${d.work_item?" The work item on the website keeps going; the flow below is read live from the website.":""}</div>`:""}${worked}
+    <details style="margin-top:10px" ${d.output&&!live?"open":""}><summary><b>Output text seen on the website</b></summary><pre class="code" style="max-height:300px;overflow:auto;white-space:pre-wrap">${esc(d.output||"(nothing captured yet)")}</pre></details>`;
+  const ab=$("#labai");if(ab)ab.onclick=()=>{
+    if(d.work_item&&d.work_item.id)return showAiCalls(d.work_item.id,d.work_item.key,d.calls);
+    $("#atitle").textContent="AI calls for this run";$("#asub").textContent="0 model calls";$("#amodal").style.display="grid";aiText="No AI calls";
+    $("#abody").innerHTML=d.dry?'<div class="empty"><b>No AI calls in a dry run</b>A dry run only types the prompt in the box and never presses Send, so the website made no AI call and nothing was spent. Use <b>Run on website</b> to see real calls, models, tokens and cost here.</div>':'<div class="empty"><b>No AI calls yet</b>This run did not reach the point where the website starts its AI agents (no work item was created).</div>'};
+  const st=$("#labstop");if(st)st.onclick=()=>fetch("/api/prompt-lab/stop",{method:"POST",body:"{}"});
+  if(live)labTimer=setTimeout(()=>labShow(id),2000);else{labList();casesLoad()}
+}
+async function labStart(dry){
+  const body={prompt:$("#labprompt").value,keywords:$("#labkw").value,max_cost:$("#labcost").value,timeout:$("#labtime").value,headed:$("#labheaded").checked,expect_gate:$("#labgate").value,project:$("#labproj").value,watch_all:$("#labwatch").checked,ask_approve:$("#labask").checked,dry,confirm:$("#labok").checked};
+  const r=await fetch("/api/prompt-lab/run",{method:"POST",body:JSON.stringify(body)});const d=await r.json();
+  if(!r.ok)return alert(d.message);labId=d.id;labShow(d.id);labList();
+}
+$("#labdry").onclick=()=>labStart(true);
+$("#labgo").onclick=()=>{if(!$("#labok").checked)return alert("Tick the red confirmation first: a real run creates a ticket and costs money.");if(confirm("Send this prompt to the live PDLC website now?"))labStart(false)};
+$("#navlab").style.display="";
+
+// ---- AI call details (which model, tokens, cost, where each call went)
+let aiText="", aiCalls=[];
+async function showAiCalls(wid,key,calls){
+  aiCalls=calls||[];
+  $("#atitle").textContent="AI calls for "+(key||wid);$("#asub").textContent="Loading from the website…";$("#abody").innerHTML="";$("#amodal").style.display="grid";
+  const r=await fetch("/api/prompt-lab/traces?wid="+encodeURIComponent(wid));
+  if(!r.ok){$("#asub").textContent="Could not read the call log from the website.";return}
+  const all=await r.json(), llm=all.filter(x=>x.kind==="llm"), tools=all.filter(x=>x.kind!=="llm");
+  const sum=(f)=>llm.reduce((a,x)=>a+(+f(x.data)||0),0), cost=sum(d=>d.inr), base=sum(d=>d.baseline), tin=sum(d=>d.in), tout=sum(d=>d.out), think=sum(d=>d.thinking), ms=sum(d=>d.ms);
+  const models={};llm.forEach(x=>{const m=x.data.model||"?";const o=models[m]??={n:0,c:0,i:0,o:0};o.n++;o.c+=+x.data.inr||0;o.i+=+x.data.in||0;o.o+=+x.data.out||0});
+  const steps={};llm.forEach(x=>{const k=x.nodeLabel||x.node||"-";const o=steps[k]??={n:0,c:0};o.n++;o.c+=+x.data.inr||0});
+  const f=n=>(+n||0).toLocaleString(), tm=t=>new Date(t*1000).toLocaleTimeString();
+  $("#asub").textContent=`${llm.length} model call(s) · ${tools.length} tool call(s)`;
+  const tile=(a,b,c)=>`<div class="ctile ${c||""}"><b>${a}</b><span>${b}</span></div>`;
+  let h=`<div class="ctiles">${tile(llm.length,"Model calls")}${tile("₹ "+cost.toFixed(2),"Total cost")}${tile("₹ "+Math.max(0,base-cost).toFixed(2),"Saved by routing","ok")}${tile(f(tin),"Input tokens")}${tile(f(tout),"Output tokens")}${tile(f(think),"Thinking tokens")}${tile((ms/1000).toFixed(1)+"s","Total model time")}${tile(tools.length,"Tool calls")}</div>`;
+  h+=`<h3 style="margin:14px 0 6px">By model</h3><table><thead><tr><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost (₹)</th></tr></thead><tbody>${Object.entries(models).map(([m,o])=>`<tr><td><b>${esc(m)}</b></td><td>${o.n}</td><td>${f(o.i)}</td><td>${f(o.o)}</td><td>${o.c.toFixed(2)}</td></tr>`).join("")||'<tr><td colspan="5" class="sub">No model calls logged for this work item yet.</td></tr>'}</tbody></table>`;
+  h+=`<h3 style="margin:14px 0 6px">By step</h3><table><thead><tr><th>Step</th><th>Calls</th><th>Cost (₹)</th></tr></thead><tbody>${Object.entries(steps).map(([k,o])=>`<tr><td>${esc(k)}</td><td>${o.n}</td><td>${o.c.toFixed(2)}</td></tr>`).join("")}</tbody></table>`;
+  h+=`<h3 style="margin:14px 0 6px">Every model call</h3>`+llm.map((x,i)=>{const d=x.data;return `<details style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px"><summary><b>#${i+1} ${esc(x.nodeLabel||x.node||"")}</b> · ${esc(d.agent||"")} · ${esc(d.model||"")} · in ${f(d.in)} / out ${f(d.out)} tokens · <b>₹ ${(+d.inr||0).toFixed(2)}</b> · ${((+d.ms||0)/1000).toFixed(1)}s</summary>
+    <table style="margin-top:8px"><tbody>
+    <tr><td>Time</td><td>${tm(x.t)}</td><td>Skill</td><td>${esc(d.skill||"-")}</td></tr>
+    <tr><td>Task</td><td colspan="3">${esc(d.prompt||"")}</td></tr>
+    ${(()=>{const cc=(aiCalls||[]).find(c=>c.step===(x.nodeLabel||x.node)&&c.used===d.model);return cc&&cc.setting?`<tr><td>Model setting vs used</td><td colspan="3">${cc.ok?"✅ matches":"❌ <b>does not match</b>"}: website setting for tier <b>${esc(cc.tier)}</b> = <b>${esc(cc.setting)}</b>, the call used <b>${esc(cc.used)}</b></td></tr>`:""})()}<tr><td>Model tier</td><td>${esc(d.tier||"-")} (effort ${esc(d.effort||"-")}, temperature ${esc(d.temp==null?"-":d.temp)})</td><td>Fallback model</td><td>${esc(d.fallback||"-")}</td></tr>
+    <tr><td>Where it ran</td><td>${esc(d.where||"-")} (${esc(d.endpoint||"-")})</td><td>Why this route</td><td>${esc(d.why||"-")} <span class="sub">data class: ${esc(d.cls||"-")}</span></td></tr>
+    <tr><td>Tokens</td><td>in ${f(d.in)} · out ${f(d.out)} · thinking ${f(d.thinking)}</td><td>Cost</td><td>₹ ${(+d.inr||0).toFixed(2)} <span class="sub">(without routing ₹ ${(+d.baseline||0).toFixed(2)})</span></td></tr>
+    <tr><td>Guard plugins</td><td colspan="3">${esc((d.plugins||[]).join(", ")||"-")}</td></tr></tbody></table>
+    ${d.system?`<details style="margin-top:6px"><summary class="sub">System prompt sent to the model</summary><pre class="code" style="max-height:220px;overflow:auto;white-space:pre-wrap">${esc(d.system)}</pre></details>`:""}
+    ${d.user||d.input?`<details><summary class="sub">Input</summary><pre class="code" style="max-height:220px;overflow:auto;white-space:pre-wrap">${esc(d.user||d.input)}</pre></details>`:""}</details>`}).join("");
+  h+=`<h3 style="margin:14px 0 6px">Tool calls</h3><table><thead><tr><th>Time</th><th>Step</th><th>What</th></tr></thead><tbody>${tools.map(x=>`<tr><td>${tm(x.t)}</td><td>${esc(x.nodeLabel||x.node||"-")}</td><td>${esc(x.text||"")}</td></tr>`).join("")||'<tr><td colspan="3" class="sub">None</td></tr>'}</tbody></table>`;
+  $("#abody").innerHTML=h;
+  aiText=[`AI calls for ${key||wid}`,`Model calls: ${llm.length}, tool calls: ${tools.length}`,`Cost: Rs ${cost.toFixed(2)} (without routing Rs ${base.toFixed(2)})`,`Tokens: in ${tin}, out ${tout}, thinking ${think}`,"",
+    ...llm.map((x,i)=>`#${i+1} ${x.nodeLabel||x.node} | ${x.data.agent} | ${x.data.model} | in ${x.data.in} out ${x.data.out} | Rs ${x.data.inr} | ${x.data.ms}ms | ${x.data.where}`)].join(String.fromCharCode(10));
+}
+$("#aclose").onclick=()=>{$("#amodal").style.display="none"};
+$("#acopy").onclick=()=>{navigator.clipboard.writeText(aiText);$("#acopy").textContent="✓ Copied";setTimeout(()=>$("#acopy").textContent="📋 Copy",1500)};
+
+// ---- approval popup: the Prompt lab asks before it approves anything on the website
+let pendKey="", pendRun=null;
+async function pendPoll(){
+  try{const d=await (await fetch("/api/prompt-lab/pending")).json();
+    if(d.pending&&d.id){const k=d.id+d.pending.approval+d.pending.role;
+      if(k!==pendKey){pendKey=k;pendRun=d.id;const p=d.pending;
+        $("#psub").textContent=(p.key||"")+" · "+(d.prompt||"").slice(0,80);
+        $("#pbody").innerHTML=`<p>The PDLC cycle has reached the gate <b>${esc(p.label)}</b>.</p>
+          <p>It needs approval from role <b>${esc(p.role)}</b>. If you press OK, QA Studio approves it on the website <b>as ${esc(p.uid)}</b> and the cycle continues to the next steps (more AI calls, more cost). Cost so far: <b>${p.cost==null?"-":p.cost}</b>.</p>
+          ${(p.outputs||[]).length?`<p><b>What the agents produced for this gate:</b> ${p.outputs.map(esc).join(", ")}</p>`:""}
+          ${(p.guideline||[]).length?`<details><summary><b>Approval checklist</b></summary><ul>${p.guideline.map(x=>"<li>"+esc(x)+"</li>").join("")}</ul></details>`:""}
+          <label class="lbl">Reason (saved in the audit log)</label><input id="apvnote" type="text" value="Approved from QA Studio Prompt lab (confirmed by the tester)">`;
+        $("#pmodal").style.display="grid"}
+    }else if(!d.pending){pendKey="";if($("#pmodal").style.display!=="none")$("#pmodal").style.display="none"}
+  }catch(e){}
+}
+async function pendAnswer(decision){
+  $("#pmodal").style.display="none";
+  await fetch("/api/prompt-lab/decision",{method:"POST",body:JSON.stringify({id:pendRun,decision,note:($("#apvnote")||{}).value||""})});
+  if(labId===pendRun)labShow(labId);
+}
+$("#pok").onclick=()=>pendAnswer("approve");$("#pstop").onclick=()=>pendAnswer("stop");
+setInterval(pendPoll,2500);
 // live view
 let liveTimer=null;
 async function liveTick(){
@@ -1100,7 +1454,7 @@ function pagerHtml(n,pages){
       <select id="pgsize" title="Rows per page">${[50,100,200,500].map(v=>`<option value="${v}" ${v===pageSize?"selected":""}>${v} / page</option>`).join("")}</select>
     </span></div>`;
 }
-function esc(s){return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function esc(s){return String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
 function expectedCount(cfg){
   if(!cfg||!cfg.browsers)return 0;
   const sel=cfg.keyword&&selected.size?tests.filter(t=>selected.has(fnOf(t.id))):tests.filter(t=>!cfg.marker||t.markers.includes(cfg.marker));

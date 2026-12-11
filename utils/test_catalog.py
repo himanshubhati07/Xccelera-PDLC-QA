@@ -88,6 +88,23 @@ def write_document():
         if exp:
             L.append(f"- **Expected result:** {exp}")
         L += [f"- **Automated as:** `{fn}` ({str(n) + ' run(s)' if n else 'AI (paid, off by default)'})", ""]
+    try:                                                   # saved prompt test cases (dashboard > Prompt lab)
+        import json
+        cases = json.loads((ROOT / "test_data" / "prompt_cases.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cases = []
+    if cases:
+        L += ["# Prompt test cases (run from the dashboard Prompt lab)", "",
+              "Each case sends one prompt through the real PDLC cycle. They are paid/AI runs and are never part of the normal test run.", "",
+              "| ID | Priority | Title | Project | Must stop at | Must contain | Cost limit |", "|---|---|---|---|---|---|---|"]
+        for c in cases:
+            L.append(f"| {c['id']} | {c['priority']} | {c['title']} | {c.get('project') or 'site default'} | {c.get('expect_gate') or '-'} | {c.get('keywords') or '-'} | {c['max_cost']} |")
+        L.append("")
+        for c in cases:
+            L += [f"## {c['id']} - {c['title']}", "", f"- **Prompt:** {c['prompt']}", "- **Steps:** 1. Open the site and pick the project. 2. Send the prompt. 3. Wait for the site's plan and press Kick off. "
+                  "4. Follow the work item step by step (the tool never approves a gate).", f"- **Expected result:** the site understands the prompt, a work item is created"
+                  + (f", the cycle stops at \"{c['expect_gate']}\"" if c.get("expect_gate") else "") + (f", the result contains: {c['keywords']}" if c.get("keywords") else "")
+                  + f", total cost stays under {c['max_cost']}.", ""]
     (ROOT / "docs").mkdir(exist_ok=True)
     (ROOT / "docs" / "TEST_CASES_PDLC.md").write_text("\n".join(L), encoding="utf-8")
     return len(rows)

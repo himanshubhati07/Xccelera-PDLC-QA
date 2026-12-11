@@ -22,6 +22,12 @@ from utils import config as env_config  # noqa: E402
 REPORTS = ROOT / "reports"
 STUDIO = Path(__file__).resolve().parent
 GEN = ROOT / "generated"
+SUITES = ROOT / "suites"          # hand-written, tracked suites (e.g. suites/studio); generated/ is rebuilt by the generator
+
+
+def tdir(pid):
+    """Folder with the test files of a project: a hand-written suite if there is one, else the generated folder."""
+    return SUITES / pid if (SUITES / pid).is_dir() else GEN / pid
 PROJECTS_FILE = STUDIO / "projects.json"
 SEED_FILE = STUDIO / "seed_projects.json"
 LOW_MEMORY = os.getenv("LOW_MEMORY") == "1"   # Render free (512 MB): ek waqt me ek hi bhaari kaam
@@ -157,10 +163,11 @@ def project_paths(pid):
     if pid == "pdlc":
         return [], {"TARGET_PROJECT": "pdlc"}, REPORTS / "artifacts"
     p = get_project(pid)
+    suite = tdir(pid).relative_to(ROOT).as_posix()
     u = urlparse(p["url"])
     out = REPORTS / "projects" / pid
     out.mkdir(parents=True, exist_ok=True)
-    return ([f"generated/{pid}", "--base-url", f"{u.scheme}://{u.netloc}",
+    return ([suite, "--base-url", f"{u.scheme}://{u.netloc}",
              "--output", f"reports/projects/{pid}/artifacts", f"--html=reports/projects/{pid}/report.html"],
             {"TARGET_PROJECT": pid}, out / "artifacts")
 
@@ -217,6 +224,123 @@ def attach_artifacts(rows):
     return rows
 
 
+LAB = REPORTS / "prompt_lab"
+lab_job = {"proc": None, "id": None}
+
+
+def lab_running() -> bool:
+    return lab_job["proc"] is not None and lab_job["proc"].poll() is None
+
+
+def lab_read(rid):
+    f = LAB / f"{rid}.json"
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if d.get("state") == "running" and not (lab_running() and lab_job["id"] == rid):
+        if time.time() - f.stat().st_mtime < 30:                      # server was restarted but the test process is still saving progress
+            return d
+        d["state"] = "interrupted"
+        d.setdefault("error", "The test stopped before it finished (the dashboard server was restarted or the test process was closed).")
+    return d
+
+
+CASES_FILE = ROOT / "test_data" / "prompt_cases.json"       # saved prompt test cases (tracked in git, like any other test definition)
+
+
+def cases_load():
+    try:
+        return json.loads(CASES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def cases_save(rows):
+    CASES_FILE.parent.mkdir(exist_ok=True)
+    CASES_FILE.write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def cases_clean(body, existing=None):
+    """Validates a prompt test case coming from the dashboard."""
+    prompt = str(body.get("prompt") or "").strip()[:500]
+    title = str(body.get("title") or "").strip()[:80]
+    if not prompt or not title:
+        return None, "A test case needs a title and a prompt."
+    try:
+        max_cost = min(200.0, max(0.1, float(body.get("max_cost") or 20)))
+        timeout = min(3600, max(30, int(body.get("timeout") or 240)))
+    except (TypeError, ValueError):
+        return None, "Cost limit and wait time must be numbers."
+    pri = str(body.get("priority") or "P2").upper()
+    return {"title": title, "prompt": prompt, "project": str(body.get("project") or "")[:80], "priority": pri if pri in ("P1", "P2", "P3") else "P2",
+            "keywords": ",".join(k.strip()[:40] for k in str(body.get("keywords") or "").split(",") if k.strip())[:300],
+            "expect_gate": str(body.get("expect_gate") or "").strip()[:60], "max_cost": max_cost, "timeout": timeout,
+            "watch_all": bool(body.get("watch_all")), "notes": str(body.get("notes") or "")[:300]}, ""
+
+
+def cases_with_stats():
+    rows = cases_load()
+    runs = {}
+    LAB.mkdir(parents=True, exist_ok=True)
+    for f in sorted(LAB.glob("*.json")):
+        d = lab_read(f.stem)
+        if d and d.get("case"):
+            cost = d.get("cost")
+            if cost is None and isinstance(d.get("work_item"), dict):
+                cost = d["work_item"].get("cost")
+            runs.setdefault(d["case"], []).append({"id": d["id"], "state": d.get("state"), "cost": cost, "started": d.get("started"), "dry": d.get("dry"), "seconds": d.get("seconds")})
+    for r in rows:
+        real = [x for x in runs.get(r["id"], []) if not x["dry"]]
+        r["runs"] = len(real)
+        r["last"] = real[-1] if real else None
+        r["history"] = [x["state"] for x in real[-5:]]
+        costs = [x["cost"] for x in real if x["cost"] is not None]
+        r["avg_cost"] = round(sum(costs) / len(costs), 2) if costs else None
+    return rows
+
+
+def lab_start(body):
+    case = None
+    if body.get("case_id"):
+        case = next((c for c in cases_load() if c["id"] == body["case_id"]), None)
+        if not case:
+            return None, "That test case no longer exists."
+        body = {**body, **{k: case[k] for k in ("prompt", "project", "keywords", "max_cost", "timeout", "watch_all")}}
+    prompt = str(body.get("prompt") or "").strip()[:500]
+    dry = bool(body.get("dry"))
+    if not prompt:
+        return None, "Write a prompt first."
+    if not dry and not body.get("confirm"):
+        return None, "Tick the confirmation: a real run creates a ticket on the site and costs money."
+    if lab_running() or running():
+        return None, "Another run is in progress. Wait for it to finish."
+    try:
+        max_cost = min(200.0, max(0.1, float(body.get("max_cost") or 20)))
+        timeout = min(900, max(30, int(body.get("timeout") or 240)))
+    except (TypeError, ValueError):
+        return None, "Cost limit and timeout must be numbers."
+    kws = ",".join(k.strip()[:40] for k in str(body.get("keywords") or "").split(",") if k.strip())[:300]
+    rid = time.strftime("%Y%m%d-%H%M%S")
+    LAB.mkdir(parents=True, exist_ok=True)
+    (LAB / f"{rid}.json").write_text(json.dumps({"id": rid, "prompt": prompt, "state": "running", "started": time.time(), "dry": dry,
+                                                 "timeline": [], "checks": [], "keywords": kws.split(",") if kws else [], "max_cost": max_cost,
+                                                 "case": case["id"] if case else None, "case_title": case["title"] if case else None}), encoding="utf-8")
+    cmd = [sys.executable, "-m", "pytest", "tests/test_ai_e2e.py", "-p", "no:cacheprovider", "--reruns", "0", "--video", "off", "--tracing", "off",
+           "--screenshot", "off", f"--html=reports/prompt_lab/{rid}.html", "--output", "reports/prompt_lab/artifacts", "-q"]
+    if body.get("headed"):
+        cmd.append("--headed")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1", "PL_RUN_ID": rid, "AI_E2E_REQUEST": prompt,
+           "AI_E2E_KEYWORDS": kws, "AI_E2E_MAX_COST": str(max_cost), "AI_E2E_TIMEOUT": str(timeout),
+           "AI_E2E_PROJECT": str(body.get("project") or "")[:80], "PL_CASE_ID": case["id"] if case else "", "PL_CASE_TITLE": case["title"] if case else "",
+           "AI_E2E_EXPECT_GATE": case["expect_gate"] if case else str(body.get("expect_gate") or "")[:60], "AI_E2E_WATCH_ALL": "1" if (body.get("watch_all") or body.get("ask_approve")) else "0", "AI_E2E_ASK_APPROVE": "1" if body.get("ask_approve") else "0",
+           "AI_E2E_CONFIRM": "0" if dry else "1", "AI_E2E_DRY": "1" if dry else "0"}
+    logf = open(LAB / f"{rid}.log", "w", encoding="utf-8")
+    lab_job.update(proc=subprocess.Popen(cmd, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, env=env), id=rid)
+    logf.close()
+    return rid, "Started"
+
+
 def start_run(cfg: dict):
     with lock:
         if running():
@@ -232,7 +356,7 @@ def start_run(cfg: dict):
         extra, penv, _ = project_paths(pid)
         args = [sys.executable, "-m", "pytest"]
         ids = cfg.get("ids") or []
-        args += [x for x in extra if not (ids and x == f"generated/{pid}")]   # run ONLY the chosen tests, not the whole folder
+        args += [x for x in extra if not (ids and x == tdir(pid).relative_to(ROOT).as_posix())]   # run ONLY the chosen tests, not the whole folder
         if ids and pid == "pdlc":
             args += ids
         elif ids:                                   # generated project: many ids -> an args file (Windows command line limit)
@@ -400,8 +524,14 @@ def case_info(pid, fn):
             info["objective"], info["steps"], info["expected"] = d[0], [x.strip() for x in d[1].split("|")], d[2]
     else:
         import autogen
-        files = sorted((GEN / pid).glob("test_*.py"))
+        files = sorted(tdir(pid).glob("test_*.py"))
         c = autogen.CASES.get(fn)
+        if c is None and (SUITES / pid / "catalog.py").exists():
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("suite_catalog_" + pid, SUITES / pid / "catalog.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            c = mod.CASES.get(fn)
         info = ({"id": c[0], "priority": c[1], "type": c[2], "suite": c[3], "title": c[4], "objective": c[5], "steps": c[6], "expected": c[7]}
                 if c else {"id": "", "priority": "", "type": ""})
     for path in files:
@@ -427,7 +557,7 @@ def project_of_results(rows):
         return state["project"]
     if not rows:
         return None
-    m = re.match(r"generated/([^/]+)/", rows[0]["id"].replace("\\", "/"))
+    m = re.match(r"(?:generated|suites)/([^/]+)/", rows[0]["id"].replace("\\", "/"))
     if m:
         p = get_project(m.group(1))
         return {"id": m.group(1), "name": (p or {}).get("name", m.group(1)), "url": (p or {}).get("url", "")}
@@ -497,13 +627,84 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(json.loads(f.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 return self.js({"state": "none"})
+        if path == "/api/prompt-lab/runs":
+            LAB.mkdir(parents=True, exist_ok=True)
+            out = []
+            for f in sorted(LAB.glob("*.json"), reverse=True)[:30]:
+                d = lab_read(f.stem)
+                if d:
+                    row = {k: d.get(k) for k in ("id", "prompt", "state", "started", "seconds", "cost", "dry")}
+                    if row["cost"] is None and isinstance(d.get("work_item"), dict):
+                        row["cost"] = d["work_item"].get("cost")
+                    wi = d.get("work_item")
+                    if isinstance(wi, dict):
+                        row["cycle"] = {"status": wi.get("status"), "at": wi.get("curLabel"), "progress": wi.get("progress"), "key": wi.get("key"), "calls": wi.get("calls")}
+                    out.append(row)
+            return self.js(out)
+        if path == "/api/prompt-lab/item":
+            wid = q.get("wid", "")
+            if not re.fullmatch(r"W\d{1,6}", wid):
+                return self.js({"error": "bad id"}, 400)
+            try:
+                import urllib.request
+                u = DEFAULT_PROJECT["url"].rstrip("/") + "/api/work/" + wid
+                return self.js(json.loads(urllib.request.urlopen(u, timeout=20).read()))
+            except Exception:  # noqa: BLE001
+                return self.js({"error": "site not reachable"}, 502)
+        if path == "/api/prompt-lab/traces":
+            wid = q.get("wid", "")
+            if not re.fullmatch(r"W\d{1,6}", wid):
+                return self.js({"error": "bad id"}, 400)
+            try:
+                import urllib.request
+                u = DEFAULT_PROJECT["url"].rstrip("/") + "/api/traces"
+                rows = json.loads(urllib.request.urlopen(u, timeout=30).read())
+                return self.js(sorted([r for r in rows if r.get("wi") == wid], key=lambda r: r.get("t", 0)))
+            except Exception:  # noqa: BLE001
+                return self.js({"error": "site not reachable"}, 502)
+        if path == "/api/prompt-cases":
+            return self.js(cases_with_stats())
+        if path == "/api/prompt-lab/pending":
+            rid = lab_job["id"]
+            d = lab_read(rid) if (rid and lab_running()) else None
+            return self.js({"id": rid, "pending": (d or {}).get("pending"), "prompt": (d or {}).get("prompt")})
+        if path == "/api/prompt-lab/gateway":
+            try:
+                import urllib.request
+                u = DEFAULT_PROJECT["url"].rstrip("/") + "/api/gateway"
+                gw = json.loads(urllib.request.urlopen(u, timeout=20).read())
+            except Exception:  # noqa: BLE001
+                return self.js({"error": "site not reachable"}, 502)
+            strip = lambda m: re.sub(r"\s*\(.*\)$", "", str(m or ""))
+            mism = []
+            for tier, cfg in (gw.get("tiers") or {}).items():
+                for ep, e in (gw.get("endpoints") or {}).items():
+                    if e.get("phase"):                      # on-prem is a future target, not a live route
+                        continue
+                    used = (e.get("models") or {}).get(tier)
+                    if used and strip(used) != strip(cfg.get("model")):
+                        mism.append({"tier": tier, "setting": cfg.get("model"), "endpoint": e.get("label"), "endpoint_model": used})
+            return self.js({"tiers": gw.get("tiers"), "use": gw.get("use"), "rules": gw.get("rules"), "mismatch": mism,
+                            "endpoints": {k: {"label": v.get("label"), "models": v.get("models"), "inrPerCall": v.get("inrPerCall")} for k, v in (gw.get("endpoints") or {}).items()}})
+        if path == "/api/prompt-lab/projects":
+            try:
+                import urllib.request
+                u = DEFAULT_PROJECT["url"].rstrip("/") + "/api/bootstrap"
+                bs = json.loads(urllib.request.urlopen(u, timeout=20).read())
+                return self.js([{"id": x.get("id"), "name": x.get("name") or x.get("title")} for x in bs.get("projects", [])])
+            except Exception:  # noqa: BLE001
+                return self.js([])
+        if path == "/api/prompt-lab/run":
+            rid = q.get("id", "")
+            d = lab_read(rid) if re.fullmatch(r"[\d-]{15}", rid) else None
+            return self.js(d, 200) if d else self.js({"error": "not found"}, 404)
         if path == "/api/test-case":
             ci = case_info(q.get("project") or "pdlc", q.get("fn", ""))
             return self.js(ci, 200) if ci else self.js({"error": "test not found"}, 404)
         if path == "/api/project-file":
             name = q.get("name", "")
             if q.get("id") and get_project(q["id"]) and (name in ("test_auto.py", "site_map.json", "TEST_CASES.md") or re.fullmatch(r"(common|test_\w+)\.py", name)):
-                f = GEN / q["id"] / name
+                f = tdir(q["id"]) / name
                 if q["id"] == "pdlc":                       # hand-written suite: its catalogue lives in docs/
                     doc = ROOT / "docs" / "TEST_CASES_PDLC.md"
                     if name == "TEST_CASES.md" and doc.exists():
@@ -515,7 +716,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
                     return self.send(404, b"not found", "text/plain")
                 if name == "test_auto.py":                  # one read-only view of all the generated modules
-                    parts = [(GEN / q["id"] / "common.py")] + sorted((GEN / q["id"]).glob("test_*.py"))
+                    parts = [(tdir(q["id"]) / "common.py")] + sorted(tdir(q["id"]).glob("test_*.py"))
                     txt = ("\n\n").join(f"# {'=' * 20} {p.name} {'=' * 20}\n" + p.read_text(encoding="utf-8") for p in parts if p.exists())
                     return self.send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
                 if f.exists():
@@ -628,6 +829,37 @@ class Handler(BaseHTTPRequestHandler):
                 (GEN / pr["id"] / "_update_decisions.json").write_text(json.dumps(ids), encoding="utf-8")
                 (GEN / pr["id"] / "_status.json").write_text(json.dumps({"state": "generating", "msg": "Applying the approved changes", "ts": time.time()}))
                 start_autogen(pr, "apply")
+            return self.js({"ok": True})
+        if path == "/api/prompt-cases":
+            rows = cases_load()
+            clean, err = cases_clean(body)
+            if not clean:
+                return self.js({"ok": False, "message": err}, 400)
+            cur = next((c for c in rows if c["id"] == body.get("id")), None) if body.get("id") else None
+            if cur:
+                cur.update(clean)
+            else:
+                n = 1 + max([int(re.sub(r"\D", "", c["id"]) or 0) for c in rows] + [1])       # TC-AI-001 is the built-in prompt test
+                cur = {"id": f"TC-AI-{n:03d}", "created": time.time(), **clean}
+                rows.append(cur)
+            cases_save(rows)
+            return self.js({"ok": True, "case": cur})
+        if path == "/api/prompt-cases/delete":
+            cases_save([c for c in cases_load() if c["id"] != body.get("id")])
+            return self.js({"ok": True})
+        if path == "/api/prompt-lab/run":
+            rid, msg = lab_start(body)
+            return self.js({"ok": bool(rid), "id": rid, "message": msg}, 200 if rid else 400)
+        if path == "/api/prompt-lab/decision":
+            rid = str(body.get("id") or "")
+            if not re.fullmatch(r"[\d-]{15}", rid) or not lab_running() or lab_job["id"] != rid:
+                return self.js({"ok": False, "message": "That run is not waiting for an answer."}, 400)
+            decision = "approve" if body.get("decision") == "approve" else "stop"
+            (LAB / f"{rid}.decision.json").write_text(json.dumps({"decision": decision, "note": str(body.get("note") or "")[:300]}), encoding="utf-8")
+            return self.js({"ok": True})
+        if path == "/api/prompt-lab/stop":
+            if lab_running():
+                lab_job["proc"].terminate()
             return self.js({"ok": True})
         if path == "/api/projects/delete":
             return self.js({"ok": delete_project(body.get("id"))})
