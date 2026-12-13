@@ -313,7 +313,7 @@ def test_published_playbooks_have_steps_and_valid_gates(get):
     assert published, "no published playbooks"
     for p in published:
         assert p["steps"] > 0, f"{p['key']} has no steps"
-        assert 0 <= p["gates"] <= p["steps"], f"{p['key']}: {p['gates']} gates but {p['steps']} steps"
+        assert p["gates"] >= 0 and p["gates"] <= 3 * p["steps"], f"{p['key']}: {p['gates']} gates for {p['steps']} steps looks wrong"   # a step may be followed by several gates (e.g. security, then go-live)
 
 
 @pytest.mark.p1

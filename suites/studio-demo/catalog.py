@@ -76,7 +76,7 @@ _ROWS = [
     ("test_every_skill_belongs_to_a_known_agent", "TC-STU-AGT-002", "P2", "Data consistency", S_API, "Every skill belongs to a known agent",
      "No skill is orphaned.", "Call GET /agents and GET /skills|Match each skill's agent_key to an agent", "Unique skill keys and no skill with an unknown agent."),
     ("test_published_playbooks_have_steps_and_valid_gates", "TC-STU-PLB-001", "P1", "Functional", S_API, "Published playbooks have steps and valid gates",
-     "Workflows are usable.", "Call GET /playbooks|For each published playbook check steps > 0 and 0 <= gates <= steps", "Unique keys, at least one published playbook, sensible step and gate counts."),
+     "Workflows are usable.", "Call GET /playbooks|For each published playbook check steps > 0 and that the gate count is sensible (a step may be followed by several gates)", "Unique keys, at least one published playbook, sensible step and gate counts."),
     ("test_main_delivery_playbooks_exist", "TC-STU-PLB-002", "P1", "Functional", S_API, "Main delivery playbooks exist",
      "The core workflows are available.", "Call GET /playbooks|Look for pdlc, bugfix and change playbooks", "All three are present."),
     ("test_playbook_detail_matches_its_summary", "TC-STU-PLB-003", "P2", "Data consistency", S_API, "Playbook detail matches its summary",

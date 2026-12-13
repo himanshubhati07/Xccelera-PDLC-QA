@@ -165,7 +165,7 @@ Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDL
 - **Objective:** Workflows are usable.
 - **Steps:**
   1. Call GET /playbooks
-  2. For each published playbook check steps > 0 and 0 <= gates <= steps
+  2. For each published playbook check steps > 0 and that the gate count is sensible (a step may be followed by several gates)
 - **Expected result:** Unique keys, at least one published playbook, sensible step and gate counts.
 
 ### TC-STU-PLB-002 - Main delivery playbooks exist
