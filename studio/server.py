@@ -589,6 +589,70 @@ def entry_by_started(started):
 
 
 # ------------------------------------------------------------------ http
+def studio_workflows(h):
+    """Read-only: every Studio workflow with the problems the functional tests catch (needs STUDIO_ADMIN_* in .env)."""
+    import re as _re
+    sys.path.insert(0, str(SUITES / "studio-demo"))
+    try:
+        import studio_helpers as S
+        st, d, _ = S.login()
+        if st != 200:
+            return h.js({"error": f"Studio login failed (HTTP {st}). Check STUDIO_ADMIN_EMAIL / STUDIO_ADMIN_PASSWORD in .env."}, 200)
+        tok = d["access_token"]
+        G = lambda p: S.call("GET", p, tok)[1]
+        skills = {x["key"] for x in G("/skills")}
+        agents = {a["key"] for a in G("/agents")} if isinstance(G("/agents"), list) else set()
+        out = []
+        for pl in G("/playbooks"):
+            pb = G("/playbooks/" + pl["key"])["published"]
+            nodes, edges = pb["flow"]["nodes"], pb["flow"].get("edges") or []
+            ids = [n["id"] for n in nodes]
+            items, verified_steps = [], 0
+            for i, n in enumerate(nodes):
+                if n["type"] == "start":
+                    continue
+                if n["type"] == "step":
+                    gates = []
+                    j = i + 1
+                    while j < len(nodes) and nodes[j]["type"] == "gate":
+                        gates.append(nodes[j]); j += 1
+                    ver = n.get("agent_key") == "verifier" or "verify" in (n.get("skill_key") or "")
+                    auto = ver or any(g.get("kind") in ("M", "R") for g in gates)
+                    verified_steps += bool(auto)
+                    probs = []
+                    if n.get("skill_key") and n["skill_key"] not in skills:
+                        probs.append({"id": "TC-STU-FUN-009", "text": f"Skill '{n['skill_key']}' does not exist, this step cannot run."})
+                    if n.get("skill_key") and not auto:
+                        probs.append({"id": "TC-STU-FUN-001", "text": "No automatic check after this agent step (no verifier, model gate or rule gate). Only people check it."})
+                    items.append({"type": "step", "label": n["label"], "skill": n.get("skill_key"), "agent": n.get("agent_key"), "auto": auto, "problems": probs})
+                elif n["type"] == "gate":
+                    k = n.get("kind")
+                    probs = []
+                    if k == "H" and not n.get("roles"):
+                        probs.append({"id": "TC-STU-FUN-009", "text": "Human gate without a role, nobody can approve it."})
+                    items.append({"type": "gate", "label": n["label"], "kind": k, "roles": n.get("roles") or [], "quorum": (n.get("quorum") or {}).get("k"), "reject": (n.get("on_reject") or {}).get("action"), "problems": probs})
+                else:
+                    items.append({"type": n["type"], "label": n["label"], "problems": []})
+            nsteps = sum(1 for x in items if x["type"] == "step")
+            out.append({"key": pl["key"], "name": pb.get("name"), "when": pb.get("when_to_use"), "steps": nsteps, "verified": verified_steps,
+                        "items": items, "pdf": pl["key"] in ("pdlc", "enhancement")})
+        # runs whose agent said fail but that still finished "succeeded"
+        runs = []
+        for p in G("/projects"):
+            for r in G(f"/projects/{p['id']}/runs"):
+                if r["status"] != "succeeded":
+                    continue
+                run = G("/runs/" + r["id"])
+                for stp in run["steps"]:
+                    sm = stp.get("summary") or ""
+                    if stp["status"] == "done" and _re.search(r"verdict(?: is|:)\s*\**\s*(?:fail|no-go)|back to build|\bno-go\b", sm, _re.I):
+                        runs.append({"project": p["name"], "run": run["title"], "step": stp["node_id"], "said": sm[:220], "id": "TC-STU-FUN-003"})
+        out.sort(key=lambda w: (not w["pdf"], w["key"]))
+        return h.js({"workflows": out, "bad_runs": runs, "agents": sorted(agents)[:60]})
+    except Exception as e:  # noqa: BLE001
+        return h.js({"error": f"{type(e).__name__}: {e}"}, 200)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -668,6 +732,11 @@ class Handler(BaseHTTPRequestHandler):
             rid = lab_job["id"]
             d = lab_read(rid) if (rid and lab_running()) else None
             return self.js({"id": rid, "pending": (d or {}).get("pending"), "prompt": (d or {}).get("prompt")})
+        if path == "/api/studio/workflows":
+            return studio_workflows(self)
+        if path == "/api/studio/functional":
+            f = ROOT / "reports" / "studio_functional_last.json"
+            return self.js(json.loads(f.read_text(encoding="utf-8")) if f.exists() else {})
         if path == "/api/prompt-lab/gateway":
             try:
                 import urllib.request

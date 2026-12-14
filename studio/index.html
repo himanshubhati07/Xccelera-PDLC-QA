@@ -171,6 +171,29 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
 .empty b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
 .link{color:var(--brand);font-weight:700;text-decoration:none}
 
+
+/* workflow view */
+.ftiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.ftile{border-radius:12px;padding:12px 14px;background:var(--card,#fff);border:1px solid #0001;border-left:5px solid #64748b}
+.ftile b{display:block;font-size:24px}.ftile.bad{border-left-color:#dc2626}.ftile.ok{border-left-color:#16a34a}.ftile.warn{border-left-color:#d97706}
+.wf{margin:0 0 12px;border-radius:12px;border:1px solid #0002;overflow:hidden;background:var(--card,#fff)}
+.wf>summary{cursor:pointer;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:600;list-style:none}
+.wf>summary::-webkit-details-marker{display:none}
+.wf .pill{font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;color:#fff;background:#64748b}
+.pill.r{background:#dc2626}.pill.g{background:#16a34a}.pill.a{background:#d97706}.pill.b{background:#4f46e5}
+.flowline{padding:6px 14px 16px;display:flex;flex-direction:column;gap:0}
+.fnode{position:relative;margin:0 0 0 18px;padding:9px 12px;border-radius:10px;border:1px solid #0002;background:#f8fafc;color:#0f172a}
+.fnode:before{content:"";position:absolute;left:-18px;top:-9px;height:9px;border-left:2px solid #94a3b8}
+.fnode:first-child:before{display:none}
+.fnode.step{border-left:5px solid #4f46e5}.fnode.gate{border-left:5px solid #0ea5e9;background:#f0f9ff;margin-left:42px}
+.fnode.gate.M{border-left-color:#16a34a;background:#f0fdf4}.fnode.gate.R{border-left-color:#16a34a;background:#f0fdf4}
+.fnode.badn{border:2px solid #dc2626;background:#fef2f2}
+.fnode .t{font-weight:600}.fnode .m{font-size:12px;color:#475569;margin-top:2px}
+.fcatch{margin-top:6px;font-size:12.5px;color:#991b1b;background:#fee2e2;border-radius:8px;padding:6px 9px}
+.fcatch b{background:#dc2626;color:#fff;border-radius:6px;padding:1px 6px;margin-right:6px;font-size:11px}
+.fok{margin-top:4px;font-size:12px;color:#166534}
+.stbl{width:100%;border-collapse:collapse;font-size:13px}.stbl th,.stbl td{padding:8px 10px;border-bottom:1px solid #0001;text-align:left;vertical-align:top}
+.stbl tr.fail td{background:#fef2f2}.stbl tr.pass td{background:#f0fdf4}
 /* QA polish */
 #sumbody .card .body{overflow-x:auto}#sumbody td,#sumbody th{padding:8px 10px}
 #cbarrow select,#view-cases select{width:auto;min-width:150px}
@@ -228,6 +251,7 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
   <button class="nav" data-view="cases">📋 Test cases <span class="cnt n" id="ccnt">0</span></button>
   <button class="nav" data-view="lab" id="navlab">🧪 Prompt lab</button>
   <button class="nav" data-view="summary">📊 Summary</button>
+  <button class="nav" data-view="flow">🧭 Workflow view</button>
   <button class="nav" data-view="reports">✉ Bug reports <span class="cnt" id="rcnt" hidden>0</span></button>
   <div class="actproj"><span>ACTIVE PROJECT</span><b id="actname">Xccelera AI PDLC Suite</b><span id="acturl"></span></div>
 </nav>
@@ -378,6 +402,11 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
      <div class="card" style="margin-top:14px"><h2>Saved prompt test cases</h2><div class="body" id="labcases"></div></div>
      <div class="card" style="margin-top:14px"><h2>Earlier prompt runs</h2><div class="body" id="labhist"></div></div></div>
   </div>
+</section>
+<section class="view" id="view-flow" hidden>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Workflow view &amp; failure points</h2>
+  <div class="sub">The real flow of every Studio workflow (steps and approval gates) with the exact points where the functional tests caught a problem. Read live from studio.xccelera.ai, nothing is changed there.</div>
+  <div id="flowbody" style="margin-top:14px"></div>
 </section>
 <section class="view" id="view-summary" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">QA summary</h2>
@@ -815,10 +844,10 @@ try{active=localStorage.getItem("qs_proj")||"pdlc"}catch(e){}
 const curProj=()=>projects.find(p=>p.id===active)||projects[0]||{id:"pdlc",name:"Xccelera AI PDLC Suite",url:""};
 
 function showView(v){
-  ["run","projects","cases","lab","summary","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
+  ["run","projects","cases","lab","summary","flow","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
   $("#projbar").style.display=v==="run"?"":"none";
   $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v));
-  if(v==="projects")loadProjects();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="lab")labInit();if(v==="reports")loadReports();
+  if(v==="projects")loadProjects();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="flow")loadFlow();if(v==="lab")labInit();if(v==="reports")loadReports();
 }
 $$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
 
@@ -1170,6 +1199,52 @@ $("#uapply").onclick=async()=>{
 };
 
 // ---- QA summary view
+
+async function loadFlow(){
+  const box=$("#flowbody");box.innerHTML='<div class="empty"><b>Reading the workflows from Studio...</b>Login, playbooks, skills and finished runs (read only).</div>';
+  let d={},f={};
+  try{d=await (await fetch("/api/studio/workflows")).json()}catch(e){d={error:String(e)}}
+  try{f=await (await fetch("/api/studio/functional")).json()}catch(e){}
+  if(d.error){box.innerHTML='<div class="empty"><b>Could not read Studio</b>'+esc(d.error)+'</div>';return}
+  const W=d.workflows||[],bad=d.bad_runs||[];
+  const nprob=w=>w.items.reduce((a,i)=>a+i.problems.length,0);
+  const sc=Object.values(f.scenarios||{}),cp=Object.values(f.composed||{});
+  const wbad=W.filter(w=>nprob(w)),pdfbad=W.filter(w=>w.pdf&&nprob(w));
+  let h='<div class="ftiles">'
+   +'<div class="ftile '+(wbad.length?'bad':'ok')+'"><b>'+wbad.length+' / '+W.length+'</b>workflows with a caught problem</div>'
+   +'<div class="ftile '+(pdfbad.length?'bad':'ok')+'"><b>'+pdfbad.length+' / '+W.filter(w=>w.pdf).length+'</b>PDF workflows with unverified steps</div>'
+   +'<div class="ftile '+(bad.length?'bad':'ok')+'"><b>'+bad.length+'</b>steps where an agent said "fail" but the run finished OK</div>'
+   +'<div class="ftile '+(sc.length?(sc.some(x=>!x.ok)?'warn':'ok'):'')+'"><b>'+(sc.length?sc.filter(x=>x.ok).length+' / '+sc.length:'not run')+'</b>requirement scenarios correct</div></div>';
+  h+='<label style="display:inline-flex;gap:6px;align-items:center;margin:0 0 10px;font-size:13px"><input type="checkbox" id="onlybad"> Show only workflows with problems</label>';
+  h+='<div id="wflist">';
+  W.forEach(w=>{const n=nprob(w);
+   h+='<details class="wf'+(n?' hasbad':'')+'" '+(w.pdf?'open':'')+'><summary><span>'+esc(w.name||w.key)+'</span><span class="pill b">'+esc(w.key)+'</span>'
+    +(w.pdf?'<span class="pill a">in the PDF</span>':'')
+    +'<span class="pill '+(w.verified===w.steps?'g':'r')+'">'+w.verified+' of '+w.steps+' steps verified automatically</span>'
+    +(n?'<span class="pill r">'+n+' problem'+(n>1?'s':'')+' caught</span>':'<span class="pill g">no problem caught</span>')+'</summary><div class="flowline">';
+   w.items.forEach(i=>{
+    if(i.type==='step'){h+='<div class="fnode step'+(i.problems.length?' badn':'')+'"><div class="t">&#9881; '+esc(i.label)+'</div><div class="m">agent step'+(i.skill?' &middot; skill: '+esc(i.skill):'')+(i.auto?'':'')+'</div>'
+       +i.problems.map(p=>'<div class="fcatch"><b>'+esc(p.id)+'</b>'+esc(p.text)+'</div>').join('')+(i.auto&&!i.problems.length?'<div class="fok">&#10003; checked automatically after this step</div>':'')+'</div>'}
+    else if(i.type==='gate'){const k=i.kind==='H'?'human approval':i.kind==='M'?'model decides (automatic)':i.kind==='R'?'rule (automatic)':'gate';
+      h+='<div class="fnode gate '+esc(i.kind||'')+(i.problems.length?' badn':'')+'"><div class="t">&#9873; '+esc(i.label)+'</div><div class="m">'+k+(i.roles.length?' &middot; '+i.roles.map(esc).join(', '):'')+(i.quorum?' &middot; needs '+i.quorum:'')+(i.reject?' &middot; if rejected: '+esc(i.reject):'')+'</div>'
+       +i.problems.map(p=>'<div class="fcatch"><b>'+esc(p.id)+'</b>'+esc(p.text)+'</div>').join('')+'</div>'}
+    else{h+='<div class="fnode"><div class="t">'+esc(i.label)+'</div></div>'}});
+   h+='</div></details>'});
+  h+='</div>';
+  h+='<h3 style="margin:20px 0 8px">Finished runs where an agent said "fail" (TC-STU-FUN-003)</h3>';
+  h+=bad.length?'<table class="stbl"><tr><th>Project</th><th>Run</th><th>Step</th><th>What the agent said</th></tr>'+bad.map(b=>'<tr class="fail"><td>'+esc(b.project)+'</td><td>'+esc(b.run)+'</td><td>'+esc(b.step)+'</td><td>'+esc(b.said)+'</td></tr>').join('')+'</table>':'<div class="sub">None found.</div>';
+  h+='<h3 style="margin:20px 0 8px">Requirement scenarios: does the platform pick the right workflow? (TC-STU-FUN-020/021/022)</h3>';
+  h+=sc.length?'<div class="sub">Last run: '+esc(f.updated||'')+'</div><table class="stbl"><tr><th></th><th>Requirement typed</th><th>Acceptable workflow</th><th>Platform picked</th><th>Size / risk</th></tr>'
+    +sc.map(x=>'<tr class="'+(x.ok?'pass':'fail')+'"><td>'+(x.ok?'&#9989;':'&#10060;')+'</td><td>'+esc(x.text)+'</td><td>'+(x.ask?'<i>should ask / not guess</i>':esc((x.expect||[]).join(' or ')))+'</td><td><b>'+esc(x.got||'(nothing)')+'</b>'+(x.needs_confirmation?' &middot; asked to confirm':'')+'</td><td>'+esc(x.classification?(x.classification.size+' / '+x.classification.risk):'')+'</td></tr>').join('')+'</table>'
+   :'<div class="sub">Not run yet. These tests use the platform\'s AI (small cost, no run started). Test cases tab, search <b>FUN-02</b>, tick them and press Run ticked.</div>';
+  h+='<h3 style="margin:20px 0 8px">New playbooks the platform composed when none fitted (TC-STU-FUN-023)</h3>';
+  h+=cp.length?cp.map(x=>'<details class="wf" '+(x.ok?'':'open')+'><summary><span>'+esc(x.name||x.id)+'</span><span class="pill '+(x.ok?'g':'r')+'">'+(x.ok?'sound':x.problems.length+' problem(s)')+'</span></summary><div class="flowline"><div class="sub" style="margin:4px 0">Requirement: '+esc(x.text)+'</div>'
+     +(x.problems||[]).map(p=>'<div class="fcatch"><b>TC-STU-FUN-023</b>'+esc(p)+'</div>').join('')
+     +(x.nodes||[]).map(n=>'<div class="fnode '+(n.type==='gate'?'gate '+esc(n.kind||''):'step')+'"><div class="t">'+(n.type==='gate'?'&#9873; ':'&#9881; ')+esc(n.label)+'</div><div class="m">'+(n.type==='gate'?esc(n.kind==='H'?'human approval':'automatic')+(n.roles&&n.roles.length?' &middot; '+n.roles.map(esc).join(', '):''):'skill: '+esc(n.skill||'-'))+'</div></div>').join('')+'</div></details>').join('')
+   :'<div class="sub">Not run yet.</div>';
+  box.innerHTML=h;
+  const ob=$("#onlybad");ob.onchange=()=>{document.querySelectorAll("#wflist .wf").forEach(e=>e.hidden=ob.checked&&!e.classList.contains("hasbad"))};
+}
 async function loadSummary(){
   if(!tests.length)await loadTests();
   let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}

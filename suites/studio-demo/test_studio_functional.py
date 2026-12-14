@@ -18,6 +18,19 @@ from test_studio_demo_pdf import WORKFLOWS  # noqa: F401
 
 SCENARIOS = json.loads((Path(__file__).resolve().parents[2] / "test_data" / "studio_scenarios.json").read_text(encoding="utf-8"))
 AI_ON = os.getenv("STUDIO_E2E_AI") == "1"
+RESULT_FILE = Path(__file__).resolve().parents[2] / "reports" / "studio_functional_last.json"
+
+
+def record(kind, item):
+    """Keep the last real-requirement results for the dashboard's Workflow view."""
+    try:
+        data = json.loads(RESULT_FILE.read_text(encoding="utf-8")) if RESULT_FILE.exists() else {}
+    except ValueError:
+        data = {}
+    data.setdefault(kind, {})[item["id"]] = item
+    data["updated"] = __import__("time").strftime("%Y-%m-%d %H:%M:%S")
+    RESULT_FILE.parent.mkdir(exist_ok=True)
+    RESULT_FILE.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 BAD_VERDICT = re.compile(r"verdict(?: is|:)\s*\**\s*(?:fail|no-go)|back to build|\bno-go\b", re.I)
 STOP = set("the a an and or of to for in on with is are be it this that we our from as at by into new add make build create".split())
 
@@ -231,7 +244,11 @@ def intakes(token, test_project):
 @pytest.mark.parametrize("scn", [s for s in SCENARIOS["scenarios"] if s["expect"]], ids=lambda s: s["id"])
 def test_the_right_workflow_is_selected_for_the_requirement(intakes, scn):
     need_ai()
-    got = recommended_key(intakes(scn))
+    d = intakes(scn)
+    got = recommended_key(d)
+    record("scenarios", {"id": scn["id"], "text": scn["text"], "expect": scn["expect"], "ask": bool(scn.get("ask")), "got": got, "ok": got in scn["expect"],
+                         "classification": d.get("classification"), "needs_confirmation": d.get("needs_confirmation"),
+                         "suggestions": [(x.get("playbook_key") or x.get("key")) if isinstance(x, dict) else x for x in (d.get("suggestions") or [])][:4]})
     assert got in scn["expect"], f"Requirement: '{scn['text'][:90]}' -> platform picked '{got}', acceptable: {scn['expect']}"
 
 
@@ -253,7 +270,10 @@ def test_size_and_risk_are_classified_sensibly(intakes, scn):
 def test_an_unclear_or_non_software_requirement_is_not_guessed(intakes, scn):
     need_ai()
     d = intakes(scn)
-    assert d.get("needs_confirmation") or not recommended_key(d), f"'{scn['text']}' was answered with workflow '{recommended_key(d)}' and no confirmation request"
+    ok = bool(d.get("needs_confirmation") or not recommended_key(d))
+    record("scenarios", {"id": scn["id"], "text": scn["text"], "expect": [], "ask": True, "got": recommended_key(d), "ok": ok,
+                         "classification": d.get("classification"), "needs_confirmation": d.get("needs_confirmation"), "suggestions": []})
+    assert ok, f"'{scn['text']}' was answered with workflow '{recommended_key(d)}' and no confirmation request"
 
 
 @pytest.mark.tc("TC-STU-FUN-023")
@@ -280,4 +300,6 @@ def test_a_new_playbook_is_composed_when_none_fits_and_it_is_sound(token, test_p
     shared = words(scn["text"]) & words(" ".join(n.get("label", "") + " " + n.get("description", "") for n in flow["nodes"]) + " " + comp.get("summary", ""))
     if len(shared) < 2:
         problems.append("composed playbook does not talk about the requirement")
+    record("composed", {"id": scn["id"], "text": scn["text"], "name": comp.get("name"), "summary": comp.get("summary"), "problems": problems, "ok": not problems,
+                        "nodes": [{"label": n.get("label"), "type": n["type"], "kind": n.get("kind"), "skill": n.get("skill_key"), "roles": n.get("roles")} for n in flow["nodes"] if n["type"] != "start"]})
     assert not problems, f"Composed playbook '{comp.get('name')}': " + "; ".join(problems)
