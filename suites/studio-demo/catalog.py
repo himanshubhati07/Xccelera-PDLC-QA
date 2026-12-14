@@ -7,6 +7,7 @@ Source of the "PDF" cases: "PDLC demo on 15 December" (3 pages).
 S_API, S_WF, S_SET, S_RDY, S_E2E, S_UI = ("Studio API", "Demo workflows (PDF)", "Demo setup (PDF)", "Demo readiness (PDF)",
                                          "End-to-end (opt-in)", "Studio UI")
 S_RUN, S_ORG = "Run quality (PDF)", "Roles and organisations (PDF)"
+S_UIE = "UI vs API (end-to-end)"
 LOGIN = "Log in as the admin (credentials from .env)"
 
 _ROWS = [
@@ -212,6 +213,31 @@ _ROWS = [
      "The whole demo for one workflow. Runs for both. Needs STUDIO_E2E_FULL=1, STUDIO_E2E_PROJECT_KEY and an account per role.",
      "Send the requirement to intake and read the suggested workflow|Kick off the run|Wait for each gate and approve it as the named role|Wait for the release and the health check|Check phases, outputs, approvals and errors",
      "The recommended workflow matches, the run succeeds, every phase has an output, every gate is approved by its role and there are no error events."),
+    # ---- browser end-to-end, read-only: what the UI shows equals what the API holds
+    ("test_inbox_badge_and_list_match_the_pending_approvals", "TC-STU-UIE-001", "P1", "Data consistency", S_UIE, "Inbox badge and list match the pending approvals",
+     "The Inbox is where people decide gates; it must show exactly the approvals the API holds.", f"{LOGIN} in the browser|Open the Inbox|Count the 'Needs you' items and read the sidebar badge|Compare with GET /approvals",
+     "The list, the badge and the API have the same number, and the gate questions are listed."),
+    ("test_agents_page_lists_every_agent_of_the_api", "TC-STU-UIE-002", "P1", "Data consistency", S_UIE, "Agents page lists every agent of the API",
+     "No agent is missing on screen (for example the new verifier).", f"{LOGIN}|Open Agents|Compare every agent name with GET /agents|Check the model of the first three", "Every agent name and its model is shown."),
+    ("test_playbooks_page_lists_every_published_playbook", "TC-STU-UIE-003", "P1", "Data consistency", S_UIE, "Playbooks page lists every published playbook",
+     "The workflows people can choose are the workflows the API holds.", f"{LOGIN}|Open Playbooks|Compare names with GET /playbooks", "Every published playbook name is shown."),
+    ("test_skills_page_lists_every_skill_of_the_api", "TC-STU-UIE-004", "P2", "Data consistency", S_UIE, "Skills page lists every skill of the API",
+     "The skills library on screen equals the API.", f"{LOGIN}|Open Skills|Compare names with GET /skills", "Every skill name is shown (a tolerance of 5% for names that wrap)."),
+    ("test_work_page_run_count_matches_the_api", "TC-STU-UIE-005", "P1", "Data consistency", S_UIE, "Work page run count matches the API",
+     "Runs on screen equal the runs of the project. Runs for ACME, FIN01 and LMS (no runs: 'No runs yet').", f"{LOGIN}|Open the project's Work page|Read the run count|Compare with GET /projects/<id>/runs", "Same count and the run titles are listed; an empty project says 'No runs yet'."),
+    ("test_finished_run_page_shows_every_phase_and_the_final_status", "TC-STU-UIE-006", "P1", "Data consistency", S_UIE, "Finished run page shows every phase and the final status",
+     "The page of a finished run lists what the API says was done.", f"{LOGIN}|Open the finished FIN01 run|Compare the finished phases with GET /runs/<id>", "Every finished phase is on the page, the run shows Completed and the step count is sensible."),
+    ("test_team_page_lists_the_members_of_the_api", "TC-STU-UIE-007", "P2", "Data consistency", S_UIE, "Team page lists the members of the API",
+     "Who is on a project (and their roles) is shown correctly. Runs for ACME and FIN01.", f"{LOGIN}|Open Team & access|Compare the people count and e-mails with the project members", "Same count and every e-mail is shown."),
+    ("test_connectors_page_matches_the_api_status", "TC-STU-UIE-008", "P1", "Data consistency", S_UIE, "Connectors page matches the API status",
+     "'x of y connected' on screen equals the connector status in the API. Runs for ACME, FIN01 and LMS.", f"{LOGIN}|Open Connectors|Read 'x of y connected'|Compare with GET /projects/<id>/connectors", "The same connected and total counts."),
+    ("test_steering_page_shows_the_steering_document_of_the_api", "TC-STU-UIE-009", "P2", "Data consistency", S_UIE, "Steering page shows the steering document of the API",
+     "The rules agents follow are the ones on screen.", f"{LOGIN}|Open Steering document|Compare version and guardrails with GET /projects/<id>/steering", "The version and the first guardrails are shown."),
+    ("test_every_sidebar_page_opens_without_errors", "TC-STU-UIE-010", "P2", "Navigation", S_UIE, "Every sidebar page opens without errors",
+     "Runs for New work, Inbox, Work, Team & access, Steering, Connectors, Secret manager, Context graph, Models, Cost & savings, Playbooks, Skills and Agents.", f"{LOGIN} in the browser|Click the sidebar link|Read the page and the console",
+     "The page opens, is not empty, shows no error message and logs no console errors."),
+    ("test_signing_out_ends_the_session", "TC-STU-UIE-011", "P2", "Security", S_UIE, "Signing out ends the session",
+     "After Sign out a protected page asks for login again.", f"{LOGIN} in the browser|Open the account menu (round avatar)|Click Sign out|Open the Inbox", "You are on the login page both after sign out and when opening the Inbox."),
 ]
 
 CASES = {fn: (cid, prio, typ, suite, title, obj, [x.strip() for x in steps.split("|")], exp)

@@ -2,7 +2,7 @@
 
 Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDLC demo on 15 December*.
 
-**83 test functions.** Priority P1 = must pass, P2 = high, P3 = medium. A case marked 'PDF' compares the platform with the demo document.
+**94 test functions.** Priority P1 = must pass, P2 = high, P3 = medium. A case marked 'PDF' compares the platform with the demo document.
 
 ## Studio API
 
@@ -714,3 +714,109 @@ Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDL
   2. Pick a pending approval whose roles do not include QA
   3. POST an approve decision
 - **Expected result:** HTTP 401 or 403 and the gate stays pending.
+
+## UI vs API (end-to-end)
+
+### TC-STU-UIE-001 - Inbox badge and list match the pending approvals
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_inbox_badge_and_list_match_the_pending_approvals`
+- **Objective:** The Inbox is where people decide gates; it must show exactly the approvals the API holds.
+- **Steps:**
+  1. Log in as the admin (credentials from .env) in the browser
+  2. Open the Inbox
+  3. Count the 'Needs you' items and read the sidebar badge
+  4. Compare with GET /approvals
+- **Expected result:** The list, the badge and the API have the same number, and the gate questions are listed.
+
+### TC-STU-UIE-002 - Agents page lists every agent of the API
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_agents_page_lists_every_agent_of_the_api`
+- **Objective:** No agent is missing on screen (for example the new verifier).
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open Agents
+  3. Compare every agent name with GET /agents
+  4. Check the model of the first three
+- **Expected result:** Every agent name and its model is shown.
+
+### TC-STU-UIE-003 - Playbooks page lists every published playbook
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_playbooks_page_lists_every_published_playbook`
+- **Objective:** The workflows people can choose are the workflows the API holds.
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open Playbooks
+  3. Compare names with GET /playbooks
+- **Expected result:** Every published playbook name is shown.
+
+### TC-STU-UIE-004 - Skills page lists every skill of the API
+- **Priority:** P2 | **Type:** Data consistency | **Test:** `test_skills_page_lists_every_skill_of_the_api`
+- **Objective:** The skills library on screen equals the API.
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open Skills
+  3. Compare names with GET /skills
+- **Expected result:** Every skill name is shown (a tolerance of 5% for names that wrap).
+
+### TC-STU-UIE-005 - Work page run count matches the API
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_work_page_run_count_matches_the_api`
+- **Objective:** Runs on screen equal the runs of the project. Runs for ACME, FIN01 and LMS (no runs: 'No runs yet').
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open the project's Work page
+  3. Read the run count
+  4. Compare with GET /projects/<id>/runs
+- **Expected result:** Same count and the run titles are listed; an empty project says 'No runs yet'.
+
+### TC-STU-UIE-006 - Finished run page shows every phase and the final status
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_finished_run_page_shows_every_phase_and_the_final_status`
+- **Objective:** The page of a finished run lists what the API says was done.
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open the finished FIN01 run
+  3. Compare the finished phases with GET /runs/<id>
+- **Expected result:** Every finished phase is on the page, the run shows Completed and the step count is sensible.
+
+### TC-STU-UIE-007 - Team page lists the members of the API
+- **Priority:** P2 | **Type:** Data consistency | **Test:** `test_team_page_lists_the_members_of_the_api`
+- **Objective:** Who is on a project (and their roles) is shown correctly. Runs for ACME and FIN01.
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open Team & access
+  3. Compare the people count and e-mails with the project members
+- **Expected result:** Same count and every e-mail is shown.
+
+### TC-STU-UIE-008 - Connectors page matches the API status
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_connectors_page_matches_the_api_status`
+- **Objective:** 'x of y connected' on screen equals the connector status in the API. Runs for ACME, FIN01 and LMS.
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open Connectors
+  3. Read 'x of y connected'
+  4. Compare with GET /projects/<id>/connectors
+- **Expected result:** The same connected and total counts.
+
+### TC-STU-UIE-009 - Steering page shows the steering document of the API
+- **Priority:** P2 | **Type:** Data consistency | **Test:** `test_steering_page_shows_the_steering_document_of_the_api`
+- **Objective:** The rules agents follow are the ones on screen.
+- **Steps:**
+  1. Log in as the admin (credentials from .env)
+  2. Open Steering document
+  3. Compare version and guardrails with GET /projects/<id>/steering
+- **Expected result:** The version and the first guardrails are shown.
+
+### TC-STU-UIE-010 - Every sidebar page opens without errors
+- **Priority:** P2 | **Type:** Navigation | **Test:** `test_every_sidebar_page_opens_without_errors`
+- **Objective:** Runs for New work, Inbox, Work, Team & access, Steering, Connectors, Secret manager, Context graph, Models, Cost & savings, Playbooks, Skills and Agents.
+- **Steps:**
+  1. Log in as the admin (credentials from .env) in the browser
+  2. Click the sidebar link
+  3. Read the page and the console
+- **Expected result:** The page opens, is not empty, shows no error message and logs no console errors.
+
+### TC-STU-UIE-011 - Signing out ends the session
+- **Priority:** P2 | **Type:** Security | **Test:** `test_signing_out_ends_the_session`
+- **Objective:** After Sign out a protected page asks for login again.
+- **Steps:**
+  1. Log in as the admin (credentials from .env) in the browser
+  2. Open the account menu (round avatar)
+  3. Click Sign out
+  4. Open the Inbox
+- **Expected result:** You are on the login page both after sign out and when opening the Inbox.

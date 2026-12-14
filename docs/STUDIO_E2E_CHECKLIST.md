@@ -1,6 +1,6 @@
 # Xccelera Studio - end-to-end readiness checklist
 
-Source: *PDLC demo on 15 December* (3 pages). Tests: `suites/studio-demo/` (83 cases, IDs `TC-STU-*`, see `suites/studio-demo/TEST_CASES.md`).
+Source: *PDLC demo on 15 December* (3 pages). Tests: `suites/studio-demo/` (94 cases, IDs `TC-STU-*`, see `suites/studio-demo/TEST_CASES.md`).
 Run them from the QA Studio dashboard (project **Studio Demo**) or:
 `TARGET_PROJECT=studio-demo .venv/Scripts/python.exe -m pytest suites/studio-demo --base-url https://studio.xccelera.ai`
 
