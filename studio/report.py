@@ -20,6 +20,21 @@ ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reports"
 
 RULES = [  # (regex, kind, what happened, suggested next step, in simple words, why it matters)
+    (r"agent steps of '[a-z-]+' are followed only by human gates", "Product bug (no automatic checking)",
+     "In this workflow the agents' work is checked only by people at the approval gates. No verifier, model gate or rule gate looks at an agent's output first.",
+     "Add a verify step (or an automatic gate) after every agent step, the way the oc-bugfix and oc-feature workflows already do.",
+     "Imagine a worker builds something and the boss signs it off without anyone inspecting it first. The demo document promises an inspector after every step; this workflow has none.",
+     "Wrong or half-finished agent output reaches the approvers unchecked, so approvers must catch every mistake themselves."),
+    (r"marked succeeded although a step reported a failing verdict", "Product bug (run status is wrong)",
+     "A run ended as 'succeeded' although its own code-review or QA step said 'Verdict: fail, back to build' and the release said no-go.",
+     "Stop the run (or send it back to build) when an agent reports a failing verdict, instead of letting the approvers continue.",
+     "The inspector wrote 'FAILED, send it back', yet the work went on to the next desk and the file was stamped 'done'.",
+     "A defective result can look finished and ready to ship."),
+    (r"unknown skill", "Product bug (workflow points at a missing skill)",
+     "A published workflow has a step that uses a skill which does not exist in the skills list, so the step cannot run.",
+     "Create the missing skill or change the workflow to use an existing one.",
+     "The workflow tells a worker to use a tool that is not in the toolbox.",
+     "When someone starts this workflow it will stop at that step."),
     (r"no verifier agent", "Product bug (feature missing)",
      "The demo document says a verifier checks every step. The platform has no verifier: no agent, skill or step that verifies the other agents' work.",
      "Add the verifier step (or agent) to the workflows, or change the demo document.",

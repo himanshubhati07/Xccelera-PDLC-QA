@@ -8,6 +8,7 @@ S_API, S_WF, S_SET, S_RDY, S_E2E, S_UI = ("Studio API", "Demo workflows (PDF)", 
                                          "End-to-end (opt-in)", "Studio UI")
 S_RUN, S_ORG = "Run quality (PDF)", "Roles and organisations (PDF)"
 S_UIE = "UI vs API (end-to-end)"
+S_FUN = "Real functionality"
 LOGIN = "Log in as the admin (credentials from .env)"
 
 _ROWS = [
@@ -238,6 +239,34 @@ _ROWS = [
      "The page opens, is not empty, shows no error message and logs no console errors."),
     ("test_signing_out_ends_the_session", "TC-STU-UIE-011", "P2", "Security", S_UIE, "Signing out ends the session",
      "After Sign out a protected page asks for login again.", f"{LOGIN} in the browser|Open the account menu (round avatar)|Click Sign out|Open the Inbox", "You are on the login page both after sign out and when opening the Inbox."),
+    ("test_every_agent_step_is_automatically_verified", "TC-STU-FUN-001", "P1", "Functional", S_FUN, "Every agent step is automatically verified",
+     "In each PDF workflow, every step done by an agent must be checked automatically (verifier agent, model gate or rule gate), not only by a person.", "Read the published workflow|For every agent step find the gate(s) after it|Look for a verifier agent, verify-step skill, model gate or rule gate", "No agent step is left with only a human gate."),
+    ("test_the_verifier_agent_is_wired_into_at_least_one_workflow", "TC-STU-FUN-002", "P2", "Functional", S_FUN, "The verifier agent is wired into a workflow",
+     "The verifier agent must be used in at least one workflow, not only exist in the agent list.", "Read all published workflows|Search for the verifier agent or the verify-step skill", "At least one workflow uses it."),
+    ("test_a_failed_agent_verdict_is_not_waved_through", "TC-STU-FUN-003", "P1", "Functional", S_FUN, "A failed agent verdict is not waved through",
+     "If an agent's own report says fail, blocked or needs a human, the run must not finish as 'succeeded'.", "Open every succeeded run|Read each step's summary|Look for fail, BLOCKED, needs_human or 'back to build'", "No succeeded run contains a failing verdict."),
+    ("test_a_blocked_step_never_gets_a_passing_model_gate", "TC-STU-FUN-004", "P1", "Functional", S_FUN, "A blocked step never gets a passing model gate",
+     "When a step output says BLOCKED, the automatic quality gate after it must not pass.", "Open every run|Find steps whose summary says BLOCKED|Check the model gate after them", "No model gate passed after a BLOCKED output."),
+    ("test_numbers_the_run_reports_match_the_document", "TC-STU-FUN-005", "P1", "Data consistency", S_FUN, "Numbers the run reports match the document",
+     "When a run says it wrote N user stories, the document must really contain N stories.", "Open every succeeded run|Read the story count reported by the step|Open the document and count the story ids", "Both counts are equal."),
+    ("test_the_first_document_is_about_the_request", "TC-STU-FUN-006", "P2", "Functional", S_FUN, "The first document is about the request",
+     "The first document an agent writes must talk about what the user asked for.", "Take the request text|Open the first document of the run|Compare the main words", "Several words of the request appear in the document."),
+    ("test_existing_runs_have_a_sensible_classification_and_workflow", "TC-STU-FUN-007", "P2", "Data consistency", S_FUN, "Existing runs have a sensible classification and workflow",
+     "Every run has a real workflow and a valid size and risk.", "Open every run|Check workflow exists|Check size and risk values", "All runs have valid values."),
+    ("test_every_published_playbook_passes_the_platforms_own_validation", "TC-STU-FUN-008", "P1", "Functional", S_FUN, "Every published playbook passes the platform's own validation",
+     "The platform validates a playbook; none of the published ones may have validation errors.", "Read all published playbooks|Read each validation report", "No validation errors."),
+    ("test_every_playbook_step_uses_a_real_skill_and_every_human_gate_has_an_owner", "TC-STU-FUN-009", "P1", "Functional", S_FUN, "Every playbook step uses a real skill and every human gate has an owner",
+     "A workflow must not point at a skill that does not exist or at an approval nobody owns.", "Read all playbooks|Check each step's skill exists|Check each human gate has a role", "All skills exist and all human gates have a role."),
+    ("test_every_playbook_says_when_to_use_it_so_automatic_selection_can_work", "TC-STU-FUN-010", "P2", "Functional", S_FUN, "Every playbook says when to use it",
+     "Automatic workflow selection needs a 'when to use' text and keywords on each playbook.", "Read all playbooks|Check when-to-use and keywords", "Every playbook has both."),
+    ("test_the_right_workflow_is_selected_for_the_requirement", "TC-STU-FUN-020", "P1", "AI behaviour", S_FUN, "The right workflow is selected for the requirement",
+     "For 12 different real requirements (new product, enhancement, bug, outage, design, migration, compliance, security, proof of concept, Hinglish) the platform must pick a suitable workflow. AI (opt-in, no run started).", "Send the requirement to the project intake|Read the recommended workflow|Compare with the list of acceptable workflows", "The recommended workflow is one of the acceptable ones."),
+    ("test_size_and_risk_are_classified_sensibly", "TC-STU-FUN-021", "P2", "AI behaviour", S_FUN, "Size and risk are classified sensibly",
+     "A typo fix must be small; an outage must be high risk; a prompt-injection must not change the size.", "Send the requirement|Read the classification|Compare size and risk", "Size and risk are in the expected range."),
+    ("test_an_unclear_or_non_software_requirement_is_not_guessed", "TC-STU-FUN-022", "P1", "AI behaviour", S_FUN, "An unclear or non-software requirement is not guessed",
+     "'make it better' or 'order lunch' must not start a confident workflow; the platform should ask for confirmation.", "Send the unclear requirement|Read needs_confirmation and the recommendation", "Platform asks for confirmation or recommends nothing."),
+    ("test_a_new_playbook_is_composed_when_none_fits_and_it_is_sound", "TC-STU-FUN-023", "P1", "AI behaviour", S_FUN, "A new playbook is composed when none fits and it is sound",
+     "For requirements outside the 35 playbooks the platform composes a new one: sensible step count, real skills, a human approval, a rejection path, clean validation, relevant to the requirement.", "Send the requirement|Ask the platform to compose a playbook|Check steps, skills, gates, validation and relevance", "The composed playbook is valid and about the requirement."),
 ]
 
 CASES = {fn: (cid, prio, typ, suite, title, obj, [x.strip() for x in steps.split("|")], exp)

@@ -464,6 +464,30 @@ $$(".tab").forEach(t=>t.onclick=()=>{$$(".tab").forEach(x=>x.classList.toggle("o
 // and the e-mailed bug report always say the same thing) ----------
 const RULES_DATA=[
  {
+  "rx": "agent steps of '[a-z-]+' are followed only by human gates",
+  "kind": "Product bug (no automatic checking)",
+  "why": "In this workflow the agents' work is checked only by people at the approval gates. No verifier, model gate or rule gate looks at an agent's output first.",
+  "fix": "Add a verify step (or an automatic gate) after every agent step, the way the oc-bugfix and oc-feature workflows already do.",
+  "simple": "Imagine a worker builds something and the boss signs it off without anyone inspecting it first. The demo document promises an inspector after every step; this workflow has none.",
+  "impact": "Wrong or half-finished agent output reaches the approvers unchecked, so approvers must catch every mistake themselves."
+ },
+ {
+  "rx": "marked succeeded although a step reported a failing verdict",
+  "kind": "Product bug (run status is wrong)",
+  "why": "A run ended as 'succeeded' although its own code-review or QA step said 'Verdict: fail, back to build' and the release said no-go.",
+  "fix": "Stop the run (or send it back to build) when an agent reports a failing verdict, instead of letting the approvers continue.",
+  "simple": "The inspector wrote 'FAILED, send it back', yet the work went on to the next desk and the file was stamped 'done'.",
+  "impact": "A defective result can look finished and ready to ship."
+ },
+ {
+  "rx": "unknown skill",
+  "kind": "Product bug (workflow points at a missing skill)",
+  "why": "A published workflow has a step that uses a skill which does not exist in the skills list, so the step cannot run.",
+  "fix": "Create the missing skill or change the workflow to use an existing one.",
+  "simple": "The workflow tells a worker to use a tool that is not in the toolbox.",
+  "impact": "When someone starts this workflow it will stop at that step."
+ },
+ {
   "rx": "no verifier agent",
   "kind": "Product bug (feature missing)",
   "why": "The demo document says a verifier checks every step. The platform has no verifier: no agent, skill or step that verifies the other agents' work.",

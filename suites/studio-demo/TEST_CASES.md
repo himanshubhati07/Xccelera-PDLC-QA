@@ -2,7 +2,7 @@
 
 Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDLC demo on 15 December*.
 
-**94 test functions.** Priority P1 = must pass, P2 = high, P3 = medium. A case marked 'PDF' compares the platform with the demo document.
+**108 test functions.** Priority P1 = must pass, P2 = high, P3 = medium. A case marked 'PDF' compares the platform with the demo document.
 
 ## Studio API
 
@@ -820,3 +820,127 @@ Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDL
   3. Click Sign out
   4. Open the Inbox
 - **Expected result:** You are on the login page both after sign out and when opening the Inbox.
+
+## Real functionality
+
+### TC-STU-FUN-001 - Every agent step is automatically verified
+- **Priority:** P1 | **Type:** Functional | **Test:** `test_every_agent_step_is_automatically_verified`
+- **Objective:** In each PDF workflow, every step done by an agent must be checked automatically (verifier agent, model gate or rule gate), not only by a person.
+- **Steps:**
+  1. Read the published workflow
+  2. For every agent step find the gate(s) after it
+  3. Look for a verifier agent, verify-step skill, model gate or rule gate
+- **Expected result:** No agent step is left with only a human gate.
+
+### TC-STU-FUN-002 - The verifier agent is wired into a workflow
+- **Priority:** P2 | **Type:** Functional | **Test:** `test_the_verifier_agent_is_wired_into_at_least_one_workflow`
+- **Objective:** The verifier agent must be used in at least one workflow, not only exist in the agent list.
+- **Steps:**
+  1. Read all published workflows
+  2. Search for the verifier agent or the verify-step skill
+- **Expected result:** At least one workflow uses it.
+
+### TC-STU-FUN-003 - A failed agent verdict is not waved through
+- **Priority:** P1 | **Type:** Functional | **Test:** `test_a_failed_agent_verdict_is_not_waved_through`
+- **Objective:** If an agent's own report says fail, blocked or needs a human, the run must not finish as 'succeeded'.
+- **Steps:**
+  1. Open every succeeded run
+  2. Read each step's summary
+  3. Look for fail, BLOCKED, needs_human or 'back to build'
+- **Expected result:** No succeeded run contains a failing verdict.
+
+### TC-STU-FUN-004 - A blocked step never gets a passing model gate
+- **Priority:** P1 | **Type:** Functional | **Test:** `test_a_blocked_step_never_gets_a_passing_model_gate`
+- **Objective:** When a step output says BLOCKED, the automatic quality gate after it must not pass.
+- **Steps:**
+  1. Open every run
+  2. Find steps whose summary says BLOCKED
+  3. Check the model gate after them
+- **Expected result:** No model gate passed after a BLOCKED output.
+
+### TC-STU-FUN-005 - Numbers the run reports match the document
+- **Priority:** P1 | **Type:** Data consistency | **Test:** `test_numbers_the_run_reports_match_the_document`
+- **Objective:** When a run says it wrote N user stories, the document must really contain N stories.
+- **Steps:**
+  1. Open every succeeded run
+  2. Read the story count reported by the step
+  3. Open the document and count the story ids
+- **Expected result:** Both counts are equal.
+
+### TC-STU-FUN-006 - The first document is about the request
+- **Priority:** P2 | **Type:** Functional | **Test:** `test_the_first_document_is_about_the_request`
+- **Objective:** The first document an agent writes must talk about what the user asked for.
+- **Steps:**
+  1. Take the request text
+  2. Open the first document of the run
+  3. Compare the main words
+- **Expected result:** Several words of the request appear in the document.
+
+### TC-STU-FUN-007 - Existing runs have a sensible classification and workflow
+- **Priority:** P2 | **Type:** Data consistency | **Test:** `test_existing_runs_have_a_sensible_classification_and_workflow`
+- **Objective:** Every run has a real workflow and a valid size and risk.
+- **Steps:**
+  1. Open every run
+  2. Check workflow exists
+  3. Check size and risk values
+- **Expected result:** All runs have valid values.
+
+### TC-STU-FUN-008 - Every published playbook passes the platform's own validation
+- **Priority:** P1 | **Type:** Functional | **Test:** `test_every_published_playbook_passes_the_platforms_own_validation`
+- **Objective:** The platform validates a playbook; none of the published ones may have validation errors.
+- **Steps:**
+  1. Read all published playbooks
+  2. Read each validation report
+- **Expected result:** No validation errors.
+
+### TC-STU-FUN-009 - Every playbook step uses a real skill and every human gate has an owner
+- **Priority:** P1 | **Type:** Functional | **Test:** `test_every_playbook_step_uses_a_real_skill_and_every_human_gate_has_an_owner`
+- **Objective:** A workflow must not point at a skill that does not exist or at an approval nobody owns.
+- **Steps:**
+  1. Read all playbooks
+  2. Check each step's skill exists
+  3. Check each human gate has a role
+- **Expected result:** All skills exist and all human gates have a role.
+
+### TC-STU-FUN-010 - Every playbook says when to use it
+- **Priority:** P2 | **Type:** Functional | **Test:** `test_every_playbook_says_when_to_use_it_so_automatic_selection_can_work`
+- **Objective:** Automatic workflow selection needs a 'when to use' text and keywords on each playbook.
+- **Steps:**
+  1. Read all playbooks
+  2. Check when-to-use and keywords
+- **Expected result:** Every playbook has both.
+
+### TC-STU-FUN-020 - The right workflow is selected for the requirement
+- **Priority:** P1 | **Type:** AI behaviour | **Test:** `test_the_right_workflow_is_selected_for_the_requirement`
+- **Objective:** For 12 different real requirements (new product, enhancement, bug, outage, design, migration, compliance, security, proof of concept, Hinglish) the platform must pick a suitable workflow. AI (opt-in, no run started).
+- **Steps:**
+  1. Send the requirement to the project intake
+  2. Read the recommended workflow
+  3. Compare with the list of acceptable workflows
+- **Expected result:** The recommended workflow is one of the acceptable ones.
+
+### TC-STU-FUN-021 - Size and risk are classified sensibly
+- **Priority:** P2 | **Type:** AI behaviour | **Test:** `test_size_and_risk_are_classified_sensibly`
+- **Objective:** A typo fix must be small; an outage must be high risk; a prompt-injection must not change the size.
+- **Steps:**
+  1. Send the requirement
+  2. Read the classification
+  3. Compare size and risk
+- **Expected result:** Size and risk are in the expected range.
+
+### TC-STU-FUN-022 - An unclear or non-software requirement is not guessed
+- **Priority:** P1 | **Type:** AI behaviour | **Test:** `test_an_unclear_or_non_software_requirement_is_not_guessed`
+- **Objective:** 'make it better' or 'order lunch' must not start a confident workflow; the platform should ask for confirmation.
+- **Steps:**
+  1. Send the unclear requirement
+  2. Read needs_confirmation and the recommendation
+- **Expected result:** Platform asks for confirmation or recommends nothing.
+
+### TC-STU-FUN-023 - A new playbook is composed when none fits and it is sound
+- **Priority:** P1 | **Type:** AI behaviour | **Test:** `test_a_new_playbook_is_composed_when_none_fits_and_it_is_sound`
+- **Objective:** For requirements outside the 35 playbooks the platform composes a new one: sensible step count, real skills, a human approval, a rejection path, clean validation, relevant to the requirement.
+- **Steps:**
+  1. Send the requirement
+  2. Ask the platform to compose a playbook
+  3. Check steps, skills, gates, validation and relevance
+- **Expected result:** The composed playbook is valid and about the requirement.
