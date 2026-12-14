@@ -20,11 +20,16 @@ ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reports"
 
 RULES = [  # (regex, kind, what happened, suggested next step, in simple words, why it matters)
-    (r"agent steps of '[a-z-]+' are followed only by human gates", "Product bug (no automatic checking)",
-     "In this workflow the agents' work is checked only by people at the approval gates. No verifier, model gate or rule gate looks at an agent's output first.",
-     "Add a verify step (or an automatic gate) after every agent step, the way the oc-bugfix and oc-feature workflows already do.",
-     "Imagine a worker builds something and the boss signs it off without anyone inspecting it first. The demo document promises an inspector after every step; this workflow has none.",
-     "Wrong or half-finished agent output reaches the approvers unchecked, so approvers must catch every mistake themselves."),
+    (r"verifier did not return a valid verdict", "Product bug (verifier gave no result)",
+     "The verifier ran after the step (the run log says 'Verifying <step>') but it did not return a valid result, so the platform handed the check to a person.",
+     "Look at the verifier agent's answer format. It must return a clear pass or fail with a reason that the platform can read.",
+     "The inspector came to the desk but wrote nothing readable on the form, so the manager has to inspect the work again.",
+     "The automatic check adds nothing, and a person must catch every mistake."),
+    (r"Agent step\(s\) that ran WITHOUT a 'Verifying' event", "Product bug (step not verified)",
+     "An agent step finished, but the run log has no 'Verifying' event for it, so the verifier did not look at its work.",
+     "Make the engine call the verifier after every agent step.",
+     "One desk's work went to the manager without passing the inspector.",
+     "That step's mistakes reach the approver unchecked."),
     (r"marked succeeded although a step reported a failing verdict", "Product bug (run status is wrong)",
      "A run ended as 'succeeded' although its own code-review or QA step said 'Verdict: fail, back to build' and the release said no-go.",
      "Stop the run (or send it back to build) when an agent reports a failing verdict, instead of letting the approvers continue.",

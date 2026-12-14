@@ -601,10 +601,17 @@ def studio_workflows(h):
         tok = d["access_token"]
         G = lambda p: S.call("GET", p, tok)[1]
         skills = {x["key"] for x in G("/skills")}
+        pbs = {x["key"]: G("/playbooks/" + x["key"])["published"] for x in G("/playbooks")}
+        ev = S.verify_evidence(G, pbs)
+        seen = {}  # (playbook, step label) -> evidence of the verifier in real runs
+        for r in ev["runs"]:
+            for lab, st in r["steps"].items():
+                if st["verified"]:
+                    seen[(r["playbook"], lab)] = {"ok": st["ok"], "message": st["message"], "run": r["title"]}
         agents = {a["key"] for a in G("/agents")} if isinstance(G("/agents"), list) else set()
         out = []
         for pl in G("/playbooks"):
-            pb = G("/playbooks/" + pl["key"])["published"]
+            pb = pbs[pl["key"]]
             nodes, edges = pb["flow"]["nodes"], pb["flow"].get("edges") or []
             ids = [n["id"] for n in nodes]
             items, verified_steps = [], 0
@@ -616,15 +623,17 @@ def studio_workflows(h):
                     j = i + 1
                     while j < len(nodes) and nodes[j]["type"] == "gate":
                         gates.append(nodes[j]); j += 1
-                    ver = n.get("agent_key") == "verifier" or "verify" in (n.get("skill_key") or "")
-                    auto = ver or any(g.get("kind") in ("M", "R") for g in gates)
-                    verified_steps += bool(auto)
+                    node_ver = n.get("agent_key") == "verifier" or "verify" in (n.get("skill_key") or "") or any(g.get("kind") in ("M", "R") for g in gates)
+                    e = seen.get((pl["key"], n["label"]))
                     probs = []
                     if n.get("skill_key") and n["skill_key"] not in skills:
                         probs.append({"id": "TC-STU-FUN-009", "text": f"Skill '{n['skill_key']}' does not exist, this step cannot run."})
-                    if n.get("skill_key") and not auto:
-                        probs.append({"id": "TC-STU-FUN-001", "text": "No automatic check after this agent step (no verifier, model gate or rule gate). Only people check it."})
-                    items.append({"type": "step", "label": n["label"], "skill": n.get("skill_key"), "agent": n.get("agent_key"), "auto": auto, "problems": probs})
+                    if e and e["ok"] is False:
+                        probs.append({"id": "TC-STU-FUN-011", "text": "The verifier ran after this step but gave no valid verdict ('" + e["message"][:110] + "'), so a person had to take over."})
+                    state = "bad" if (e and e["ok"] is False) else "ok" if (e or node_ver) else "none"
+                    auto = state != "none"
+                    verified_steps += bool(e or node_ver)
+                    items.append({"type": "step", "label": n["label"], "skill": n.get("skill_key"), "agent": n.get("agent_key"), "auto": auto, "ver": state, "ver_run": (e or {}).get("run"), "ver_msg": (e or {}).get("message"), "node_ver": node_ver, "problems": probs})
                 elif n["type"] == "gate":
                     k = n.get("kind")
                     probs = []
@@ -648,7 +657,7 @@ def studio_workflows(h):
                     if stp["status"] == "done" and _re.search(r"verdict(?: is|:)\s*\**\s*(?:fail|no-go)|back to build|\bno-go\b", sm, _re.I):
                         runs.append({"project": p["name"], "run": run["title"], "step": stp["node_id"], "said": sm[:220], "id": "TC-STU-FUN-003"})
         out.sort(key=lambda w: (not w["pdf"], w["key"]))
-        return h.js({"workflows": out, "bad_runs": runs, "agents": sorted(agents)[:60]})
+        return h.js({"workflows": out, "bad_runs": runs, "agents": sorted(agents)[:60], "verifier_since": ev["cutoff"]})
     except Exception as e:  # noqa: BLE001
         return h.js({"error": f"{type(e).__name__}: {e}"}, 200)
 

@@ -118,3 +118,39 @@ def orgb_token():
     if not tok:
         pytest.skip("Org B is not configured: set STUDIO_ORGB_EMAIL and STUDIO_ORGB_PASSWORD in .env")
     return tok
+
+
+# ------------------------------------------------------------------------------ verifier evidence (read from the runs' own logs)
+import re as _re
+
+NO_VALID = _re.compile(r"needs a person|did not give a valid|no valid result|could not verify", _re.I)
+
+
+def verify_evidence(get, playbooks):
+    """The platform's verifier runs inside the engine after an agent step (it is not a node of the playbook).
+    Evidence is in each run's event log: a system event "Verifying '<step>'" followed by a 'verify' event with the verdict.
+    Returns {"cutoff": first time the verifier was seen, "runs": [{run_id, title, playbook, created, steps: {label: {reached, verified, ok, message}}}]}.
+    Runs created before the verifier first appeared are left out (they cannot have been verified)."""
+    runs = []
+    for p in get("/projects"):
+        for r in get(f"/projects/{p['id']}/runs"):
+            ev = get(f"/runs/{r['id']}/events")
+            det = get(f"/runs/{r['id']}")
+            labels = {n["id"]: n["label"] for n in ((playbooks.get(det["playbook_key"]) or {}).get("flow") or {}).get("nodes", []) if n["type"] == "step"}
+            steps = {labels[s["node_id"]]: {"reached": True, "verified": False, "ok": None, "message": ""}
+                     for s in det["steps"] if s["node_id"] in labels and (s.get("attempts") or 0) >= 1}
+            pending = None
+            for e in sorted(ev, key=lambda x: x.get("created_at", "")):
+                m = _re.match(r"Verifying '(.+)'", e.get("message", ""))
+                if m:
+                    pending = m.group(1)
+                    steps.setdefault(pending, {"reached": True, "verified": False, "ok": None, "message": ""})["verified"] = True
+                elif e.get("kind") == "verify" and pending:
+                    steps[pending]["message"] = e["message"]
+                    steps[pending]["ok"] = not NO_VALID.search(e["message"])
+                    pending = None
+            first = min((e["created_at"] for e in ev if e.get("kind") == "verify" or str(e.get("message", "")).startswith("Verifying '")), default=None)
+            runs.append({"run_id": r["id"], "title": det["title"], "playbook": det["playbook_key"], "created": det["created_at"], "steps": steps, "first": first, "status": det["status"]})
+    seen = [x["created"] for x in runs if x["first"]]
+    cutoff = min(seen) if seen else None
+    return {"cutoff": cutoff, "runs": [x for x in runs if cutoff and x["created"] >= cutoff]}

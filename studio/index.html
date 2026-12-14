@@ -191,7 +191,7 @@ code.k{background:var(--panel);padding:2px 6px;border-radius:6px;font-size:12px}
 .fnode .t{font-weight:600}.fnode .m{font-size:12px;color:#475569;margin-top:2px}
 .fcatch{margin-top:6px;font-size:12.5px;color:#991b1b;background:#fee2e2;border-radius:8px;padding:6px 9px}
 .fcatch b{background:#dc2626;color:#fff;border-radius:6px;padding:1px 6px;margin-right:6px;font-size:11px}
-.fok{margin-top:4px;font-size:12px;color:#166534}
+.fok{margin-top:4px;font-size:12px;color:#166534}.fwait{margin-top:6px;font-size:12px;color:#92400e;background:#fef3c7;border-radius:8px;padding:5px 9px}.fnode.waitn{border-color:#f59e0b}
 .stbl{width:100%;border-collapse:collapse;font-size:13px}.stbl th,.stbl td{padding:8px 10px;border-bottom:1px solid #0001;text-align:left;vertical-align:top}
 .stbl tr.fail td{background:#fef2f2}.stbl tr.pass td{background:#f0fdf4}
 /* QA polish */
@@ -493,12 +493,20 @@ $$(".tab").forEach(t=>t.onclick=()=>{$$(".tab").forEach(x=>x.classList.toggle("o
 // and the e-mailed bug report always say the same thing) ----------
 const RULES_DATA=[
  {
-  "rx": "agent steps of '[a-z-]+' are followed only by human gates",
-  "kind": "Product bug (no automatic checking)",
-  "why": "In this workflow the agents' work is checked only by people at the approval gates. No verifier, model gate or rule gate looks at an agent's output first.",
-  "fix": "Add a verify step (or an automatic gate) after every agent step, the way the oc-bugfix and oc-feature workflows already do.",
-  "simple": "Imagine a worker builds something and the boss signs it off without anyone inspecting it first. The demo document promises an inspector after every step; this workflow has none.",
-  "impact": "Wrong or half-finished agent output reaches the approvers unchecked, so approvers must catch every mistake themselves."
+  "rx": "verifier did not return a valid verdict",
+  "kind": "Product bug (verifier gave no result)",
+  "why": "The verifier ran after the step (the run log says 'Verifying <step>') but it did not return a valid result, so the platform handed the check to a person.",
+  "fix": "Look at the verifier agent's answer format. It must return a clear pass or fail with a reason that the platform can read.",
+  "simple": "The inspector came to the desk but wrote nothing readable on the form, so the manager has to inspect the work again.",
+  "impact": "The automatic check adds nothing, and a person must catch every mistake."
+ },
+ {
+  "rx": "Agent step\\(s\\) that ran WITHOUT a 'Verifying' event",
+  "kind": "Product bug (step not verified)",
+  "why": "An agent step finished, but the run log has no 'Verifying' event for it, so the verifier did not look at its work.",
+  "fix": "Make the engine call the verifier after every agent step.",
+  "simple": "One desk's work went to the manager without passing the inspector.",
+  "impact": "That step's mistakes reach the approver unchecked."
  },
  {
   "rx": "marked succeeded although a step reported a failing verdict",
@@ -1212,7 +1220,7 @@ async function loadFlow(){
   const wbad=W.filter(w=>nprob(w)),pdfbad=W.filter(w=>w.pdf&&nprob(w));
   let h='<div class="ftiles">'
    +'<div class="ftile '+(wbad.length?'bad':'ok')+'"><b>'+wbad.length+' / '+W.length+'</b>workflows with a caught problem</div>'
-   +'<div class="ftile '+(pdfbad.length?'bad':'ok')+'"><b>'+pdfbad.length+' / '+W.filter(w=>w.pdf).length+'</b>PDF workflows with unverified steps</div>'
+   +'<div class="ftile '+(pdfbad.length?'bad':'ok')+'"><b>'+pdfbad.length+' / '+W.filter(w=>w.pdf).length+'</b>PDF workflows where the verifier failed</div>'
    +'<div class="ftile '+(bad.length?'bad':'ok')+'"><b>'+bad.length+'</b>steps where an agent said "fail" but the run finished OK</div>'
    +'<div class="ftile '+(sc.length?(sc.some(x=>!x.ok)?'warn':'ok'):'')+'"><b>'+(sc.length?sc.filter(x=>x.ok).length+' / '+sc.length:'not run')+'</b>requirement scenarios correct</div></div>';
   h+='<label style="display:inline-flex;gap:6px;align-items:center;margin:0 0 10px;font-size:13px"><input type="checkbox" id="onlybad"> Show only workflows with problems</label>';
@@ -1220,11 +1228,11 @@ async function loadFlow(){
   W.forEach(w=>{const n=nprob(w);
    h+='<details class="wf'+(n?' hasbad':'')+'" '+(w.pdf?'open':'')+'><summary><span>'+esc(w.name||w.key)+'</span><span class="pill b">'+esc(w.key)+'</span>'
     +(w.pdf?'<span class="pill a">in the PDF</span>':'')
-    +'<span class="pill '+(w.verified===w.steps?'g':'r')+'">'+w.verified+' of '+w.steps+' steps verified automatically</span>'
+    +'<span class="pill '+(w.verified===w.steps?'g':'a')+'">'+w.verified+' of '+w.steps+' steps seen verified</span>'
     +(n?'<span class="pill r">'+n+' problem'+(n>1?'s':'')+' caught</span>':'<span class="pill g">no problem caught</span>')+'</summary><div class="flowline">';
    w.items.forEach(i=>{
-    if(i.type==='step'){h+='<div class="fnode step'+(i.problems.length?' badn':'')+'"><div class="t">&#9881; '+esc(i.label)+'</div><div class="m">agent step'+(i.skill?' &middot; skill: '+esc(i.skill):'')+(i.auto?'':'')+'</div>'
-       +i.problems.map(p=>'<div class="fcatch"><b>'+esc(p.id)+'</b>'+esc(p.text)+'</div>').join('')+(i.auto&&!i.problems.length?'<div class="fok">&#10003; checked automatically after this step</div>':'')+'</div>'}
+    if(i.type==='step'){h+='<div class="fnode step'+(i.problems.length?' badn':'')+(i.ver==='none'?' waitn':'')+'"><div class="t">&#9881; '+esc(i.label)+'</div><div class="m">agent step'+(i.skill?' &middot; skill: '+esc(i.skill):'')+(i.auto?'':'')+'</div>'
+       +i.problems.map(p=>'<div class="fcatch"><b>'+esc(p.id)+'</b>'+esc(p.text)+'</div>').join('')+(i.ver==='ok'?'<div class="fok">&#10003; '+(i.ver_run?'The verifier ran after this step (seen in run: '+esc(i.ver_run)+')':'Checked automatically by the workflow')+'</div>':'')+(i.ver==='none'?'<div class="fwait">&#9203; Not seen yet: no run has reached this step since the verifier was released. Start a run to test it.</div>':'')+'</div>'}
     else if(i.type==='gate'){const k=i.kind==='H'?'human approval':i.kind==='M'?'model decides (automatic)':i.kind==='R'?'rule (automatic)':'gate';
       h+='<div class="fnode gate '+esc(i.kind||'')+(i.problems.length?' badn':'')+'"><div class="t">&#9873; '+esc(i.label)+'</div><div class="m">'+k+(i.roles.length?' &middot; '+i.roles.map(esc).join(', '):'')+(i.quorum?' &middot; needs '+i.quorum:'')+(i.reject?' &middot; if rejected: '+esc(i.reject):'')+'</div>'
        +i.problems.map(p=>'<div class="fcatch"><b>'+esc(p.id)+'</b>'+esc(p.text)+'</div>').join('')+'</div>'}

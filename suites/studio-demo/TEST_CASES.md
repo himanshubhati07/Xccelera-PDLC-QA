@@ -2,7 +2,7 @@
 
 Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDLC demo on 15 December*.
 
-**108 test functions.** Priority P1 = must pass, P2 = high, P3 = medium. A case marked 'PDF' compares the platform with the demo document.
+**109 test functions.** Priority P1 = must pass, P2 = high, P3 = medium. A case marked 'PDF' compares the platform with the demo document.
 
 ## Studio API
 
@@ -823,22 +823,22 @@ Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDL
 
 ## Real functionality
 
-### TC-STU-FUN-001 - Every agent step is automatically verified
-- **Priority:** P1 | **Type:** Functional | **Test:** `test_every_agent_step_is_automatically_verified`
-- **Objective:** In each PDF workflow, every step done by an agent must be checked automatically (verifier agent, model gate or rule gate), not only by a person.
+### TC-STU-FUN-001 - The verifier runs after every agent step that ran
+- **Priority:** P1 | **Type:** Functional | **Test:** `test_the_verifier_runs_after_every_agent_step_that_ran`
+- **Objective:** The verifier is part of the engine, not a node of the playbook. For each PDF workflow, every agent step that really ran must show a 'Verifying <step>' event in the run log.
 - **Steps:**
-  1. Read the published workflow
-  2. For every agent step find the gate(s) after it
-  3. Look for a verifier agent, verify-step skill, model gate or rule gate
-- **Expected result:** No agent step is left with only a human gate.
+  1. Open every run of the workflow (created after the verifier was released)
+  2. List the agent steps that ran
+  3. Look for the 'Verifying <step>' event of each
+- **Expected result:** Every step that ran was verified. If no run exists yet the test is skipped.
 
-### TC-STU-FUN-002 - The verifier agent is wired into a workflow
-- **Priority:** P2 | **Type:** Functional | **Test:** `test_the_verifier_agent_is_wired_into_at_least_one_workflow`
-- **Objective:** The verifier agent must be used in at least one workflow, not only exist in the agent list.
+### TC-STU-FUN-002 - The verifier is wired into the platform
+- **Priority:** P2 | **Type:** Functional | **Test:** `test_the_verifier_agent_is_wired_into_the_platform`
+- **Objective:** The verifier must show up in real run logs or in a playbook, not only in the agent list.
 - **Steps:**
-  1. Read all published workflows
-  2. Search for the verifier agent or the verify-step skill
-- **Expected result:** At least one workflow uses it.
+  1. Read the run event logs
+  2. Read the playbooks
+- **Expected result:** The verifier is seen working at least once.
 
 ### TC-STU-FUN-003 - A failed agent verdict is not waved through
 - **Priority:** P1 | **Type:** Functional | **Test:** `test_a_failed_agent_verdict_is_not_waved_through`
@@ -909,6 +909,15 @@ Source: the live API/UI of https://studio.xccelera.ai and the demo document *PDL
   1. Read all playbooks
   2. Check when-to-use and keywords
 - **Expected result:** Every playbook has both.
+
+### TC-STU-FUN-011 - The verifier gives a valid verdict
+- **Priority:** P1 | **Type:** AI behaviour | **Test:** `test_the_verifier_gives_a_valid_verdict`
+- **Objective:** When the verifier checks a step it must return a pass or fail with a reason. 'The verifier did not give a valid result' means it checked nothing and a person must take over.
+- **Steps:**
+  1. Open every run log
+  2. Find each 'Verifying <step>' event
+  3. Read the verdict that follows
+- **Expected result:** No verdict says the verifier failed to give a valid result.
 
 ### TC-STU-FUN-020 - The right workflow is selected for the requirement
 - **Priority:** P1 | **Type:** AI behaviour | **Test:** `test_the_right_workflow_is_selected_for_the_requirement`

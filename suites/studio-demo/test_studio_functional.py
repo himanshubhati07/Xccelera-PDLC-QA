@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from studio_helpers import call, need_credentials, tokens, token, get, projects  # noqa: F401
+from studio_helpers import call, need_credentials, tokens, token, get, projects, verify_evidence  # noqa: F401
 from test_studio_demo_pdf import WORKFLOWS  # noqa: F401
 
 SCENARIOS = json.loads((Path(__file__).resolve().parents[2] / "test_data" / "studio_scenarios.json").read_text(encoding="utf-8"))
@@ -82,24 +82,40 @@ def succeeded(get, projects):
 
 
 # ------------------------------------------------------------------------------ Part A
+@pytest.fixture(scope="session")
+def evidence(get, playbooks):
+    return verify_evidence(get, playbooks)
+
+
 @pytest.mark.tc("TC-STU-FUN-001")
 @pytest.mark.p1
 @pytest.mark.parametrize("workflow", ["pdlc", "enhancement"])
-def test_every_agent_step_is_automatically_verified(playbooks, workflow):
-    flow, unchecked = playbooks[workflow]["flow"], []
-    for st in steps_of(flow):
-        gates = next_gates(flow, st["id"])
-        checked = is_verify(st) or any(g.get("kind") in ("M", "R") for g in gates)
-        if not checked and st.get("skill_key"):
-            unchecked.append(st["label"])
-    assert not unchecked, f"{len(unchecked)} of {len(steps_of(flow))} agent steps of '{workflow}' are followed only by human gates, no verifier: {unchecked}"
+def test_the_verifier_runs_after_every_agent_step_that_ran(evidence, workflow):
+    """The verifier is part of the engine (event 'Verifying <step>' in the run log), not a playbook node, so we read real runs."""
+    runs = [r for r in evidence["runs"] if r["playbook"] == workflow]
+    if not runs:
+        pytest.skip(f"No run of '{workflow}' exists since the verifier was released. Start one run (needs a go-ahead) to test it.")
+    missed = [f"{r['title'][:30]} / {label}" for r in runs for label, st in r["steps"].items() if st["reached"] and not st["verified"]]
+    assert not missed, f"Agent step(s) that ran WITHOUT a 'Verifying' event: {missed}"
 
 
 @pytest.mark.tc("TC-STU-FUN-002")
 @pytest.mark.p2
-def test_the_verifier_agent_is_wired_into_at_least_one_workflow(playbooks):
-    users = [k for k, pb in playbooks.items() if any(is_verify(n) for n in pb["flow"]["nodes"])]
-    assert users, "No playbook has a verify step (verifier agent or a verify skill)"
+def test_the_verifier_agent_is_wired_into_the_platform(evidence, playbooks):
+    in_runs = [r for r in evidence["runs"] if any(st["verified"] for st in r["steps"].values())]
+    in_playbooks = [k for k, pb in playbooks.items() if any(is_verify(n) for n in pb["flow"]["nodes"])]
+    assert in_runs or in_playbooks, "No run log shows the verifier working and no playbook has a verify step"
+
+
+@pytest.mark.tc("TC-STU-FUN-011")
+@pytest.mark.p1
+def test_the_verifier_gives_a_valid_verdict(evidence):
+    """A verifier that cannot return a valid result hands every check to a person and verifies nothing."""
+    bad = [f"{r['title'][:30]} / {label}: {st['message'][:90]}" for r in evidence["runs"] for label, st in r["steps"].items() if st["verified"] and st["ok"] is False]
+    checked = [1 for r in evidence["runs"] for st in r["steps"].values() if st["verified"]]
+    if not checked:
+        pytest.skip("The verifier has not run in any run yet")
+    assert not bad, "The verifier did not return a valid verdict, so a person had to take over: " + " || ".join(bad)
 
 
 @pytest.mark.tc("TC-STU-FUN-003")
