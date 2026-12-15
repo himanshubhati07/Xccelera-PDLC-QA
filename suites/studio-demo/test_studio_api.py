@@ -371,7 +371,9 @@ def test_audit_log_entries_are_complete_and_newest_first(get):
     assert len(ids) == len(set(ids)), "duplicate audit ids"
     assert ids == sorted(ids, reverse=True), "audit log is not newest-first"
     for e in log:
-        assert e["action"] and e.get("actor", {}).get("email"), f"audit entry {e['id']} lacks action or actor"
+        actor = e.get("actor") or {}                       # "actor" can be null for system events
+        assert e.get("action") and actor.get("email"), (
+            f"audit entry {e.get('id')} (action: {e.get('action')}) has no actor e-mail, actor value is {e.get('actor')!r}")
 
 
 # ----------------------------------------------------------------------------------------------- security

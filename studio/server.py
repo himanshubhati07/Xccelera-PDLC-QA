@@ -184,6 +184,30 @@ def running() -> bool:
     return (p is not None and p.poll() is None) or orphan["active"]
 
 
+LIVE_META = REPORTS / "live" / "current.json"
+
+
+def live_state() -> bytes:
+    """Live-view metadata. A leftover 'running' from a stopped or crashed run must never look live."""
+    try:
+        d = json.loads(LIVE_META.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return b"{}"
+    if d.get("state") == "running" and (not running() or time.time() - float(d.get("ts") or 0) > 900):
+        d["state"] = "idle"
+    return json.dumps(d).encode()
+
+
+def live_reset() -> None:
+    """Mark the live view idle (the run was stopped, or the server just started)."""
+    try:
+        d = json.loads(LIVE_META.read_text(encoding="utf-8"))
+        d["state"] = "idle"
+        LIVE_META.write_text(json.dumps(d), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
 def read_live():
     rows = {}
     if LIVE.exists():
@@ -371,6 +395,99 @@ def tp_list(pid: str) -> list:
     return out
 
 
+# ---------------------------------------------------------------- manual test cases (written by a tester, results marked by hand)
+MAN_FILE = ROOT / "test_data" / "manual_cases.json"
+MAN_PRI = ("P1", "P2", "P3")
+MAN_TYPES = ("functional", "ui", "api", "security", "performance", "accessibility", "data", "regression", "other")
+MAN_STATUS = ("passed", "failed", "blocked", "skipped")
+
+
+def man_load() -> dict:
+    try:
+        d = json.loads(MAN_FILE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def man_save(d: dict) -> None:
+    MAN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    MAN_FILE.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def man_list(pid: str) -> list:
+    return man_load().get(pid, [])
+
+
+def _clean(v, n: int) -> str:
+    return re.sub(r"[ \t]+", " ", str(v or "")).strip()[:n]
+
+
+def man_upsert(body: dict):
+    pid = str(body.get("project") or "")
+    if not get_project(pid):
+        return None, "Unknown project"
+    title = _clean(body.get("title"), 150)
+    if len(title) < 5:
+        return None, "Give the test case a clear title (at least 5 characters)."
+    steps = [_clean(x, 300) for x in (body.get("steps") or []) if _clean(x, 300)][:30]
+    if not steps:
+        return None, "Add at least one step."
+    expected = _clean(body.get("expected"), 500)
+    if len(expected) < 3:
+        return None, "Write the expected result."
+    pri = str(body.get("priority") or "P2").upper()
+    typ = str(body.get("type") or "functional").lower()
+    if pri not in MAN_PRI or typ not in MAN_TYPES:
+        return None, "Bad priority or type."
+    tp = str(body.get("tp") or "")
+    if tp and tp not in {t["id"] for t in tp_load().get(pid, [])}:
+        tp = ""
+    data = man_load()
+    rows = data.setdefault(pid, [])
+    cid = str(body.get("id") or "")
+    row = next((r for r in rows if r["id"] == cid), None)
+    if row is None:
+        n = max([int(m.group(1)) for r in rows for m in [re.fullmatch(r"TC-MAN-(\d+)", r["id"])] if m] + [0]) + 1
+        row = {"id": f"TC-MAN-{n:03d}", "created": int(time.time()), "results": []}
+        rows.append(row)
+    row.update({"title": title, "priority": pri, "type": typ, "tp": tp, "objective": _clean(body.get("objective"), 300),
+                "preconditions": _clean(body.get("preconditions"), 300), "steps": steps, "expected": expected,
+                "updated": int(time.time())})
+    man_save(data)
+    return row, "Saved."
+
+
+def man_delete(pid: str, cid: str) -> bool:
+    data = man_load()
+    rows = data.get(pid, [])
+    keep = [r for r in rows if r["id"] != cid]
+    if len(keep) == len(rows):
+        return False
+    data[pid] = keep
+    man_save(data)
+    return True
+
+
+def man_result(body: dict):
+    pid, cid = str(body.get("project") or ""), str(body.get("id") or "")
+    status = str(body.get("status") or "")
+    note = _clean(body.get("note"), 500)
+    if status not in MAN_STATUS:
+        return None, "Pick Passed, Failed, Blocked or Skipped."
+    if status in ("failed", "blocked") and len(note) < 5:
+        return None, "Say what went wrong (at least a few words) so the bug can be understood."
+    data = man_load()
+    row = next((r for r in data.get(pid, []) if r["id"] == cid), None)
+    if row is None:
+        return None, "Test case not found."
+    row.setdefault("results", []).append({"at": int(time.time()), "status": status, "note": note})
+    row["results"] = row["results"][-20:]
+    man_save(data)
+    return row, "Result saved."
+
+
+
 def tp_upsert(body: dict):
     pid = str(body.get("project") or "")
     if not get_project(pid):
@@ -455,7 +572,11 @@ def start_run(cfg: dict):
         logf = open(LOG, "w", encoding="utf-8")
         logf.write("$ " + " ".join(args[2:]) + "\n")
         logf.flush()
-        env = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1" if ai else "0", "STUDIO_RUN": "1", **penv}
+        # Studio Demo: the three cost switches of the Run options decide this run only. They override .env, so a forgotten
+        # "=1" in .env can never spend money silently.
+        sw = ({"STUDIO_E2E_AI": "1" if cfg.get("st_ai") else "0", "STUDIO_E2E_WRITE": "1" if cfg.get("st_write") else "0",
+               "STUDIO_E2E_FULL": "1" if cfg.get("st_full") else "0"} if pid != "pdlc" else {})
+        env = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1" if ai else "0", "STUDIO_RUN": "1", **sw, **penv}
         state["proc"] = subprocess.Popen(args, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT,
                                          env={**os.environ, **env})
         logf.close()
@@ -497,7 +618,7 @@ def record_history(rows):
             except OSError:
                 shot = None
         details.append({"id": r["id"], "outcome": r["outcome"], "duration": r["duration"],
-                        "error": (r.get("error") or "")[:500], "shot": shot, "where": r.get("where")})
+                        "error": (r.get("error") or "")[:500], "shot": shot, "where": r.get("where"), "code": r.get("code"), "skip": r.get("skip")})
     count = lambda o: sum(1 for r in rows if r["outcome"] == o)
     entry = {
         "started": state["started"],
@@ -590,6 +711,7 @@ def case_info(pid, fn):
     else:
         import autogen
         files = sorted(tdir(pid).glob("test_*.py"))
+        plain = None
         c = autogen.CASES.get(fn)
         if c is None and (SUITES / pid / "catalog.py").exists():
             import importlib.util
@@ -597,8 +719,11 @@ def case_info(pid, fn):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             c = mod.CASES.get(fn)
+            plain = getattr(mod, "PLAIN", {}).get(fn)
         info = ({"id": c[0], "priority": c[1], "type": c[2], "suite": c[3], "title": c[4], "objective": c[5], "steps": c[6], "expected": c[7]}
                 if c else {"id": "", "priority": "", "type": ""})
+        if plain:
+            info["plain"] = plain
     for path in files:
         text = path.read_text(encoding="utf-8")
         for node in ast.parse(text).body:
@@ -1370,6 +1495,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, b'{"error":"not found"}')
         if path == "/api/test-projects":
             return self.js(tp_list(q.get("project") or "pdlc"))
+        if path == "/api/manual-cases":
+            return self.js(man_list(q.get("project") or "pdlc"))
         if path == "/api/prompt-lab/runs":
             LAB.mkdir(parents=True, exist_ok=True)
             out = []
@@ -1538,8 +1665,7 @@ class Handler(BaseHTTPRequestHandler):
             f = REPORTS / "control_coverage.json" if pid == "pdlc" else REPORTS / "projects" / pid / "control_coverage.json"
             return self.send(200, f.read_bytes() if f.exists() else b"{}")
         if path == "/api/live":
-            f = REPORTS / "live" / "current.json"
-            return self.send(200, f.read_bytes() if f.exists() else b"{}")
+            return self.send(200, live_state())
         if path.startswith("/reports/"):
             f = (ROOT / path.lstrip("/")).resolve()
             if REPORTS in f.parents and f.is_file():
@@ -1586,12 +1712,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/test-projects":
             row, msg = tp_upsert(body)
             return self.js({"ok": bool(row), "message": msg, "test_project": row}, 200 if row else 400)
+        if path == "/api/manual-cases":
+            row, msg = man_upsert(body)
+            return self.js({"ok": bool(row), "message": msg, "case": row}, 200 if row else 400)
+        if path == "/api/manual-cases/result":
+            row, msg = man_result(body)
+            return self.js({"ok": bool(row), "message": msg, "case": row}, 200 if row else 400)
+        if path == "/api/manual-cases/delete":
+            if not body.get("confirmed"):
+                return self.js({"ok": False, "message": "Not confirmed."}, 400)
+            return self.js({"ok": man_delete(str(body.get("project") or ""), str(body.get("id") or ""))})
         if path == "/api/test-projects/delete":
             return self.js({"ok": tp_delete(str(body.get("project") or ""), str(body.get("id") or ""))})
         if path == "/api/stop":
             p = state["proc"]
             if p is not None and p.poll() is None:
                 p.terminate()
+            live_reset()
             return self.js({"ok": True})
         if path == "/api/projects":
             p, msg = create_project(body.get("name"), body.get("url"))
@@ -1673,14 +1810,6 @@ class Handler(BaseHTTPRequestHandler):
             for sub in ("bug_reports", "history"):          # the report files and the failure screenshots of that run
                 shutil.rmtree(REPORTS / sub / str(int(started)), ignore_errors=True)
             return self.js({"ok": True, "message": "Report deleted."})
-        if path == "/api/mail-send":
-            e = entry_by_started(body.get("started", 0))
-            if not e:
-                return self.js({"ok": False, "message": "Run not found"}, 404)
-            try:
-                return self.js({"ok": True, "message": bugreport.send(e, body.get("to", ""))})
-            except Exception as ex:  # noqa: BLE001
-                return self.js({"ok": False, "message": str(ex)[:300]}, 400)
         self.send(404, b"{}")
 
 
@@ -1746,8 +1875,10 @@ def recover_orphan_run():
 
 if __name__ == "__main__":
     recover_orphan_run()
+    if not running():
+        live_reset()                               # nothing is running, so an old 'running' marker is stale
     bootstrap_seeds()
-    port = int(os.getenv("PORT", "8899"))          # Render PORT deta hai
-    host = os.getenv("HOST", "127.0.0.1")          # server par HOST=0.0.0.0
-    print(f"QA Studio running -> http://{host}:{port}   (Ctrl+C to stop)", flush=True)
+    port = int(os.getenv("PORT", "8899"))          # Render sets PORT
+    host = os.getenv("HOST", "127.0.0.1")          # on a server use HOST=0.0.0.0
+    print(f"QA Testing running -> http://{host}:{port}   (Ctrl+C to stop)", flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()

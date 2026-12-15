@@ -1,6 +1,8 @@
 """Pytest plugin: writes live results and the collected-tests JSON for the QA Testing dashboard."""
+import inspect
 import json
 import os
+import re
 import time
 
 import pytest
@@ -35,6 +37,34 @@ def pytest_collection_finish(session):
         PLAN.write_text(json.dumps({"total": len(session.items), "ts": time.time()}), encoding="utf-8")
 
 
+
+def _cost(item) -> str:
+    """What running this test can cost the platform's owners:
+    "paid"  = real AI agents or a real run (tokens / money, and often Jira, GitHub or Vercel side effects),
+    "write" = it creates data on the site (projects, users, invites) but starts no AI,
+    ""      = free: it only reads."""
+    if item.get_closest_marker("ai_e2e"):
+        return "paid"
+    reasons = " ".join(str(m.kwargs.get("reason", "")) for m in item.iter_markers("skipif"))
+    try:
+        src = inspect.getsource(item.function)
+    except (OSError, TypeError):
+        src = ""
+    if "STUDIO_E2E_AI" in reasons or "STUDIO_E2E_FULL" in reasons or "need_ai()" in src:
+        return "paid"
+    if "STUDIO_E2E_WRITE" in reasons:
+        return "write"
+    return ""
+
+
+def _costk(item) -> str:
+    """Finer kind behind _cost: "ai" (small intake calls), "full" (a real run), "write" (creates data), or ""."""
+    reasons = " ".join(str(m.kwargs.get("reason", "")) for m in item.iter_markers("skipif"))
+    if "STUDIO_E2E_FULL" in reasons:
+        return "full"
+    c = _cost(item)
+    return "ai" if c == "paid" else c
+
 @pytest.hookimpl(tryfirst=True)  # -k / -m ke deselect se PEHLE chalao, taaki list hamesha poori rahe
 def pytest_collection_modifyitems(session, config, items):
     if not STUDIO_COLLECT:
@@ -46,6 +76,8 @@ def pytest_collection_modifyitems(session, config, items):
         "markers": sorted({m.name for m in i.iter_markers() if m.name in ("smoke", "regression", "xfail", "ai_e2e", "p1", "p2", "p3")}),
         "type": next((m.name for m in i.iter_markers() if m.name in TYPE_MARKERS), ""),
         "tc": next((m.args[0] for m in i.iter_markers("tc") if m.args), ""),
+        "cost": _cost(i),
+        "costk": _costk(i),
     } for i in items]
     COLLECTED.write_text(json.dumps(data, indent=1), encoding="utf-8")
 
@@ -76,6 +108,31 @@ def _where(item):
     return w or None
 
 
+ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _code_site(call):
+    """Where in OUR code a failing test broke: file, line, function and the code line, plus the steps that led there.
+    Only frames of this project are kept (not pytest or Playwright internals)."""
+    ei = getattr(call, "excinfo", None)
+    if ei is None:
+        return None
+    frames = []
+    for entry in ei.traceback:
+        try:
+            rel = Path(str(entry.path)).resolve().relative_to(ROOT_DIR)
+        except (ValueError, OSError):
+            continue
+        if ".venv" in rel.parts or "site-packages" in rel.parts:
+            continue
+        try:
+            stmt = re.sub(r"\s+", " ", str(entry.statement)).strip()
+        except Exception:                                   # noqa: BLE001
+            stmt = ""
+        frames.append({"file": rel.as_posix(), "line": entry.lineno + 1, "func": entry.name, "code": stmt[:240]})
+    return {"exc": ei.typename, "frames": frames[-6:]} if frames else None
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     out = yield
@@ -85,7 +142,21 @@ def pytest_runtest_makereport(item, call):
             rep.where = _where(item)
         except Exception:                                   # noqa: BLE001  (never break a test run for a label)
             rep.where = None
+        try:
+            rep.code_site = _code_site(call)
+        except Exception:                                   # noqa: BLE001
+            rep.code_site = None
 
+
+
+def _skip_reason(report) -> str:
+    """Why a test did not run: the skip message, or the reason given for a known issue (xfail)."""
+    if hasattr(report, "wasxfail"):
+        return str(report.wasxfail or "Known issue: this test is expected to fail until the site is fixed.")
+    lr = report.longrepr
+    if isinstance(lr, tuple) and len(lr) == 3:
+        return str(lr[2]).replace("Skipped: ", "", 1)
+    return str(lr)[:300]
 
 def pytest_runtest_logreport(report):
     if not STUDIO_RUN:
@@ -106,8 +177,12 @@ def pytest_runtest_logreport(report):
         error = error.message if error else str(report.longrepr)[-600:]
     row = {"id": report.nodeid, "outcome": outcome, "duration": round(report.duration, 2),
            "error": error[:700], "ts": time.time()}
+    if outcome in ("skipped", "xfailed"):
+        row["skip"] = _skip_reason(report)[:400]
     if outcome == "failed" and getattr(report, "where", None):
         row["where"] = report.where
+    if outcome == "failed" and getattr(report, "code_site", None):
+        row["code"] = report.code_site
     with LIVE.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
 
@@ -162,3 +237,10 @@ def _studio_live_view(request):
     except Exception:
         pass
     _write_atomic(meta, json.dumps({"test": request.node.nodeid, "state": "idle", "ts": time.time()}).encode())
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """A run that ends early must not leave the dashboard's live view on 'running'."""
+    meta = LIVE_DIR / "current.json"
+    if STUDIO_RUN and meta.exists():
+        _write_atomic(meta, json.dumps({"state": "idle", "ts": time.time()}).encode())

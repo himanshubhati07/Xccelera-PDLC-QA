@@ -63,6 +63,7 @@ select,input[type=text]{width:100%;padding:9px 11px;border:1px solid var(--line)
 .fn .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fn .tag{font-size:10.5px;padding:1px 7px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-weight:700}
 .fn .tag.ai_e2e{background:var(--bad-soft);color:var(--bad)}
+.plainline{background:var(--brand-soft);border-left:3px solid var(--brand);padding:5px 8px;border-radius:6px;margin:3px 0}
 .fn .tag.smoke{background:var(--warn-soft);color:var(--warn)}
 .sd{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
 .sd.passed{background:var(--ok)} .sd.failed{background:var(--bad)} .sd.xfailed,.sd.skipped,.sd.xpassed{background:var(--warn)} .sd.running{background:var(--run);animation:pulse 1s infinite}
@@ -157,6 +158,7 @@ pre.code{background:var(--console);color:var(--console-ink);border-radius:12px;p
 table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:10px 18px}
 td{padding:10px 18px;border-top:1px solid var(--line);vertical-align:top}
+tr.skp{cursor:pointer} tr.skp:hover td{background:var(--warn-soft)}
 tr.fail{cursor:pointer} tr.fail:hover td{background:var(--bad-soft)}
 .badge{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;display:inline-block}
 .badge.passed{background:var(--ok-soft);color:var(--ok)} .badge.failed{background:var(--bad-soft);color:var(--bad)}
@@ -378,6 +380,60 @@ tbody tr:hover td{background:color-mix(in srgb,var(--pc) 9%,transparent)}
 #cdm .cdact{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #cdm .cdact .sbtn.dng.go{background:var(--bad);color:#fff;border-color:var(--bad)}#cdm .cdact .sbtn[disabled]{opacity:.45;cursor:not-allowed}
 .delx{color:var(--bad)!important;border-color:color-mix(in srgb,var(--bad) 45%,var(--line))!important}
+
+/* ===== manual test cases ===== */
+.mdl{position:fixed;inset:0;background:rgba(15,18,32,.6);z-index:1500;display:none;place-items:center;padding:20px}
+.mdl .mbox{background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--pc);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.35);width:min(660px,100%);max-height:92vh;overflow:auto;padding:20px 24px}
+.mbox h3{margin:0 0 2px;font-size:18px;color:var(--pc)}.mbox label{display:block;font-weight:700;font-size:12.5px;margin:12px 0 4px}
+.mbox input,.mbox select,.mbox textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
+.mbox textarea{resize:vertical}.mgrid{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px}.mact2{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.mcase{border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;background:var(--panel);margin:8px 0}
+.mcase.ok{border-left-color:var(--ok)}.mcase.bad{border-left-color:var(--bad)}.mcase.warn{border-left-color:var(--warn)}
+.mcase>summary{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;list-style:none;flex-wrap:wrap}.mcase>summary::-webkit-details-marker{display:none}
+.mcase .mid{font-weight:800;font-size:12px;color:var(--pc)}.mcase .mt{flex:1;min-width:200px;font-size:14px}
+.mpri{font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--brand-soft);color:var(--brand)}.mpri.P1{background:var(--bad-soft);color:var(--bad)}.mpri.P2{background:var(--warn-soft);color:var(--warn)}
+.mtype{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.mst{font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:99px;background:var(--line);color:var(--muted)}.mst.ok{background:var(--ok-soft);color:var(--ok)}.mst.bad{background:var(--bad-soft);color:var(--bad)}.mst.warn{background:var(--warn-soft);color:var(--warn)}
+.mbody{padding:4px 16px 14px;border-top:1px solid var(--line);display:grid;gap:10px}.mbody .ml{display:block;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--pc);margin-bottom:2px}
+.mbody ol{margin:2px 0 0;padding-left:20px}.mact{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px dashed var(--line)}.mrow{display:flex;gap:8px;flex-wrap:wrap}
+.codeloc{background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:9px 12px;margin:8px 0}
+.codeloc .cl{display:flex;gap:10px;margin:4px 0;align-items:baseline}.codeloc .cl span{min-width:62px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.codeloc code{font:12.5px/1.45 Consolas,monospace;word-break:break-all;color:var(--ink)}.codeloc button{margin-top:6px}.codeloc summary{cursor:pointer;font-size:12px;color:var(--brand);margin-top:4px}
+
+.tcm .card{width:min(980px,96vw);max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+.tcm-head{padding:16px 20px;border-bottom:1px solid var(--line);background:linear-gradient(135deg,var(--brand-soft),var(--panel))}
+.tcm-id{display:inline-block;font:700 12px/1 ui-monospace,Consolas,monospace;background:var(--brand);color:#fff;padding:4px 9px;border-radius:6px;letter-spacing:.4px}
+.tcm-title{font-size:20px;font-weight:800;margin:8px 0 10px;line-height:1.25}
+.tcm-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tcm-chip{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.tcm-chip.p1{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.tcm-chip.p2{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.tcm-chip.p3{background:var(--brand-soft);color:var(--brand);border-color:transparent}
+.tcm-body{padding:16px 20px;overflow:auto;display:grid;gap:14px}
+.tcm-sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.9px;text-transform:uppercase;color:var(--pc,var(--brand))}
+.tcm-box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;line-height:1.55}
+.tcm-box.exp{background:var(--ok-soft);border-color:transparent;color:var(--text)}
+.tcm-box.simple{background:var(--brand-soft);border-color:transparent}
+.tcm-steps{width:100%;border-collapse:collapse}
+.tcm-steps td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.tcm-steps td:first-child{width:44px;font-weight:800;color:var(--brand)}
+.tcm-steps tr:last-child td{border-bottom:0}
+.tcm-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.tcm-meta div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.tcm-meta small{display:block;color:var(--muted);font-size:10px;letter-spacing:.7px;text-transform:uppercase}
+.tcm-foot{padding:10px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;background:var(--panel)}
+
+.tag.cost-paid{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn)}
+.tag.cost-write{background:var(--brand-soft);color:var(--brand);border:1px solid var(--brand)}
+.cbadge{font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.cbadge.paid{background:var(--warn-soft);color:var(--warn)}
+.cbadge.write{background:var(--brand-soft);color:var(--brand)}
+.cbadge.free{background:var(--ok-soft);color:var(--ok)}
+.costnote{background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:8px;padding:8px 12px;font-size:12.5px;line-height:1.5;margin:6px 0 0}
+
+.stsw{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:8px}
+.stsw b{font-size:13px}.stsw small{margin-left:6px;color:var(--warn);font-weight:700}.stsw span{display:block;font-size:11.5px;color:var(--muted);line-height:1.4;margin-top:2px}
+.stsw .chips{flex:none}
 </style>
 </head>
 <body>
@@ -433,6 +489,15 @@ tbody tr:hover td{background:color-mix(in srgb,var(--pc) 9%,transparent)}
             <select id="workers" title="Tests at the same time. Use 1 on shared staging."><option value="1" selected>1 (safe)</option><option value="2">2 workers</option><option value="3">3 workers</option><option value="4">4 workers</option></select></div>
           <div style="flex:1"><label class="lbl">Retries</label>
             <select id="reruns"><option>0</option><option selected>1</option><option>2</option></select></div>
+        </div>
+        <div id="stblock" hidden>
+        <label class="lbl">Tests that cost money or write data <span style="font-weight:500">(all OFF = free and safe)</span></label>
+        <div class="stsw"><div><b>💰 AI intake tests</b><small id="st_ai_n"></small><span>Send requirements to the site's AI. About $0.01 each. No run is started.</span></div>
+          <div class="chips" id="st_ai"><button class="chip on" data-v="off">OFF</button><button class="chip" data-v="on">ON</button></div></div>
+        <div class="stsw"><div><b>✍ Tests that write data</b><small id="st_write_n"></small><span>Create projects, users or invites that stay on the site. No AI cost.</span></div>
+          <div class="chips" id="st_write"><button class="chip on" data-v="off">OFF</button><button class="chip" data-v="on">ON</button></div></div>
+        <div class="stsw"><div><b>🚀 Real full runs</b><small id="st_full_n"></small><span>Start a REAL run per workflow. Costs about $8 to $9 each and creates Jira issues, GitHub branches and live sites.</span></div>
+          <div class="chips" id="st_full"><button class="chip on" data-v="off">OFF</button><button class="chip" data-v="on">ON</button></div></div>
         </div>
         <div id="aiblock">
         <label class="lbl">AI tests <span style="font-weight:500">(real agents, costs money)</span></label>
@@ -515,17 +580,30 @@ tbody tr:hover td{background:color-mix(in srgb,var(--pc) 9%,transparent)}
 <section class="view" id="view-cases" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Test cases</h2>
   <div class="sub" id="csub">Every test of the active project in one table: filter, open the details (ⓘ), tick and run only what you need.</div>
+  <div id="casemode" style="display:flex;gap:8px;margin:12px 0 2px"><button class="chip on" data-m="auto">🤖 Automated</button><button class="chip" data-m="man">📝 Manual (0)</button></div>
+  <div id="cases-auto">
   <div class="ctiles" id="ctiles"></div>
   <div class="card" style="margin-top:14px"><div class="body">
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="cq" placeholder="Search ID or title (e.g. TC-API, login, 404)" style="flex:1;min-width:220px">
       <span id="cpri" style="display:flex;gap:6px"><button class="chip on" data-p="">All</button><button class="chip" data-p="p1">P1</button><button class="chip" data-p="p2">P2</button><button class="chip" data-p="p3">P3</button></span>
-      <select id="ctype"></select><select id="cmod"></select><select id="cstat"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
+      <select id="ctype"></select><select id="cmod"></select><select id="ccost"><option value="">Any cost</option><option value="free">✔ Free (read only)</option><option value="paid">💰 Can cost money</option><option value="write">✍ Writes data</option></select><select id="cstat"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
     </div>
     <div style="display:flex;gap:10px;align-items:center;margin:12px 0" id="cbar"><b id="cshown"></b><span style="flex:1"></span><button class="sbtn" id="caddtp">➕ Add ticked to test project</button>
       <button class="sbtn" id="csel">Tick all shown</button><button class="sbtn" id="cclr">Clear</button><button class="run-btn" id="crun" style="padding:8px 16px">▶ Run ticked</button></div>
     <div style="overflow:auto;max-height:68vh"><table id="ctab"></table></div>
   </div></div>
+  </div>
+  <div id="cases-man" hidden>
+    <div class="sub" style="margin-top:8px">Test cases you write yourself. Run them by hand, then mark <b>Passed</b>, <b>Failed</b> or <b>Blocked</b>.</div>
+    <div class="ctiles" id="mtiles"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0">
+      <input id="mq" type="text" placeholder="Search ID or title" style="flex:1;min-width:220px">
+      <select id="mstat"><option value="">Any result</option><option value="notrun">Not run</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="blocked">Blocked</option><option value="skipped">Skipped</option></select>
+      <button class="sbtn pri" id="madd">➕ Add test case</button>
+    </div>
+    <div id="mlist"></div>
+  </div>
 </section>
 <section class="view" id="view-lab" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Prompt runs</h2>
@@ -615,7 +693,6 @@ tbody tr:hover td{background:color-mix(in srgb,var(--pc) 9%,transparent)}
       <a class="sbtn" id="rhtmldl" style="text-decoration:none;display:block">⬇ Download HTML</a>
       <button class="sbtn" id="rdel" style="color:var(--bad)">🗑 Delete report</button>
       <a class="sbtn" id="rhtml" style="text-decoration:none;display:block" target="_blank">↗ Open report in new tab</a>
-      <button class="sbtn dng" id="rsend" hidden>🚀 Send now (SMTP)</button>
       <div class="note" id="rnote"></div>
     </div></div>
 </div></div>
@@ -624,6 +701,25 @@ tbody tr:hover td{background:color-mix(in srgb,var(--pc) 9%,transparent)}
     <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="lvauto" checked> Auto refresh (3 s)</label>
     <a class="sbtn" id="lvlink" target="_blank" style="text-decoration:none" href="#">Open on Studio ↗</a><button class="sbtn" id="lvclose">✕ Close</button></div>
   <div class="lvbody"><div class="lvl" id="lvleft"></div><div class="lvr"><div style="padding:10px 16px 0;font-weight:800">Live activity <span class="sub" style="font-weight:400">(newest at the bottom, scrolls by itself)</span></div><div class="lvfeed" id="lvfeed"></div></div></div></div></div>
+<div class="mdl" id="mfm"><div class="mbox">
+  <h3 id="mft">Add test case</h3>
+  <label for="mftitle">Title</label><input id="mftitle" maxlength="150" placeholder="e.g. Card is blocked after the correct OTP">
+  <div class="mgrid"><div><label for="mfpri">Priority</label><select id="mfpri"><option>P1</option><option selected>P2</option><option>P3</option></select></div>
+    <div><label for="mftype">Type</label><select id="mftype"></select></div>
+    <div><label for="mftp">Test project</label><select id="mftp"></select></div></div>
+  <label for="mfobj">Objective <span class="sub">(optional)</span></label><input id="mfobj" maxlength="300" placeholder="What does this test prove?">
+  <label for="mfpre">Before you start <span class="sub">(optional)</span></label><input id="mfpre" maxlength="300" placeholder="e.g. Logged in as admin, one project exists">
+  <label for="mfsteps">Steps <span class="sub">(one per line)</span></label><textarea id="mfsteps" rows="6" placeholder="Open the Cards screen&#10;Tap Block card&#10;Enter the 6-digit OTP"></textarea>
+  <label for="mfexp">Expected result</label><textarea id="mfexp" rows="3" maxlength="500" placeholder="The card shows Blocked and an SMS arrives within 1 minute"></textarea>
+  <div id="mferr" class="sub" style="color:var(--bad);margin-top:8px" hidden></div>
+  <div class="mact2"><button class="sbtn" id="mfno">Cancel</button><button class="sbtn pri" id="mfyes">Save test case</button></div>
+</div></div>
+<div class="mdl" id="mrm"><div class="mbox" style="width:min(480px,100%)">
+  <h3 id="mrt">Mark result</h3><div class="sub" id="mrc"></div>
+  <label for="mrnote" id="mrl">Note</label><textarea id="mrnote" rows="4" maxlength="500" placeholder="What did you see?"></textarea>
+  <div id="mrerr" class="sub" style="color:var(--bad);margin-top:8px" hidden></div>
+  <div class="mact2"><button class="sbtn" id="mrno">Cancel</button><button class="sbtn pri" id="mryes">Save result</button></div>
+</div></div>
 <div id="cdm"><div class="cdbox">
   <div class="cdsteps"><b id="cds1" class="on">1</b> ASK <b id="cds2">2</b> CONFIRM</div>
   <h3 id="cdt"></h3><div class="cdbody" id="cdb"></div>
@@ -633,6 +729,12 @@ tbody tr:hover td{background:color-mix(in srgb,var(--pc) 9%,transparent)}
 <div class="modal" id="aem"><div class="card">
   <div class="mhead"><div style="flex:1"><b id="aemtitle" style="font-size:18px">🤖 Agent engine</b><div class="sub" id="aemsub"></div></div><button class="icon-btn" id="aemclose">✕ Close</button></div>
   <div id="aembody" style="padding:14px 18px;overflow:auto"></div>
+</div></div>
+<div class="modal tcm" id="tcm"><div class="card">
+  <div class="tcm-head"><div style="display:flex;align-items:center;gap:10px"><span class="tcm-id" id="tcmid"></span><div class="sp"></div><button class="icon-btn" id="tcmclose">✕ Close</button></div>
+    <div class="tcm-title" id="tcmtitle"></div><div class="tcm-chips" id="tcmchips"></div></div>
+  <div class="tcm-body" id="tcmbody"></div>
+  <div class="tcm-foot"><button class="sbtn" id="tcmcopy">📋 Copy as text</button><button class="sbtn" id="tcmcode">&lt;/&gt; Show test code</button></div>
 </div></div>
 <div class="modal" id="fmodal"><div class="card">
   <div class="mhead"><div style="flex:1"><b id="ftitle">Generated test file</b><div class="sub" id="fsub">Plain Playwright + pytest. You can edit it, or press Regenerate on the project to rewrite it.</div></div>
@@ -1008,10 +1110,38 @@ const RULES_DATA=[
   "impact": "If it is really missing, the user cannot complete that task."
  }
 ];
+const escA=t=>esc(t).replace(/"/g,"&quot;");
+/* Python errors are not failed checks: the test script stopped on a value it did not expect */
+function pyExplain(err){
+  const e=err||"",m=e.match(/^(AttributeError|KeyError|TypeError|IndexError|NameError|UnboundLocalError|ValueError|ZeroDivisionError|JSONDecodeError)\b/);if(!m)return null;
+  const t=m[1];let a,why;
+  if(t==="AttributeError"&&(a=e.match(/'NoneType' object has no attribute '(\w+)'/)))why="A value was EMPTY (null), and the test tried to read \"."+a[1]+"\" from it.";
+  else if(t==="AttributeError")why="The test used something the data does not have: "+e.replace(/^AttributeError:\s*/,"");
+  else if(t==="KeyError")why="The data has no field "+e.replace(/^KeyError:\s*/,"")+", but the test expected it.";
+  else if(t==="IndexError")why="A list was shorter than expected, often empty.";
+  else if(t==="TypeError")why="A value was not the type the test expected (for example null or text instead of a number or object).";
+  else if(t==="JSONDecodeError"||t==="ValueError")why="The reply was not in the shape the test expected (an empty body or an error page instead of data?).";
+  else why="A mistake while the test was running: "+e;
+  return {kind:"Test crashed (not a failed check)",why,
+    simple:"The test stopped on an unexpected value, before it could check the feature.",
+    impact:"Until this is solved, this check cannot say if the feature works.",
+    fix:"Open the line under 'Where it broke' and look at the real data there. If the data may be empty, the test needs a guard (our side). If it must never be empty, tell the dev which field is empty."};
+}
+const firstLine=t=>String(t||"").split("\n").map(x=>x.trim()).filter(Boolean)[0]||"";
 function explain(err){
   const e=err||"";
+  const py=pyExplain(e);if(py)return py;
   for(const r of RULES_DATA) if(new RegExp(r.rx,"i").test(e)) return r;
-  return {kind:"Needs a look",why:"See the technical error below.",fix:"Open the screenshot / trace and reproduce manually.",simple:"",impact:""};
+  if(/^AssertionError\b/.test(e)){          // a check of the test did not hold: what the test says it FOUND
+    const found=firstLine(e.replace(/^AssertionError:\s*/,""))||"The check did not hold.";
+    return {kind:"Check failed",why:found,
+      simple:"The test looked at the product and found something different from what it expects.",
+      impact:"The feature or data may not behave the way it was agreed.",
+      fix:"Reproduce it on the product using 'Where it broke'. If the behaviour is wrong, send it to the developer with 'Copy for developers'. If it is intended, the expectation in the test must change."};
+  }
+  return {kind:"Needs a look",why:firstLine(e)||"The test failed without a message.",
+    simple:"The test stopped with the error above. It is not one of the known cases.",impact:"",
+    fix:"Use 'Where it broke' and the screenshot to reproduce it manually, then send the text with 'Copy for developers'."};
 }
 function whereBox(f){
   const w=(f&&f.where)||{}, e=((f&&f.error)||"").toLowerCase(), rows=[];
@@ -1029,12 +1159,37 @@ function whereBox(f){
   if(how) rows.push(`<div style="margin-top:4px"><b>See it yourself:</b> ${how}</div>`);
   return rows.length?`<div class="w3" style="background:var(--accent-soft,#eef4ff);border-radius:8px;padding:8px 10px;margin:6px 0">${rows.join("")}</div>`:"";
 }
+const tcCache={};
+async function fillTcInfo(){
+  for(const el of $$(".tcinfo:not([data-done])")){
+    el.dataset.done="1";const fn=el.dataset.tcfn,k=el.dataset.tcproj+"|"+fn;let c=tcCache[k];
+    if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(el.dataset.tcproj)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}
+    if(c)el.innerHTML=`<div><b>Test case:</b> ${esc(c.id||"")} ${esc(c.title||"")} <span class="sub">· ${esc(c.priority||"")} ${esc(c.type||"")}</span></div>${c.plain?`<div class="plainline"><b>In simple words:</b> ${esc(c.plain)}</div>`:""}${c.objective?`<div><b>What it checks:</b> ${esc(c.objective)}</div>`:""}${c.expected?`<div><b>Expected:</b> ${esc(c.expected)}</div>`:""}`;
+  }
+}
+new MutationObserver(()=>{clearTimeout(window._tcT);window._tcT=setTimeout(fillTcInfo,150)}).observe(document.body,{childList:true,subtree:true});
+function codeBox(f){
+  const c=f&&f.code;let fr=(c&&c.frames)||[];
+  if(!fr.length&&f&&/::/.test(f.id||"")){           // older run: the line was not recorded, but the test and file are known
+    const p=f.id.split("::");fr=[{file:p[0],line:"",func:p[1].split("[")[0],code:"",old:1}];
+  }
+  if(!fr.length)return"";const L=fr[fr.length-1];
+  const txt=`Test: ${f.id||""}\nError: ${firstLine(f.error)||""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
+  return `<div class="w3 codeloc"><b>📍 Where it broke</b>
+    <div class="cl"><span>Function</span><code>${esc(L.func)}()</code></div>
+    <div class="cl"><span>File</span><code>${esc(L.file)}${L.line?" · line "+L.line:""}</code></div>
+    ${L.code?`<div class="cl"><span>Code</span><code>${esc(L.code)}</code></div>`:`<div class="cl"><span>Line</span><span class="sub" style="text-transform:none;letter-spacing:0;font-weight:400">not saved for this older run. Search the function name in the file, or run the test again.</span></div>`}
+    ${fr.length>1?`<details><summary>How it got there (${fr.length} steps)</summary>${fr.map((x,i)=>`<div class="cl"><span>${i+1}</span><code>${esc(x.file)}:${x.line} · ${esc(x.func)}()</code></div>`).join("")}</details>`:""}
+    <button class="sbtn" data-copyfail="${escA(txt)}">📋 Copy for developers</button></div>`;
+}
 function whyBox(err,f){
-  const x=explain(err), soft=/Tool issue|test issue|Setup issue/.test(x.kind);
+  const x=explain(err), soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
   const col=soft?"var(--warn)":"var(--bad)", bg=soft?"var(--warn-soft)":"var(--bad-soft)";
   return `<div class="why"><span class="kind" style="color:${col};background:${bg}">${esc(x.kind)}</span>
     <div class="w1">${esc(x.why)}</div>
+    ${f&&f.id&&/::/.test(f.id)?`<div class="w3 tcinfo" data-tcfn="${esc(f.id.split("::")[1].split("[")[0])}" data-tcproj="${esc(active)}"></div>`:""}
     ${whereBox(f||{error:err})}
+    ${codeBox(f)}
     ${x.simple?`<div class="w3"><b>In simple words:</b> ${esc(x.simple)}</div>`:""}
     ${x.impact?`<div class="w3"><b>Why it matters:</b> ${esc(x.impact)}</div>`:""}
     <div class="w2">👉 <b>Next step:</b> ${esc(x.fix)}</div>
@@ -1058,7 +1213,7 @@ function showView(v){
   renderProjStrip(v);
   try{history.replaceState(null,"","#"+v)}catch(e){}   // remember this screen in the address bar
   $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v||(v==="flow"&&n.dataset.view==="lab")));
-  if(v==="projects")loadProjects();if(v==="overview")loadOverview();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="flow")loadFlow();if(v==="lab"){labInit();loadAiUsage()}if(v==="reports")loadReports();
+  if(v==="projects")loadProjects();if(v==="overview")loadOverview();if(v==="cases"){loadCases();manLoad();setCaseMode(caseMode)}if(v==="summary")loadSummary();if(v==="flow")loadFlow();if(v==="lab"){labInit();loadAiUsage()}if(v==="reports")loadReports();
 }
 $$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
 
@@ -1088,8 +1243,10 @@ async function projAction(a,id){
 }
 $("#projbar").onclick=e=>{const b=e.target.closest("[data-a]");if(b)projAction(b.dataset.a,b.dataset.id)};
 
-const PCOL=[["#4c55d6","#7552d8"],["#1387a6","#2f6bd0"],["#139a6e","#14908a"],["#cf7a14","#d24a3a"],["#cc3a83","#8a44cc"],["#6a4fd8","#4a45c4"],["#13857c","#1387a6"],["#b83a58","#d9622a"]];
-function projPal(id){let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return PCOL[h%PCOL.length]}
+// New projects get cool, calm hues so they never look like an error (red stays for failures).
+const PCOL=[["#4c55d6","#7552d8"],["#1387a6","#2f6bd0"],["#139a6e","#14908a"],["#2f6bd0","#5a4fd0"],["#8a44cc","#5b4bd6"],["#6a4fd8","#4a45c4"],["#13857c","#1387a6"],["#1f7fb8","#3a5fc8"]];
+const PCOL_FIXED={pdlc:["#c96a12","#e3922c"]};   // the built-in PDLC project keeps a warm orange of its own
+function projPal(id){if(PCOL_FIXED[id])return PCOL_FIXED[id];let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return PCOL[h%PCOL.length]}
 function applyProjColor(){const [a,b]=projPal(active),r=document.documentElement.style;r.setProperty("--pc",a);r.setProperty("--pc2",b)}
 function initials(n){const w=String(n||"?").replace(/[^A-Za-z0-9 ]/g," ").split(/\s+/).filter(Boolean);return ((w[0]||"?")[0]+((w[1]||w[0]||"")[1]||"")).toUpperCase()}
 const TAB_NAME={overview:"Overview",run:"Test runs",projects:"All projects",cases:"Test cases",lab:"Prompt runs",summary:"Summary",flow:"Prompt runs",reports:"Bug reports"};
@@ -1135,7 +1292,8 @@ function setActive(id,reload=true){
   $("#projsel").value=id;$("#actname").textContent=p.name;$("#acturl").textContent=p.url;applyProjColor();
   try{$("#target").textContent=new URL(p.url).host}catch(e){$("#target").textContent=p.url}
   $("#aiblock").style.display=id==="pdlc"?"":"none";
-  renderProjBar();applyProjectTabs();loadTPs().then(()=>{const on=($(".nav.on")||{}).dataset;if(on&&on.view==="overview")loadOverview()});refreshRcnt();last=null;lastSig="";selected.clear();if(!$("#view-cases").hidden)loadCases();
+  $("#stblock").hidden=id!=="studio-demo";refreshStBlock();
+  renderProjBar();applyProjectTabs();loadTPs().then(()=>{const on=($(".nav.on")||{}).dataset;if(on&&on.view==="overview")loadOverview()});refreshRcnt();last=null;lastSig="";selected.clear();if(!$("#view-cases").hidden){loadCases();manLoad()}
   {const on=($(".nav.on")||{}).dataset;if(on)renderProjStrip(on.view);}
   if(!$("#view-summary").hidden)loadSummary();if(!$("#view-reports").hidden)loadReports();
   if(!$("#pane-history").hidden)loadHistory();if(!$("#pane-coverage").hidden)loadCoverage();
@@ -1195,9 +1353,7 @@ async function openReport(started){
   $("#rframe").srcdoc=d.html;if(!$("#rto").value)$("#rto").value=d.mail.to||"";
   $("#reml").href=d.urls.eml;$("#rhtml").href=d.urls.html;updateMailto();
   [["rpdf","pdf"],["rmd","md"],["rhtmldl","html"]].forEach(([id,fmt])=>$("#"+id).href="/api/report-file?started="+encodeURIComponent(started)+"&fmt="+fmt);
-  $("#rsend").hidden=!d.mail.configured;
-  $("#rnote").textContent=d.mail.configured?`One-click send is on (from ${d.mail.from}). The mail goes out only when you press “Send now”.`
-    :"One-click send is off. Use “Open in my mail app”, or download the .eml and double-click it (it opens as a ready draft with screenshots). To enable Send, add SMTP_HOST, MAIL_FROM… to .env.";
+  $("#rnote").textContent="Use “Open in my mail app”, or download the .eml and double-click it (it opens as a ready draft with screenshots).";
 }
 $("#rclose").onclick=()=>$("#rmodal").style.display="none";
 $("#rshort").onclick=async()=>{
@@ -1213,13 +1369,6 @@ async function deleteReport(started){
   loadReports();refreshRcnt();if(typeof loadHistory==="function")loadHistory();return true;
 }
 $("#rdel").onclick=async()=>{if(lastStarted&&await deleteReport(lastStarted)){$("#rmodal").style.display="none";curReport=null}};
-$("#rsend").onclick=async()=>{
-  const to=$("#rto").value.trim();if(!to)return alert("Add at least one recipient.");
-  if(!confirm(`Send this bug report to:\n${to}\n\nIt contains test failures and screenshots of the site.`))return;
-  $("#rnote").textContent="Sending…";
-  const r=await fetch("/api/mail-send",{method:"POST",body:JSON.stringify({started:curReport&&lastStarted,to})});const d=await r.json();
-  $("#rnote").textContent=(d.ok?"✔ ":"✖ ")+d.message;
-};
 let lastStarted=null;
 $("#bnopen").onclick=()=>{lastStarted=bannerStarted;openReport(bannerStarted)};
 $("#rpt").onclick=()=>{if(!last||!last.started)return alert("Run tests first, then open the report.");lastStarted=last.started;openReport(last.started)};
@@ -1387,7 +1536,9 @@ async function loadAiUsage(){
     <div class="cols"><div><h4>By model</h4>${bars(d.by_model,mx,mt_)}<div class="sub">${esc(d.recent_note||"")}</div></div><div><h4>By tier</h4>${bars(d.by_tier,mt)}</div><div><h4>${d.source==="studio"?"By kind of call":"By agent"}</h4>${bars(d.by_what,mw)}</div></div>
     ${jobs}<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Latest calls</summary><table style="margin-top:6px"><thead><tr><th>Time</th><th>Model</th><th>Tier</th><th>What</th><th style="text-align:right">Cost</th></tr></thead><tbody>${rec||'<tr><td colspan="5">None</td></tr>'}</tbody></table></details>`;
 }
-document.addEventListener("click",e=>{if(e.target.closest("[data-aiem]"))return openAgentEngine();if(e.target.closest("[data-aiuref]"))loadAiUsage();const r=e.target.closest("[data-aiurow]");if(r){aiuKey=r.dataset.aiurow;loadAiUsage()}});
+document.addEventListener("click",e=>{const cp=e.target.closest("[data-copyfail]");if(cp){const t=cp.dataset.copyfail,done=ok=>{cp.textContent=ok?"✔ Copied":"Copy failed"},old=()=>{const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand("copy")}catch(x){}a.remove();done(ok)};
+    (navigator.clipboard?navigator.clipboard.writeText(t).then(()=>done(true),old):Promise.resolve(old()));return}
+  if(e.target.closest("[data-aiem]"))return openAgentEngine();if(e.target.closest("[data-aiuref]"))loadAiUsage();const r=e.target.closest("[data-aiurow]");if(r){aiuKey=r.dataset.aiurow;loadAiUsage()}});
 /* two-step delete: step 1 says what goes away, step 2 needs the word typed */
 function confirmDelete(o){
   return new Promise(res=>{
@@ -1408,6 +1559,58 @@ function confirmDelete(o){
     document.addEventListener("keydown",key);draw();m.style.display="grid";
   });
 }
+/* ===== manual test cases: write them, run by hand, mark the result ===== */
+let mcases=[],caseMode="auto";try{caseMode=localStorage.getItem("qs_casemode")||"auto"}catch(e){}
+const MST={passed:["Passed","ok"],failed:["Failed","bad"],blocked:["Blocked","warn"],skipped:["Skipped",""],notrun:["Not run",""]};
+const MTYPES=["functional","ui","api","security","performance","accessibility","data","regression","other"];
+const mLast=c=>{const r=(c.results||[]).slice(-1)[0];return r?r.status:"notrun"};
+const mVis=()=>mcases.filter(c=>!activeTP||c.tp===activeTP);
+async function manLoad(){
+  try{mcases=await (await fetch("/api/manual-cases?project="+encodeURIComponent(active))).json()}catch(e){mcases=[]}
+  if(!Array.isArray(mcases))mcases=[];manDraw()}
+function setCaseMode(m){caseMode=m;try{localStorage.setItem("qs_casemode",m)}catch(e){}
+  $("#cases-auto").hidden=m!=="auto";$("#cases-man").hidden=m!=="man";$$("#casemode .chip").forEach(b=>b.classList.toggle("on",b.dataset.m===m))}
+function manSummaryCard(){const all=mVis();if(!all.length)return"";const n=s=>all.filter(c=>mLast(c)===s).length,bad=all.filter(c=>["failed","blocked"].includes(mLast(c)));
+  return `<div class="card"><h2>Manual test cases (${all.length})</h2><div class="body"><div class="mrow"><span class="mst ok">Passed ${n("passed")}</span><span class="mst bad">Failed ${n("failed")}</span><span class="mst warn">Blocked ${n("blocked")}</span><span class="mst">Not run ${n("notrun")}</span></div>${bad.length?`<table style="margin-top:8px"><thead><tr><th>Case</th><th>Result</th><th>What went wrong</th></tr></thead><tbody>`+bad.map(c=>{const r=c.results.slice(-1)[0];return `<tr><td><b>${esc(c.id)}</b> ${esc(c.title)}</td><td>${MST[r.status][0]}</td><td class="sub">${esc(r.note||"")}</td></tr>`}).join("")+"</tbody></table>":'<div class="sub" style="margin-top:8px">No failed or blocked manual cases.</div>'}</div></div>`}
+function manDraw(){
+  const all=mVis(),n=s=>all.filter(c=>mLast(c)===s).length,chip=$('#casemode [data-m="man"]');if(chip)chip.textContent="📝 Manual ("+all.length+")";
+  $("#mtiles").innerHTML=[["Total",all.length,""],["Passed",n("passed"),"ok"],["Failed",n("failed"),"bad"],["Blocked",n("blocked"),""],["Not run",n("notrun"),""]].map(x=>`<div class="ctile ${x[2]}"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("");
+  const q=($("#mq").value||"").toLowerCase(),st=$("#mstat").value,open=new Set($$("#mlist .mcase[open]").map(d=>d.dataset.id));
+  const rows=all.filter(c=>(!q||(c.id+" "+c.title).toLowerCase().includes(q))&&(!st||mLast(c)===st)).slice().reverse();
+  $("#mlist").innerHTML=rows.length?rows.map(c=>{const m=MST[mLast(c)],tpn=(tps.find(t=>t.id===c.tp)||{}).name;
+    const hist=(c.results||[]).slice(-5).reverse().map(r=>`<div class="sub">${MST[r.status][0]} · ${new Date(r.at*1000).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})}${r.note?" · "+esc(r.note):""}</div>`).join("");
+    return `<details class="mcase ${m[1]}" data-id="${esc(c.id)}" ${open.has(c.id)?"open":""}><summary><span class="mid">${esc(c.id)}</span><span class="mpri ${esc(c.priority)}">${esc(c.priority)}</span><span class="mtype">${esc(c.type)}</span><b class="mt">${esc(c.title)}</b>${tpn?`<span class="sub">🎯 ${esc(tpn)}</span>`:""}<span class="mst ${m[1]}">${m[0]}</span></summary>
+      <div class="mbody">${c.objective?`<div><span class="ml">Objective</span>${esc(c.objective)}</div>`:""}${c.preconditions?`<div><span class="ml">Before you start</span>${esc(c.preconditions)}</div>`:""}
+      <div><span class="ml">Steps</span><ol>${c.steps.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol></div><div><span class="ml">Expected result</span>${esc(c.expected)}</div>${hist?`<div><span class="ml">History</span>${hist}</div>`:""}
+      <div class="mact"><b class="sub">Mark result:</b><button class="sbtn" data-mr="passed">✔ Passed</button><button class="sbtn dng" data-mr="failed">✖ Failed</button><button class="sbtn" data-mr="blocked">⛔ Blocked</button><button class="sbtn" data-mr="skipped">⏭ Skipped</button><span style="flex:1"></span><button class="sbtn" data-medit="1">✎ Edit</button><button class="sbtn delx" data-mdel="1">🗑 Delete</button></div></div></details>`}).join("")
+    :`<div class="card empty"><b>${all.length?"No case matches":"No manual test cases yet"}</b>${all.length?"Change the search or the result filter.":"Press <b>➕ Add test case</b> to write the first one."}</div>`;
+}
+async function mfOpen(c){
+  try{await loadTPs()}catch(e){}
+  $("#mft").textContent=c?"Edit "+c.id:"Add test case";$("#mftype").innerHTML=MTYPES.map(t=>`<option>${t}</option>`).join("");
+  $("#mftp").innerHTML='<option value="">Whole project</option>'+tps.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  $("#mftitle").value=c?c.title:"";$("#mfpri").value=c?c.priority:"P2";$("#mftype").value=c?c.type:"functional";$("#mftp").value=c?(c.tp||""):(activeTP||"");
+  $("#mfobj").value=c?c.objective:"";$("#mfpre").value=c?c.preconditions:"";$("#mfsteps").value=c?c.steps.join("\n"):"";$("#mfexp").value=c?c.expected:"";
+  $("#mferr").hidden=true;$("#mfm").dataset.id=c?c.id:"";$("#mfm").style.display="grid";setTimeout(()=>$("#mftitle").focus(),30)}
+function mrOpen(c,status){
+  const need=status==="failed"||status==="blocked",L={passed:"Passed",failed:"Failed",blocked:"Blocked",skipped:"Skipped"}[status];
+  $("#mrt").textContent="Mark as "+L;$("#mrc").textContent=c.id+" · "+c.title;$("#mrl").innerHTML=need?"What went wrong? <span style='color:var(--bad)'>required</span>":"Note <span class='sub'>(optional)</span>";
+  $("#mrnote").value="";$("#mrerr").hidden=true;$("#mrm").dataset.id=c.id;$("#mrm").dataset.st=status;$("#mrm").style.display="grid";setTimeout(()=>$("#mrnote").focus(),30)}
+async function mPost(path,body){const r=await fetch(path,{method:"POST",body:JSON.stringify({project:active,...body})});return r.json().catch(()=>({ok:false,message:"Server error"}))}
+$("#casemode").onclick=e=>{const b=e.target.closest("[data-m]");if(b)setCaseMode(b.dataset.m)};
+$("#mq").oninput=manDraw;$("#mstat").onchange=manDraw;$("#madd").onclick=()=>mfOpen(null);
+$("#mfno").onclick=()=>$("#mfm").style.display="none";$("#mrno").onclick=()=>$("#mrm").style.display="none";
+$("#mfyes").onclick=async()=>{const d=await mPost("/api/manual-cases",{id:$("#mfm").dataset.id||undefined,title:$("#mftitle").value,priority:$("#mfpri").value,type:$("#mftype").value,tp:$("#mftp").value,objective:$("#mfobj").value,preconditions:$("#mfpre").value,steps:$("#mfsteps").value.split("\n"),expected:$("#mfexp").value});
+  if(!d.ok){$("#mferr").textContent=d.message||"Could not save.";$("#mferr").hidden=false;return}
+  $("#mfm").style.display="none";await manLoad();if(!$("#view-overview").hidden)loadOverview()};
+$("#mryes").onclick=async()=>{const d=await mPost("/api/manual-cases/result",{id:$("#mrm").dataset.id,status:$("#mrm").dataset.st,note:$("#mrnote").value});
+  if(!d.ok){$("#mrerr").textContent=d.message||"Could not save.";$("#mrerr").hidden=false;return}
+  $("#mrm").style.display="none";manLoad()};
+$("#mlist").onclick=async e=>{const det=e.target.closest(".mcase");if(!det)return;const c=mcases.find(x=>x.id===det.dataset.id);if(!c)return;
+  const r=e.target.closest("[data-mr]");if(r){const st=r.dataset.mr;if(st==="failed"||st==="blocked")return mrOpen(c,st);if(st==="skipped")return mrOpen(c,st);await mPost("/api/manual-cases/result",{id:c.id,status:st});return manLoad()}
+  if(e.target.closest("[data-medit]"))return mfOpen(c);
+  if(e.target.closest("[data-mdel]")&&await confirmDelete({title:"Delete test case "+c.id+"?",what:"test case "+c.id,word:"DELETE",lines:["The steps, expected result and all marked results"]})){await mPost("/api/manual-cases/delete",{id:c.id,confirmed:true});manLoad()}};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#mfm").style.display="none";$("#mrm").style.display="none"}});
 function aemClose(){$("#aem").style.display="none"}
 async function openAgentEngine(){
   const m=$("#aem");m.style.display="grid";$("#aembody").innerHTML='<div class="sub">Reading the agents’ work from the site… (up to 15 seconds)</div>';
@@ -1486,7 +1689,7 @@ let testsFor="";
 async function loadOverview(){
   const box=$("#ovbody"),p=curProj();
   box.innerHTML='<div class="empty"><b>Loading '+esc(p.name)+'...</b></div>';
-  await loadTPs();
+  await loadTPs();await manLoad();
   let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
   const scoped=h.filter(tpOk),last=scoped[scoped.length-1];
   const rate=r=>(r.passed+r.failed)?Math.round(r.passed/(r.passed+r.failed)*100):null;
@@ -1507,7 +1710,7 @@ async function loadOverview(){
       <div><h2 style="margin:0;font-size:26px;letter-spacing:-.5px">${esc(p.name)}</h2><div class="sub">${esc(p.url)}${t?` · showing test project <b>${esc(t.name)}</b>`:" · whole project"}</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="run-btn" data-go="run" style="padding:10px 18px">▶ Run tests</button><button class="sbtn" data-go="cases">📋 Test cases</button>${special}</div></div>
     <div class="ov-kpis">
-      ${kpi("info",nTests===null?"…":nTests,"Test cases",t&&t.cases.length?t.cases.length+" in this test project":"in this project")}
+      ${kpi("info",nTests===null?"…":nTests,"Test cases",(t&&t.cases.length?t.cases.length+" in this test project":"in this project")+(mVis().length?" · "+mVis().length+" manual":""))}
       ${kpi("vio",scoped.length,"Runs",tps.length+" test project(s)")}
       ${kpi(rt===null?"":rt===100?"good":"bad",rt===null?"-":rt+"%","Last pass rate",last?ago(last.started):"no run yet")}
       ${kpi(bugs?"bad":"good",bugs,"Open issues",bugs?"from the last run":"nothing failing")}
@@ -1606,26 +1809,22 @@ $$(".filters .chip").forEach(c=>c.onclick=()=>{$$(".filters .chip").forEach(x=>x
 async function loadTests(){
   const raw=await (await fetch("/api/tests?project="+encodeURIComponent(active))).json(), seen=new Set();
   tests=raw.filter(t=>{const k=t.id.replace(/\[(chromium|firefox|webkit)-?/,"[");if(seen.has(k))return false;seen.add(k);return true});
+  if(typeof refreshStBlock==="function")refreshStBlock();
   const mods={};
-  tests.forEach(t=>{const f=fnOf(t.id);((mods[t.module]??={})[f]??={n:0,markers:t.markers,tc:t.tc}).n++});
+  tests.forEach(t=>{const f=fnOf(t.id);((mods[t.module]??={})[f]??={n:0,markers:t.markers,tc:t.tc,cost:t.cost||""}).n++});
   const box=$("#explorer"); box.innerHTML="";
   Object.entries(mods).forEach(([m,fns])=>{
     const total=Object.values(fns).reduce((a,b)=>a+b.n,0);
     const el=document.createElement("div");el.className="mod";
     el.innerHTML=`<div class="mod-h"><input type="checkbox" data-mod="${m}"> ${m==="ai_e2e"?"AI E2E (paid)":m.replace(/_/g," ")}<small>${total} tests</small></div>`+
-      Object.entries(fns).map(([f,v])=>`<label class="fn" data-q="${f} ${m}"><input type="checkbox" data-fn="${f}" data-mod="${m}"><span class="sd" data-sd="${f}"></span><button class="info" data-info="${f}" title="What does this test do? (steps, expected result, code)" style="border:0;background:none;cursor:pointer;color:var(--accent,#4f5ce0);font-size:14px;padding:0 4px">ⓘ</button><span class="nm" title="${f}">${v.tc?`<small style="color:var(--muted);font-weight:700">${esc(v.tc)}</small> `:""}${pretty(f)}${v.n>1?` <small style="color:var(--muted)">×${v.n}</small>`:""}</span>${v.markers.filter(x=>x!=="xfail").map(x=>`<span class="tag ${x}">${x==="ai_e2e"?"AI ₹ paid":/^p[123]$/.test(x)?x.toUpperCase():x}</span>`).join("")}${v.markers.includes("xfail")?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</label>`).join("");
+      Object.entries(fns).map(([f,v])=>`<label class="fn" data-q="${f} ${m}"><input type="checkbox" data-fn="${f}" data-mod="${m}"><span class="sd" data-sd="${f}"></span><button class="info" data-info="${f}" title="What does this test do? (steps, expected result, code)" style="border:0;background:none;cursor:pointer;color:var(--accent,#4f5ce0);font-size:14px;padding:0 4px">ⓘ</button><span class="nm" title="${f}">${v.tc?`<small style="color:var(--muted);font-weight:700">${esc(v.tc)}</small> `:""}${pretty(f)}${v.n>1?` <small style="color:var(--muted)">×${v.n}</small>`:""}</span>${v.markers.filter(x=>x!=="xfail").map(x=>`<span class="tag ${x}">${x==="ai_e2e"?"AI ₹ paid":/^p[123]$/.test(x)?x.toUpperCase():x}</span>`).join("")}${v.markers.includes("xfail")?'<span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}${v.cost?`<span class="tag cost-${v.cost}" title="${esc(COSTWHY[v.cost])}">${v.cost==="paid"?"💰 paid":"✍ writes"}</span>`:""}</label>`).join("");
     box.appendChild(el);
   });
   box.onclick=async e=>{
     const b=e.target.closest("[data-info]");if(!b)return;e.preventDefault();e.stopPropagation();
     const r=await fetch("/api/test-case?project="+encodeURIComponent(active)+"&fn="+encodeURIComponent(b.dataset.info));
     if(!r.ok)return alert("No details found for this test.");const c=await r.json();
-    const L=[(c.id?c.id+"  -  ":"")+c.title,"=".repeat(60),"Priority : "+(c.priority||"-")+"      Type : "+(c.type||"-")+(c.suite?"      Suite : "+c.suite:""),
-      "File     : "+(c.file||"-"),"","WHAT IT CHECKS",c.objective||"(no description yet)"];
-    if(c.steps&&c.steps.length){L.push("","STEPS");c.steps.forEach((s,i)=>L.push(" "+(i+1)+". "+s))}
-    if(c.expected)L.push("","EXPECTED RESULT",c.expected);
-    L.push("","THE TEST CODE (read-only)","-".repeat(60),c.code||"");
-    $("#ftitle").textContent=(c.id||"Test")+" - what this test does";$("#fsub").textContent=active==="pdlc"?"Hand-written test (read-only here). Edit it in the tests/ folder, then regenerate the catalogue with: python -m utils.test_catalog":"Plain Playwright + pytest. You can edit the file, or use Check for changes to update the site data.";$("#fcode").textContent=L.join(String.fromCharCode(10));$("#fmodal").style.display="grid";
+    tcSheet(c,b.dataset.info);
   };
   box.onchange=e=>{
     const i=e.target;
@@ -1642,13 +1841,18 @@ $("#csv").onclick=()=>{if(!last||!last.results.length)return alert("Run tests fi
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));a.download="qa-results.csv";a.click()};
 
 // ---- Test cases table view
+
+const COSTTXT={paid:"Can cost real money",write:"Writes data on the site",free:"Free (read only)"};
+const COSTWHY={paid:"Uses real AI agents or starts a real run. This spends the owner's AI tokens and money, and can create Jira issues, GitHub branches and live sites. It stays skipped until the AI switch is turned on.",write:"Creates data on the site (projects, users or invites) that stays there. It spends no AI money. It stays skipped until the write switch is turned on."};
+const costBadge=c=>`<span class="cbadge ${c||"free"}" title="${esc(COSTWHY[c]||"Only reads from the site. No cost.")}">${c==="paid"?"💰 paid":c==="write"?"✍ writes":"✔ free"}</span>`;
+const costOf=fn=>{const t=(typeof tests!=="undefined"?tests:[]).find(x=>fnOf(x.id)===fn);return t&&t.cost||""};
 let cRows=[], cPri="";
 const TYPENAME=t=>!t?"-":t==="api"?"API":t==="seo"?"SEO":t.replace(/_/g," ").replace(/^./,c=>c.toUpperCase());
 const NOTTYPE=new Set(["smoke","regression","ai_e2e","xfail","p1","p2","p3","tc"]);
 async function loadCases(){
   await loadTests();
   const byFn={};
-  tests.forEach(t=>{const f=fnOf(t.id);const r=byFn[f]??={fn:f,module:t.module,tc:t.tc||"",pri:(t.markers.find(x=>/^p[123]$/.test(x))||"").toUpperCase(),type:t.type||"",ai:t.markers.includes("ai_e2e"),bug:t.markers.includes("xfail"),n:0};r.n++});
+  tests.forEach(t=>{const f=fnOf(t.id);const r=byFn[f]??={fn:f,module:t.module,tc:t.tc||"",pri:(t.markers.find(x=>/^p[123]$/.test(x))||"").toUpperCase(),type:t.type||"",ai:t.markers.includes("ai_e2e"),bug:t.markers.includes("xfail"),cost:t.cost||"",n:0};r.n++});
   cRows=Object.values(byFn).sort((a,b)=>(a.tc||"~").localeCompare(b.tc||"~")||a.fn.localeCompare(b.fn));
   {const t=curTP();if(t&&t.cases&&t.cases.length){const set=new Set(t.cases);cRows=cRows.filter(r=>set.has(r.fn))}}
   const opt=(id,all,vals)=>{const el=$(id),cur=el.value;el.innerHTML=`<option value="">${all}</option>`+[...new Set(vals)].filter(Boolean).sort().map(v=>`<option>${esc(v)}</option>`).join("");el.value=cur};
@@ -1661,21 +1865,53 @@ function caseStatus(fn){
 }
 function caseFiltered(){
   const q=$("#cq").value.toLowerCase(),ty=$("#ctype").value,mo=$("#cmod").value,st=$("#cstat").value;
-  return cRows.filter(r=>(!q||(r.tc+" "+r.fn+" "+pretty(r.fn)).toLowerCase().includes(q))&&(!cPri||r.pri.toLowerCase()===cPri)&&(!ty||r.type===ty)&&(!mo||r.module===mo)&&(!st||caseStatus(r.fn)===st));
+  return cRows.filter(r=>(!q||(r.tc+" "+r.fn+" "+pretty(r.fn)).toLowerCase().includes(q))&&(!cPri||r.pri.toLowerCase()===cPri)&&(!ty||r.type===ty)&&(!mo||r.module===mo)&&(!st||caseStatus(r.fn)===st)&&(!$("#ccost").value||(r.cost||"free")===$("#ccost").value));
 }
+
+let tcCur=null;
+function tcSheet(c,fn){
+  tcCur={c,fn};
+  const st=(typeof caseStatus==="function")?caseStatus(fn):"none";
+  const stTxt={passed:"Passed (last run)",failed:"Failed (last run)",skipped:"Skipped (last run)",none:"Not run yet"}[st]||"Not run yet";
+  const pr=(c.priority||"").toLowerCase();
+  $("#tcmid").textContent=c.id||"NO ID";
+  $("#tcmtitle").textContent=c.title||fn;
+  $("#tcmchips").innerHTML=(c.priority?`<span class="tcm-chip ${pr}">${esc(c.priority)} · ${({P1:"Critical",P2:"High",P3:"Medium"})[c.priority]||""}</span>`:"")+
+    (c.type?`<span class="tcm-chip">${esc(c.type)}</span>`:"")+(c.suite?`<span class="tcm-chip">${esc(c.suite)}</span>`:"")+
+    `<span class="tcm-chip" style="${st==="passed"?"background:var(--ok-soft);color:var(--ok)":st==="failed"?"background:var(--bad-soft);color:var(--bad)":""}">${stTxt}</span>`;
+  const sec=(h,html)=>html?`<div class="tcm-sec"><h4>${h}</h4>${html}</div>`:"";
+  const steps=(c.steps&&c.steps.length)?`<table class="tcm-steps tcm-box" style="padding:4px 6px">${c.steps.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x)}</td></tr>`).join("")}</table>`:"";
+  $("#tcmbody").innerHTML=
+    `<div class="tcm-meta"><div><small>Test case ID</small><b>${esc(c.id||"-")}</b></div><div><small>Priority</small><b>${esc(c.priority||"-")}</b></div><div><small>Type</small><b>${esc(c.type||"-")}</b></div><div><small>Suite</small><b>${esc(c.suite||"-")}</b></div><div><small>Cost to run</small><b>${costBadge(costOf(fn))}</b></div><div style="grid-column:1/-1"><small>File</small><b style="font-weight:600;word-break:break-all">${esc(c.file||"-")}</b></div></div>`+
+    (costOf(fn)?`<div class="costnote"><b>${COSTTXT[costOf(fn)]}.</b> ${esc(COSTWHY[costOf(fn)])}</div>`:"")+
+    sec("In simple words",c.plain?`<div class="tcm-box simple">${esc(c.plain)}</div>`:"")+
+    sec("Objective",`<div class="tcm-box">${esc(c.objective||"(no description yet)")}</div>`)+
+    sec("Preconditions",c.preconditions?`<div class="tcm-box">${esc(c.preconditions)}</div>`:"")+
+    sec("Test steps",steps)+
+    sec("Expected result",c.expected?`<div class="tcm-box exp">${esc(c.expected)}</div>`:"")+
+    `<details class="tcm-sec"><summary style="cursor:pointer;font-size:11px;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);font-weight:700">Test code (read-only, for developers)</summary><pre class="code" style="max-height:300px;overflow:auto;margin-top:8px">${esc(c.code||"")}</pre></details>`;
+  $("#tcm").style.display="grid";
+}
+$("#tcmclose").onclick=()=>$("#tcm").style.display="none";
+$("#tcm").addEventListener("click",e=>{if(e.target.id==="tcm")$("#tcm").style.display="none"});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#tcm").style.display==="grid")$("#tcm").style.display="none"});
+$("#tcmcopy").onclick=()=>{if(!tcCur)return;const c=tcCur.c;
+  const t=[(c.id||"")+" - "+(c.title||""),"Priority: "+(c.priority||"-")+" | Type: "+(c.type||"-")+" | Suite: "+(c.suite||"-"),"",...(c.plain?["In simple words: "+c.plain,""]:[]),"Objective: "+(c.objective||""),"","Steps:",...(c.steps||[]).map((x,i)=>" "+(i+1)+". "+x),"","Expected result: "+(c.expected||""),"","File: "+(c.file||"-")].join("\n");
+  navigator.clipboard&&navigator.clipboard.writeText(t);$("#tcmcopy").textContent="✔ Copied";setTimeout(()=>$("#tcmcopy").textContent="📋 Copy as text",1500)};
+$("#tcmcode").onclick=()=>{const d=$("#tcmbody details");if(d){d.open=true;d.scrollIntoView({behavior:"smooth"})}};
 function renderCases(){
   const rows=caseFiltered();
   const cnt=f=>cRows.filter(f).length, stc=k=>cnt(r=>caseStatus(r.fn)===k);
-  $("#ctiles").innerHTML=[["","Total cases",cRows.length],["p1","P1 critical",cnt(r=>r.pri==="P1")],["","P2 high",cnt(r=>r.pri==="P2")],["","P3 medium",cnt(r=>r.pri==="P3")],["ok","Passed (last run)",stc("passed")],["bad","Failed (last run)",stc("failed")],["","Not run yet",stc("none")]].map(t=>`<div class="ctile ${t[0]}"><b>${t[2]}</b><span>${t[1]}</span></div>`).join("");
+  $("#ctiles").innerHTML=[["","Total cases",cRows.length],["p1","P1 critical",cnt(r=>r.pri==="P1")],["","P2 high",cnt(r=>r.pri==="P2")],["","P3 medium",cnt(r=>r.pri==="P3")],["ok","Passed (last run)",stc("passed")],["bad","Failed (last run)",stc("failed")],["","Not run yet",stc("none")],["warn","💰 Can cost money",cnt(r=>r.cost==="paid")],["","✍ Writes data",cnt(r=>r.cost==="write")]].map(t=>`<div class="ctile ${t[0]}"><b>${t[2]}</b><span>${t[1]}</span></div>`).join("");
   $("#cshown").textContent=rows.length+" of "+cRows.length+" test cases · "+selected.size+" ticked";
   const badge={passed:["var(--ok-soft,var(--ok-soft))","var(--ok,var(--ok))","Passed"],failed:["var(--bad-soft)","var(--bad)","Failed"],skipped:["var(--warn-soft)","var(--warn)","Skipped"],none:["var(--bg)","var(--muted)","Not run"]};
-  $("#ctab").innerHTML="<thead><tr><th></th><th>ID</th><th>Title</th><th>Priority</th><th>Type</th><th>Module</th><th>Runs</th><th>Last result</th><th></th></tr></thead><tbody>"+rows.slice(0,500).map(r=>{
+  $("#ctab").innerHTML="<thead><tr><th></th><th>ID</th><th>Title</th><th>Priority</th><th>Cost</th><th>Type</th><th>Module</th><th>Runs</th><th>Last result</th><th></th></tr></thead><tbody>"+rows.slice(0,500).map(r=>{
     const s=badge[caseStatus(r.fn)];
     return `<tr><td><input type="checkbox" data-cf="${r.fn}" ${selected.has(r.fn)?"checked":""}></td><td><b>${esc(r.tc||"-")}</b></td><td>${esc(pretty(r.fn))}${r.bug?' <span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</td>
-    <td><span class="pri ${r.pri}">${r.pri||"-"}</span></td><td>${r.type?`<span class="tbadge t${[...r.type].reduce((a,c)=>a+c.charCodeAt(0),0)%6}">${esc(TYPENAME(r.type))}</span>`:"-"}</td><td>${r.ai?"AI (paid, off by default)":esc(r.module.replace(/_/g," "))}</td><td>${r.ai?"-":r.n}</td>
+    <td><span class="pri ${r.pri}">${r.pri||"-"}</span></td><td>${costBadge(r.cost)}</td><td>${r.type?`<span class="tbadge t${[...r.type].reduce((a,c)=>a+c.charCodeAt(0),0)%6}">${esc(TYPENAME(r.type))}</span>`:"-"}</td><td>${r.ai?"AI (paid, off by default)":esc(r.module.replace(/_/g," "))}</td><td>${r.ai?"-":r.n}</td>
     <td><span style="background:${s[0]};color:${s[1]};padding:2px 9px;border-radius:99px;font-weight:700;font-size:12px">${s[2]}</span></td><td><button class="info" data-info="${r.fn}" title="Details" style="border:0;background:none;cursor:pointer;font-size:15px">ⓘ</button></td></tr>`}).join("")+"</tbody>"+(rows.length>500?`<tfoot><tr><td colspan="9" class="sub">Showing the first 500 - narrow the filters to see the rest.</td></tr></tfoot>`:"");
 }
-["#cq","#ctype","#cmod","#cstat"].forEach(i=>$(i).addEventListener("input",renderCases));
+["#cq","#ctype","#cmod","#cstat","#ccost"].forEach(i=>$(i).addEventListener("input",renderCases));
 $("#caddtp").onclick=addTicked;
 $("#cpri").onclick=e=>{const b=e.target.closest("[data-p]");if(!b)return;cPri=b.dataset.p;$$("#cpri .chip").forEach(x=>x.classList.toggle("on",x===b));renderCases()};
 $("#ctab").onchange=e=>{const i=e.target;if(i.dataset.cf){i.checked?selected.add(i.dataset.cf):selected.delete(i.dataset.cf);renderCases()}};
@@ -1829,7 +2065,7 @@ async function loadFlow(){
   const ob=$("#onlybad");ob.onchange=()=>{document.querySelectorAll("#wflist .wf").forEach(e=>e.hidden=ob.checked&&!e.classList.contains("hasbad"))};
 }
 async function loadSummary(){
-  if(!tests.length)await loadTests();
+  if(!tests.length)await loadTests();await manLoad();
   let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active&&tpOk(r))}catch(e){}
   const box=$("#sumbody");
   if(!h.length){box.innerHTML='<div class="empty"><b>No runs yet for '+esc(curProj().name)+'</b>Run some tests first, the summary builds itself from the results.</div>';return}
@@ -1854,7 +2090,7 @@ async function loadSummary(){
      <div class="card"><h2>By type of testing</h2><div class="body">${table(group(m=>m.type))}</div></div>
      <div class="card"><h2>Trend · last ${Math.min(20,runs.length)} runs</h2><div class="body"><div style="display:flex;align-items:flex-end;gap:6px;height:180px">${bars}</div></div></div>
      <div class="card" id="sumprompt"><h2>Prompt test cases</h2><div class="body"><div class="sub">Loading…</div></div></div>
-     <div class="card"><h2>What failed (${fails.length})</h2><div class="body">${fails.length?`<table><thead><tr><th>Test</th><th>Priority</th><th>Reason</th></tr></thead><tbody>${failRows}</tbody></table>`:'<div class="sub">Nothing failed in the latest run. 🎉</div>'}</div></div></div>
+     ${manSummaryCard()}<div class="card"><h2>What failed (${fails.length})</h2><div class="body">${fails.length?`<table><thead><tr><th>Test</th><th>Priority</th><th>Reason</th></tr></thead><tbody>${failRows}</tbody></table>`:'<div class="sub">Nothing failed in the latest run. 🎉</div>'}</div></div></div>
     <div class="sub" style="margin-top:10px" id="sumfoot">Latest run: ${new Date(r.started*1000).toLocaleString()} · scope: ${esc(r.scope||"")} · ${r.total} test executions</div>`;
   try{const pc=await (await fetch("/api/prompt-cases")).json();const el=$("#sumprompt .body");
     const ran=pc.filter(c=>c.last);
@@ -2047,14 +2283,24 @@ setInterval(pendPoll,2500);
 let liveTimer=null;
 async function liveTick(){
   try{const m=await (await fetch("/api/live")).json();
-    $("#ltest").textContent=m.test?m.test.replace("tests/","").replace("::"," › "):"Start a run to see the site being tested";
-    const run=m.state==="running";const st=$("#lstate");st.className="pill "+(run?"run":"idle");st.lastElementChild.textContent=run?"Live":"Idle";
-    if(m.ts){const img=$("#lframe");img.onload=()=>{img.style.display="block";$("#lempty").style.display="none"};img.src="/reports/live/frame.jpg?"+Date.now()}
+    const fresh=m.state==="running";   // the server already turns a leftover marker of a stopped run into "idle"
+    $("#ltest").textContent=fresh?m.test.replace("tests/","").replace("::"," › "):"No browser page to show now. Nothing is running, or the current run only checks the API.";
+    const st=$("#lstate");st.className="pill "+(fresh?"run":"idle");st.lastElementChild.textContent=fresh?"Live":"Idle";
+    if(fresh&&m.ts){const img=$("#lframe");img.onload=()=>{img.style.display="block";$("#lempty").style.display="none"};img.src="/reports/live/frame.jpg?"+Date.now()}
+    else{$("#lframe").style.display="none";$("#lempty").style.display=""}
   }catch(e){}
 }
 $("#watch").onclick=()=>{const l=$("#live");l.hidden=false;l.style.display="grid";liveTick();liveTimer=setInterval(liveTick,450)};
 const closeLive=()=>{$("#live").style.display="none";clearInterval(liveTimer)};
 $("#lclose").onclick=closeLive;$("#live").onclick=e=>{if(e.target.id==="live")closeLive()};
+
+function refreshStBlock(){
+  const n=(k)=>{const c=(typeof tests!=="undefined"?tests:[]).filter(t=>t.costk===k).length;return c?` · ${c} tests`:""};
+  const set=(id,k)=>{const el=$(id);if(el)el.textContent=n(k)};
+  set("#st_ai_n","ai");set("#st_write_n","write");set("#st_full_n","full");
+}
+["#st_ai","#st_write","#st_full"].forEach(id=>{$(id).onclick=e=>{const b=e.target.closest(".chip");if(!b)return;$$(id+" .chip").forEach(c=>c.classList.toggle("on",c===b))}});
+const stOn=id=>$(id+" .on").dataset.v==="on";
 // run / stop
 $("#run").onclick=async()=>{
   const cfg={browsers:$$("#browsers .on").map(b=>b.dataset.v),headed:$("#mode .on").dataset.v==="headed",
@@ -2062,6 +2308,14 @@ $("#run").onclick=async()=>{
     ai:$("#ai .on").dataset.v==="on",budget:+$("#budget").value||0};
   if(cfg.ai&&!confirm(`AI tests ON: real agents will run and cost money.
 Run stops automatically after ₹${cfg.budget}. Continue?`))return;
+  if(active==="studio-demo"){
+    cfg.st_ai=stOn("#st_ai");cfg.st_write=stOn("#st_write");cfg.st_full=stOn("#st_full");
+    const on=[cfg.st_ai&&"AI intake tests (about $0.01 each)",cfg.st_write&&"tests that write data on the site",cfg.st_full&&"REAL full runs (about $8 to $9 each, Jira, GitHub and live sites)"].filter(Boolean);
+    if(on.length){
+      if(!confirm("These switches are ON for this run:\n\n - "+on.join("\n - ")+"\n\nThis spends the owner's AI money or changes data on the site. Continue?"))return;
+      if(cfg.st_full&&!confirm("LAST CHECK: a real full run starts a REAL workflow on Studio, spends about $8 to $9 per run and cannot be undone. Start it?"))return;
+    }
+  }
   cfg.test_project=activeTP||"";
   if(selected.size){cfg.keyword=[...selected].join(" or ")}
   else if(curTP()&&curTP().cases.length){cfg.keyword=curTP().cases.join(" or ")}
@@ -2116,15 +2370,47 @@ function render(d0){
     const [file,name]=r.id.split("::");const m=name.match(/\[(.*)\]/);const parts=m?m[1].split("-"):[];const br=parts[0]||"";const param=parts.slice(1).join("-");
     const base=pretty(name.split("[")[0])+(param?` · <span style="color:var(--muted)">${param}</span>`:"");
     const a=r.artifacts||{};
-    return `<tr class="${r.outcome==="failed"?"fail":""}" data-i="${i}"><td><b>${base}</b><div class="sub">${file.replace("tests/","")}</div></td><td><span class="br">${br}</span></td><td><span class="badge ${r.outcome}">${r.outcome}</span></td><td>${r.duration}s</td></tr>`+
+    const xp=r.outcome==="skipped"||r.outcome==="xfailed";
+    return `<tr class="${r.outcome==="failed"?"fail":xp?"skp":""}" data-i="${i}"><td><b>${base}</b><div class="sub">${file.replace("tests/","")}</div></td><td><span class="br">${br}</span></td><td><span class="badge ${r.outcome}">${r.outcome}</span></td><td>${r.duration}s</td></tr>`+
+      (xp?`<tr class="detail" id="d${i}" ${openSet.has(r.id)?"":"hidden"}><td colspan="4">${skipBox(r)}</td></tr>`:"")+
       (r.outcome==="failed"?`<tr class="detail" id="d${i}" ${openSet.has(r.id)?"":"hidden"}><td colspan="4">${whyBox(r.error,r)}${a.screenshot?`<img src="${a.screenshot}" alt="failure screenshot">`:""}<div style="margin-top:10px">${a.video?`<a href="${a.video}" target="_blank">▶ Video</a>`:""}${a.trace?`<a href="${a.trace}">⬇ Trace</a> <code class="k">playwright show-trace reports${a.trace.replace("/reports","")}</code>`:""}</div></td></tr>`:"");
   }).join("")+"</tbody></table>"+pagerHtml(allRows.length,pages);
   $$("[data-pg]").forEach(b=>b.onclick=()=>{resPage=+b.dataset.pg;lastSig="";render(lastRaw);$("#results").scrollIntoView({block:"start"})});
   $$("#pgsize").forEach(sel=>sel.onchange=()=>{pageSize=+sel.value;resPage=0;lastSig="";render(lastRaw)});
-  $$("tr.fail").forEach(t=>t.onclick=()=>{const id=rows[t.dataset.i].id;openSet.has(id)?openSet.delete(id):openSet.add(id);$("#d"+t.dataset.i).hidden=!openSet.has(id)});
+  $$("tr.fail,tr.skp").forEach(t=>t.onclick=()=>{const id=rows[t.dataset.i].id;openSet.has(id)?openSet.delete(id):openSet.add(id);$("#d"+t.dataset.i).hidden=!openSet.has(id)});
   }
   const con=$("#console"),atEnd=con.scrollTop+con.clientHeight>con.scrollHeight-40;
   if((d.log||"")!==lastLog){lastLog=d.log||"";con.textContent=lastLog||"Waiting…";if(atEnd)con.scrollTop=con.scrollHeight}
+}
+
+// One plain suggestion for every reason a test can be skipped. The last line is a fallback, so no skip is ever left without advice.
+function skipHow(why,known){
+  const R=[
+    [/AI_E2E_CONFIRM|PAID \+ creates a ticket/i,"Run it from the <b>Prompt runs</b> tab (<b>▶ Run on website</b>). That tab switches this safety lock on for you and stops at the first approval. Use a dedicated test project the first time. The <b>Dry run (free)</b> button only types the prompt and costs nothing."],
+    [/STUDIO_E2E_FULL/,"Turn on <b>🚀 Real full runs</b> in Run options. It also needs <code>STUDIO_E2E_PROJECT_KEY</code> and one account per role in <code>.env</code>. It starts a real workflow and costs about $8 to $9."],
+    [/STUDIO_E2E_AI/,"Turn on <b>💰 AI intake tests</b> in Run options (left side), then run again. It costs about $0.01 per test."],
+    [/STUDIO_E2E_WRITE/,"Turn on <b>✍ Tests that write data</b> in Run options, then run again. It creates data on the site that stays there."],
+    [/RUN_AI_E2E|AI tests|AI E2E/i,"Set <b>AI tests</b> to ON in Run options, then run again. It spends real money, so a cost limit applies."],
+    [/STUDIO_INVITE/,"Open the invite e-mail, copy its link into <code>STUDIO_INVITE_LINK</code> and choose a password in <code>STUDIO_INVITE_PASSWORD</code> in <code>.env</code> (keep passwords only in <code>.env</code>), then run again."],
+    [/STUDIO_ORGB|Org B is not configured/i,"Add <code>STUDIO_ORGB_EMAIL</code> and <code>STUDIO_ORGB_PASSWORD</code> for the second organisation to <code>.env</code>, then run again."],
+    [/STUDIO_ADMIN/,"Add <code>STUDIO_ADMIN_EMAIL</code> and <code>STUDIO_ADMIN_PASSWORD</code> to <code>.env</code>, then run again."],
+    [/STUDIO_ROLE_|no account for role/i,"Add one account per role to <code>.env</code>: <code>STUDIO_ROLE_&lt;ROLE&gt;_EMAIL</code> and <code>_PASSWORD</code>. Then run again."],
+    [/not found|does not exist/i,"The project name or key in <code>.env</code> (<code>STUDIO_E2E_PROJECT_KEY</code>) does not match a real project. Fix it and run again."],
+    [/no finished|no run of|has not run in any|no work item|has no finished|no pending approval/i,"This check needs a finished run (or a waiting approval) to look at, and there is none yet. Start one from <b>Prompt runs</b> (it costs money, so only with your go-ahead) and run this test again when it is done."],
+    [/only \d+|only one|has no .* (option|phase)|no option/i,"The site has too little data, or does not offer this option, right now. Nothing is broken and nothing for you to do. This test runs by itself when the data exists."],
+  ];
+  for(const [re,t] of R)if(re.test(why))return t;
+  if(known)return "Nothing to switch on. It is a known site issue. When the site is fixed, this test will start to pass and show as unexpected pass.";
+  return "This test is waiting for something it needs (read the reason above). Fix that first, then run it again. If you are not sure how, copy the reason and send it to the developer.";
+}
+function skipBox(r){
+  const known=r.outcome==="xfailed";
+  const why=r.skip||"No reason was saved for this run. Run it again and the reason will show here.";
+  const how=r.skip?skipHow(why,known):"Run it again. The reason and a suggestion will show here.";
+  const fn=fnOf(r.id),c=(typeof costOf==="function")?costOf(fn):"";
+  return `<div class="costnote" style="border-left-color:${known?"var(--brand)":"var(--warn)"};background:${known?"var(--brand-soft)":"var(--warn-soft)"}">
+    <b>${known?"Known issue (expected to fail)":"Why this test was skipped"}</b>${c?` &nbsp;${costBadge(c)}`:""}
+    <div style="margin-top:6px">${esc(why)}</div><div style="margin-top:6px"><b>What to do:</b> ${how}</div></div>`;
 }
 function pagerHtml(n,pages){
   if(n<=50)return "";
