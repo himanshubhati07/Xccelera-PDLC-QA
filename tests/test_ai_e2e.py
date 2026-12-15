@@ -44,7 +44,7 @@ class Lab:
         LAB.mkdir(parents=True, exist_ok=True)
         self.page, self.t0 = page, time.time()
         self.data = {"id": RUN_ID, "prompt": REQUEST, "keywords": KEYWORDS, "max_cost": MAX_COST, "dry": DRY, "state": "running",
-                     "started": self.t0, "case": CASE_ID or None, "case_title": CASE_TITLE or None, "timeline": [], "checks": [], "cost": None, "seconds": None, "output": "", "work_item": None}
+                     "started": self.t0, "case": CASE_ID or None, "case_title": CASE_TITLE or None, "test_project": os.getenv("AI_E2E_TEST_PROJECT") or None, "timeline": [], "checks": [], "cost": None, "seconds": None, "output": "", "work_item": None}
         self.save()
 
     def save(self):

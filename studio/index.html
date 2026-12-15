@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xccelera QA Studio</title>
+<title>QA Testing</title>
 <style>
 :root{
   --bg:#f5f6fb; --panel:#ffffff; --ink:#151a2d; --muted:#6b7390; --line:#e4e7f2;
@@ -231,12 +231,102 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
 #ctab thead th{color:var(--brand);background:color-mix(in srgb,var(--brand) 7%,var(--panel))}
 .badge.passed{box-shadow:inset 0 0 0 1px var(--ok)}.badge.failed{box-shadow:inset 0 0 0 1px var(--bad)}
 .logo{box-shadow:0 6px 18px rgba(99,102,241,.45)}
+
+.lrun{border:1px solid var(--line,#e2e8f0);border-radius:14px;background:#fff;margin:0 0 12px;overflow:hidden}
+.lrun>summary{cursor:pointer;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:600;list-style:none}
+.lrun .lbody{padding:4px 14px 14px;border-top:1px solid #eef2f7}
+.lpill{font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;color:#fff}
+.lpill.ok{background:#16a34a}.lpill.bad{background:#dc2626}.lpill.run{background:#2563eb}.lpill.wait{background:#d97706}.lpill.mute{background:#64748b}.lpill.warn{background:#d97706}
+.lsteps{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.lstep{border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px;font-size:12px;background:#f8fafc;min-width:120px}
+.lstep.done{border-color:#86efac;background:#f0fdf4}.lstep.failed{border-color:#fca5a5;background:#fef2f2}.lstep.running{border-color:#93c5fd;background:#eff6ff}.lstep.waiting{border-color:#fcd34d;background:#fffbeb}
+.lstep small{display:block;color:#64748b;margin-top:2px}
+.lbug{border-left:4px solid #dc2626;background:#fef2f2;border-radius:8px;padding:8px 12px;margin:6px 0;font-size:13px}
+.lbug b{color:#991b1b}
+
+.lstats{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.lstat{flex:1;min-width:110px;border-radius:12px;padding:10px 14px;background:#f1f5f9}
+.lstat b{display:block;font-size:26px;line-height:1.1;letter-spacing:-.5px;color:#0f172a}
+.lstat span{font-size:11px;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.4px}
+.lstat.bad{background:#fee2e2}.lstat.bad b{color:#b91c1c}.lstat.good{background:#dcfce7}.lstat.good b{color:#15803d}.lstat.warn{background:#fef3c7}.lstat.warn b{color:#b45309}
+.pipe{display:flex;flex-wrap:wrap;margin:8px 0 4px}
+.pn{width:92px;text-align:center;position:relative;margin:8px 0 4px}
+.pn:not(:last-child)::after{content:"";position:absolute;top:17px;left:50%;width:100%;height:4px;background:#e2e8f0;z-index:0}
+.pn.s-done:not(:last-child)::after{background:#86efac}
+.pn .dot{position:relative;z-index:1;width:36px;height:36px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:16px;background:#cbd5e1}
+.pn.gate .dot{border-radius:10px}
+.pn.s-done .dot{background:#16a34a}.pn.s-running .dot{background:#2563eb;animation:lp 1.3s infinite}.pn.s-waiting .dot{background:#d97706}.pn.s-failed .dot{background:#dc2626}
+@keyframes lp{0%{box-shadow:0 0 0 0 rgba(37,99,235,.5)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+.pn .nm{font-size:11px;font-weight:700;margin-top:6px;line-height:1.2;color:#0f172a;padding:0 3px}
+.pn.s-pending .nm{color:#94a3b8;font-weight:600}
+.vb{display:inline-block;margin-top:3px;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px}
+.vb.ok{background:#dcfce7;color:#15803d}.vb.bad{background:#fee2e2;color:#b91c1c}.vb.mid{background:#fef3c7;color:#b45309}
+.lleg{font-size:11px;color:#64748b;margin:2px 0 8px}
+.lbugs{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.lbg{display:flex;gap:10px;align-items:center;border-left:5px solid #dc2626;background:#fef2f2;border-radius:8px;padding:8px 12px;font-size:13px}
+.lbg b{color:#991b1b}.lbg .n{background:#dc2626;color:#fff;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:800}.lbg small{color:#64748b}
+.lgood{background:#f0fdf4;border-left:5px solid #16a34a;border-radius:8px;padding:8px 12px;font-size:13px;color:#166534;font-weight:600}
+.lmini{height:6px;width:120px;background:#e2e8f0;border-radius:6px;overflow:hidden}.lmini i{display:block;height:100%;background:#16a34a}
+.pstrip{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-radius:12px;background:linear-gradient(90deg,#4f46e5,#7c3aed);color:#fff;box-shadow:0 4px 14px rgba(79,70,229,.25)}
+.pstrip b{font-size:16px;letter-spacing:.2px}.pstrip .pu{opacity:.85;font-size:12px}.pstrip .pt{margin-left:auto;font-size:11px;background:rgba(255,255,255,.18);padding:3px 10px;border-radius:99px}
+.pstrip button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:5px 10px;cursor:pointer;font-size:12px}
+.pstrip button:hover{background:rgba(255,255,255,.3)}
+.ngrp{font-size:10px;font-weight:800;letter-spacing:1.2px;color:var(--muted);margin:12px 0 2px 12px}
+.ctx{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-radius:14px;background:linear-gradient(90deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff;box-shadow:0 6px 18px rgba(79,70,229,.28)}
+.ctx .crumb{display:flex;align-items:center;gap:8px;font-size:13px;opacity:.95;flex-wrap:wrap}.ctx b{font-size:16px}.ctx .sep{opacity:.6}
+.ctx select{background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;padding:5px 9px;font-weight:700;max-width:260px}
+.ctx select option{color:#111}.ctx .grow{flex:1}.ctx button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:9px;padding:6px 11px;cursor:pointer;font-size:12px;font-weight:700}
+.ctx button:hover{background:rgba(255,255,255,.32)}.ctx .u{opacity:.8;font-size:12px}
+.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:14px 0}
+.kpi{border-radius:14px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);position:relative;overflow:hidden}
+.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--k,#6366f1)}
+.kpi b{display:block;font-size:30px;line-height:1.1;letter-spacing:-.5px}.kpi span{font-size:11px;font-weight:800;letter-spacing:.8px;color:var(--muted);text-transform:uppercase}.kpi small{display:block;color:var(--muted);margin-top:3px}
+.kpi.good{--k:#16a34a}.kpi.bad{--k:#dc2626}.kpi.warn{--k:#d97706}.kpi.info{--k:#2563eb}.kpi.vio{--k:#7c3aed}
+.tpgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.tpc{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:8px;transition:box-shadow .15s,transform .15s}
+.tpc:hover{box-shadow:0 8px 22px rgba(15,23,42,.12);transform:translateY(-2px)}.tpc.on{border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,.35)}
+.tpc h4{margin:0;font-size:15px}.tpc .g{color:var(--muted);font-size:12px;min-height:16px}
+.tpc .nums{display:flex;gap:14px}.tpc .nums div{font-size:11px;color:var(--muted)}.tpc .nums b{display:block;font-size:20px;color:var(--ink)}
+.tpc .bar{height:7px;border-radius:99px;background:var(--bg);overflow:hidden;display:flex}.tpc .bar i{display:block;height:100%}
+.tpc .acts{display:flex;gap:6px;margin-top:2px}
+.tpnew{border:2px dashed var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.tpnew input{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
+.ovh{display:flex;align-items:center;justify-content:space-between;margin:20px 0 8px}.ovh h3{margin:0;font-size:16px}
+.e2e{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:16px;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+.e2e h3{margin:0 0 2px;font-size:17px}.e2e .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.e2e textarea,.e2e input[type=text],.e2e input[type=number],.e2e select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+.job{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:10px;background:var(--panel);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.job .jt{flex:1;min-width:240px}.job .jt b{font-size:15px}.job .jm{font-size:12px;color:var(--muted)}
+.jstate{display:inline-block;padding:3px 11px;border-radius:99px;font-weight:800;font-size:11px;letter-spacing:.4px;color:#fff;background:#64748b}
+.jstate.running,.jstate.starting{background:#2563eb}.jstate.succeeded{background:#16a34a}.jstate.failed,.jstate.error,.jstate.stuck,.jstate.cancelled{background:#dc2626}.jstate.timeout,.jstate.stopped,.jstate.interrupted{background:#d97706}
+.jbar{height:6px;border-radius:99px;background:var(--bg);overflow:hidden;margin-top:6px}.jbar i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#06b6d4)}
+@media(max-width:800px){.e2e .grid2{grid-template-columns:1fr}}
+.lvm{position:fixed;inset:0;background:rgba(15,23,42,.6);display:none;z-index:60;padding:2vh 2vw}.lvm.on{display:block}
+.lvb{background:var(--panel);border-radius:18px;height:96vh;max-width:1250px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.lvh{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:linear-gradient(90deg,#eef2ff,#fdf2f8)}
+.lvh h3{margin:0;font-size:18px;flex:1}.lvbody{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:0;flex:1;min-height:0}
+.lvl{padding:14px 16px;overflow:auto;border-right:1px solid var(--line)}.lvr{display:flex;flex-direction:column;min-height:0}
+.lvnow{margin:10px 0;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe}.lvnow b{font-size:15px}
+.lvfeed{flex:1;overflow:auto;padding:10px 16px;font-size:13px;background:var(--bg)}
+.ev{display:flex;gap:8px;padding:5px 8px;border-left:4px solid #cbd5e1;margin:3px 0;background:var(--panel);border-radius:6px}.ev .t{color:#94a3b8;font-size:11px;min-width:52px}.ev .k{font-weight:800;font-size:11px;min-width:64px;text-transform:uppercase}
+.ev.output{border-color:#6366f1}.ev.question{border-color:#d97706;background:#fffbeb}.ev.answer{border-color:#16a34a}.ev.gate,.ev.approval{border-color:#7c3aed}.ev.verify{border-color:#06b6d4}.ev.error{border-color:#dc2626;background:#fef2f2}
+.lvstats{display:flex;gap:8px;flex-wrap:wrap}.lvstats span{background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700}
+@media(max-width:900px){.lvbody{grid-template-columns:1fr}.lvl{border-right:0;border-bottom:1px solid var(--line);max-height:42vh}}
+.aiu{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:14px 16px;margin:14px 0}
+.aiu .hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.aiu .hd h3{margin:0;font-size:17px;flex:1}
+.aiu .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+.aiu .k{border-radius:12px;padding:10px 12px;background:var(--bg);border-left:5px solid var(--k,#6366f1)}.aiu .k b{display:block;font-size:24px;line-height:1.15}.aiu .k span{font-size:10px;font-weight:800;letter-spacing:.8px;color:var(--muted);text-transform:uppercase}
+.aiu .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.aiu h4{margin:6px 0;font-size:13px}.aiu .row{display:flex;align-items:center;gap:8px;font-size:12px;margin:5px 0}.aiu .row .nm{width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.aiu .row .bar{flex:1;height:9px;background:var(--bg);border-radius:99px;overflow:hidden}.aiu .row .bar i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#06b6d4)}
+.aiu .row .v{min-width:78px;text-align:right;color:var(--muted)}
+.mtag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:800;background:#eef2ff;color:#4338ca}.mtag.opus{background:#fdf2f8;color:#be185d}.mtag.sonnet{background:#eff6ff;color:#1d4ed8}.mtag.haiku{background:#ecfdf5;color:#047857}
 </style>
 </head>
 <body>
 <header>
   <div class="logo">X</div>
-  <div><h1>Xccelera QA Studio</h1><div class="sub">Automated testing for the AI PDLC Suite · Playwright + pytest</div></div>
+  <div><h1>QA Testing</h1><div class="sub">Professional website testing · Playwright + pytest</div></div>
   <div class="sp"></div>
   <button class="icon-btn" id="watch" style="font-weight:700;color:var(--brand)">● Watch live</button>
   <span class="pill" id="target">pdlc-staging.xccelera.ai</span>
@@ -246,17 +336,21 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
 
 <div class="shell">
 <nav class="side">
-  <button class="nav on" data-view="run">▶ Test runs</button>
-  <button class="nav" data-view="projects">🌐 Projects <span class="cnt n" id="pcnt">1</span></button>
+  <button class="nav" data-view="projects">🌐 All projects <span class="cnt n" id="pcnt">1</span></button>
+  <div class="ngrp">THIS PROJECT</div>
+  <button class="nav on" data-view="overview">🏠 Overview</button>
+  <div class="ngrp">TESTING</div>
   <button class="nav" data-view="cases">📋 Test cases <span class="cnt n" id="ccnt">0</span></button>
-  <button class="nav" data-view="lab" id="navlab">🧪 Prompt lab</button>
+  <button class="nav" data-view="run">▶ Test runs</button>
+  <button class="nav" data-view="lab" id="navlab" data-only="pdlc,studio-demo">🧪 Prompt runs</button>
+  <div class="ngrp">RESULTS</div>
   <button class="nav" data-view="summary">📊 Summary</button>
-  <button class="nav" data-view="flow">🧭 Workflow view</button>
   <button class="nav" data-view="reports">✉ Bug reports <span class="cnt" id="rcnt" hidden>0</span></button>
   <div class="actproj"><span>ACTIVE PROJECT</span><b id="actname">Xccelera AI PDLC Suite</b><span id="acturl"></span></div>
 </nav>
 <div class="content">
 <div class="view" id="projbar" style="padding-bottom:0"></div>
+<div class="view" id="projstrip" style="padding-bottom:0;display:none"></div>
 <main id="view-run">
   <div class="stack">
     <section class="card">
@@ -344,9 +438,12 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
   </div>
 </main>
 
+<section class="view" id="view-overview" hidden>
+  <div id="ovbody"></div>
+</section>
 <section class="view" id="view-projects" hidden>
-  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Projects</h2>
-  <div class="sub">Add any website. QA Studio reads it safely (GET only, same site, max 15 pages) and writes the Playwright test files for you.</div>
+  <h2 style="margin:0;font-size:24px;letter-spacing:-.4px">Select a project or create a new one</h2>
+  <div class="sub">A project is one website you test. Open it to see everything about it: test projects, test cases, runs and bugs. To add a website, QA Testing reads it safely (GET only, same site, max 15 pages) and writes the Playwright tests for you.</div>
   <section class="card addbox" style="margin-top:16px">
     <div class="row">
       <div style="flex:1"><label class="lbl" style="margin-top:0">Project name</label><input type="text" id="pname" placeholder="e.g. Customer Portal (staging)"></div>
@@ -368,14 +465,15 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
       <span id="cpri" style="display:flex;gap:6px"><button class="chip on" data-p="">All</button><button class="chip" data-p="p1">P1</button><button class="chip" data-p="p2">P2</button><button class="chip" data-p="p3">P3</button></span>
       <select id="ctype"></select><select id="cmod"></select><select id="cstat"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
     </div>
-    <div style="display:flex;gap:10px;align-items:center;margin:12px 0" id="cbar"><b id="cshown"></b><span style="flex:1"></span>
+    <div style="display:flex;gap:10px;align-items:center;margin:12px 0" id="cbar"><b id="cshown"></b><span style="flex:1"></span><button class="sbtn" id="caddtp">➕ Add ticked to test project</button>
       <button class="sbtn" id="csel">Tick all shown</button><button class="sbtn" id="cclr">Clear</button><button class="run-btn" id="crun" style="padding:8px 16px">▶ Run ticked</button></div>
     <div style="overflow:auto;max-height:68vh"><table id="ctab"></table></div>
   </div></div>
 </section>
 <section class="view" id="view-lab" hidden>
-  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Prompt lab</h2>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Prompt runs</h2>
   <div class="sub">Type a prompt, it is sent to the live PDLC website by a real browser, and you see what the website did: steps, output, cost, time and pass/fail checks.</div>
+  <div class="aiu" data-aiu="pdlc"><div class="empty"><b>Loading AI usage…</b></div></div>
   <div style="display:grid;grid-template-columns:minmax(320px,430px) 1fr;gap:16px;margin-top:14px;align-items:start" id="labgrid">
    <div class="card"><h2>New prompt</h2><div class="body">
      <div id="labeditnote" class="note" hidden style="margin:0 0 10px"></div>
@@ -404,9 +502,33 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
   </div>
 </section>
 <section class="view" id="view-flow" hidden>
-  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Workflow view &amp; failure points</h2>
-  <div class="sub">The real flow of every Studio workflow (steps and approval gates) with the exact points where the functional tests caught a problem. Read live from studio.xccelera.ai, nothing is changed there.</div>
-  <div id="flowbody" style="margin-top:14px"></div>
+  <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Prompt runs</h2>
+  <div class="sub">Write a requirement, start a run on Studio, and watch it live. Bugs the run shows are marked in red.</div>
+  <div class="aiu" data-aiu="studio-demo"><div class="empty"><b>Loading AI usage…</b></div></div>
+  <div class="e2e" id="e2ecard">
+    <h3>🚀 New prompt run</h3>
+    <div class="sub">Studio picks the workflow. This tool answers the agents' questions and approves the gates for you.</div>
+    <div class="grid2" style="margin-top:10px">
+      <div><label class="lbl" style="margin-top:0">Studio project</label><select id="e2eproj"><option>Loading…</option></select><div class="sub" id="e2econn"></div></div>
+      <div><label class="lbl" style="margin-top:0">Run title</label><input type="text" id="e2etitle" maxlength="70" placeholder="e.g. Gym website"></div>
+    </div>
+    <label class="lbl">Prompt (the requirement, as a user would write it)</label>
+    <textarea id="e2eprompt" rows="5" maxlength="4000" placeholder="e.g. Create a modern, responsive gym website with membership plans, trainer profiles, class schedules, a BMI calculator and a registration form."></textarea>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Advanced options</summary><div class="grid2">
+      <div><label class="lbl">Workflow (leave Auto to let Studio choose)</label><input type="text" id="e2epb" placeholder="Auto, or a workflow key such as pdlc"></div>
+      <div><label class="lbl">Test project (to keep this run with)</label><select id="e2etp"></select></div>
+      <div><label class="lbl">How should agent questions be answered? (optional)</label><input type="text" id="e2ehint" maxlength="300" placeholder="e.g. Use placeholder names and sample data"></div>
+      <div><label class="lbl">Give up after (minutes)</label><input type="number" id="e2emin" value="90" min="5" max="240"></div>
+    </div>
+</details>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="e2eauto" checked style="margin-top:3px"> <span><b>Approve the gates for me</b> (only for this run). Untick to approve them yourself on Studio.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;color:var(--bad)"><input type="checkbox" id="e2eok" style="margin-top:3px"> <span><b>Real run:</b> this creates a run, a Jira issue and a GitHub branch on Studio and uses AI (cost). Nothing is deleted afterwards.</span></label>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="run-btn" id="e2ego" style="padding:10px 20px">▶ Start run on Studio</button><span class="sub" id="e2emsg"></span></div>
+  </div>
+  <div class="ovh"><h3>🧾 Runs started from here</h3><span class="sub" id="e2ecount"></span></div>
+  <div id="e2ejobs"></div>
+  <div id="flowruns" style="margin-top:14px"></div>
+  <details id="flowpb" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700;font-size:15px">📚 Playbook checks (all workflows) <span class="sub" style="font-weight:400">click to open</span></summary><div id="flowbody" style="margin-top:10px"></div></details>
 </section>
 <section class="view" id="view-summary" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">QA summary</h2>
@@ -417,6 +539,7 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Bug reports</h2>
   <div class="sub">Whenever a run finds issues, a mail-ready report is prepared automatically. Nothing is sent until you press Send.</div>
   <div class="note" id="mailnote"></div>
+  <div id="docsbox"></div>
   <div class="pgrid" id="rlist" style="grid-template-columns:1fr"></div>
 </section>
 </div></div>
@@ -439,6 +562,11 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
       <div class="note" id="rnote"></div>
     </div></div>
 </div></div>
+<div class="lvm" id="lvm"><div class="lvb">
+  <div class="lvh"><span class="jstate" id="lvstate">…</span><h3 id="lvtitle">Live run</h3><span class="lvstats" id="lvstats"></span>
+    <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="lvauto" checked> Auto refresh (3 s)</label>
+    <a class="sbtn" id="lvlink" target="_blank" style="text-decoration:none" href="#">Open on Studio ↗</a><button class="sbtn" id="lvclose">✕ Close</button></div>
+  <div class="lvbody"><div class="lvl" id="lvleft"></div><div class="lvr"><div style="padding:10px 16px 0;font-weight:800">Live activity <span class="sub" style="font-weight:400">(newest at the bottom, scrolls by itself)</span></div><div class="lvfeed" id="lvfeed"></div></div></div></div></div>
 <div class="modal" id="fmodal"><div class="card">
   <div class="mhead"><div style="flex:1"><b id="ftitle">Generated test file</b><div class="sub" id="fsub">Plain Playwright + pytest. You can edit it, or press Regenerate on the project to rewrite it.</div></div>
   <button class="sbtn" id="fcopy">📋 Copy</button><button class="icon-btn" id="fclose">✕ Close</button></div>
@@ -851,11 +979,17 @@ let projects=[], active="pdlc", bannerStarted=null, curReport=null, projTimer=nu
 try{active=localStorage.getItem("qs_proj")||"pdlc"}catch(e){}
 const curProj=()=>projects.find(p=>p.id===active)||projects[0]||{id:"pdlc",name:"Xccelera AI PDLC Suite",url:""};
 
+const VIEW_ONLY={lab:["pdlc","studio-demo"],flow:["studio-demo"]};
+const allowedHere=v=>!VIEW_ONLY[v]||VIEW_ONLY[v].includes(active);
+let tps=[],activeTP="";
 function showView(v){
-  ["run","projects","cases","lab","summary","flow","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
+  if(v==="lab"&&active==="studio-demo")v="flow";    // one tab "Prompt runs": Studio has its own page, PDLC keeps the browser form
+  if(!allowedHere(v))v="run";                         // is project ka ye tab hai hi nahi
+  ["run","overview","projects","cases","lab","summary","flow","reports"].forEach(x=>{const el=$("#view-"+x);if(x==="run")el.style.display=v==="run"?"":"none";else el.hidden=x!==v});
   $("#projbar").style.display=v==="run"?"":"none";
-  $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v));
-  if(v==="projects")loadProjects();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="flow")loadFlow();if(v==="lab")labInit();if(v==="reports")loadReports();
+  renderProjStrip(v);
+  $$(".nav").forEach(n=>n.classList.toggle("on",n.dataset.view===v||(v==="flow"&&n.dataset.view==="lab")));
+  if(v==="projects")loadProjects();if(v==="overview")loadOverview();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="flow")loadFlow();if(v==="lab"){labInit();loadAiUsage()}if(v==="reports")loadReports();
 }
 $$(".nav").forEach(n=>n.onclick=()=>showView(n.dataset.view));
 
@@ -876,7 +1010,7 @@ function renderProjBar(){
 }
 async function projAction(a,id){
   if(a==="all")return showView("projects");
-  if(a==="open"){setActive(id);return showView("run")}
+  if(a==="open"){setActive(id);return showView("overview")}
   if(a==="upd")return startUpdateCheck(id);
   if(a==="regen"){const r=await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});const d=await r.json();if(!r.ok)alert(d.message);await loadProjects();return}
   if(a==="del"&&confirm("Delete this project and its generated test files?")){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();showView("projects");loadTests();return}
@@ -885,6 +1019,40 @@ async function projAction(a,id){
 }
 $("#projbar").onclick=e=>{const b=e.target.closest("[data-a]");if(b)projAction(b.dataset.a,b.dataset.id)};
 
+const TAB_NAME={overview:"Overview",run:"Test runs",projects:"All projects",cases:"Test cases",lab:"Prompt runs",summary:"Summary",flow:"Prompt runs",reports:"Bug reports"};
+function renderProjStrip(v){
+  const el=$("#projstrip");if(!el)return;
+  if(v==="projects"){el.style.display="none";return}
+  const p=curProj();
+  el.style.display="";
+  const opts=`<option value="">All (whole project)</option>`+tps.map(t=>`<option value="${esc(t.id)}" ${t.id===activeTP?"selected":""}>${esc(t.name)}</option>`).join("");
+  el.innerHTML=`<div class="ctx"><div class="crumb"><span>📁 Project</span><b>${esc(p.name)}</b><span class="sep">›</span><span>🎯 Test project</span><select id="tpsel" title="Show only one test project">${opts}</select></div>
+    <span class="u">${esc(p.url)}</span><span class="grow"></span><button data-a="newtp">＋ New test project</button><button data-a="all">⇦ All projects</button></div>`;
+}
+$("#projstrip").onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;if(b.dataset.a==="all")return showView("projects");if(b.dataset.a==="newtp"){showView("overview");setTimeout(()=>{const i=$("#tpname");if(i){i.scrollIntoView({block:"center"});i.focus()}},600)}};
+$("#projstrip").onchange=e=>{if(e.target.id==="tpsel")setTP(e.target.value)};
+function curTP(){return tps.find(t=>t.id===activeTP)||null}
+const tpOk=r=>!activeTP||r.test_project===activeTP;
+function setTP(id){
+  activeTP=id||"";try{localStorage.setItem("qs_tp_"+active,activeTP)}catch(e){}
+  const on=($(".nav.on")||{}).dataset||{};
+  renderProjStrip(on.view||"overview");refreshRcnt();
+  const v=on.view;
+  if(v==="overview")loadOverview();if(v==="cases")loadCases();if(v==="summary")loadSummary();if(v==="reports")loadReports();if(v==="run"&&!$("#pane-history").hidden)loadHistory();
+  if(v==="lab"||v==="flow"){loadAiUsage();if(v==="flow")e2eJobs()}
+}
+async function loadTPs(){
+  try{tps=await (await fetch("/api/test-projects?project="+encodeURIComponent(active))).json()}catch(e){tps=[]}
+  let saved="";try{saved=localStorage.getItem("qs_tp_"+active)||""}catch(e){}
+  activeTP=tps.some(t=>t.id===saved)?saved:"";
+  const on=($(".nav.on")||{}).dataset;if(on)renderProjStrip(on.view);
+}
+function applyProjectTabs(){
+  $$(".nav[data-only]").forEach(n=>{n.style.display=n.dataset.only.split(",").includes(active)?"":"none"});
+  const cur=($(".nav.on")||{}).dataset;
+  if(cur&&!allowedHere(cur.view))showView("run");
+  else if(cur&&cur.view==="lab"&&active==="studio-demo")showView("lab");
+}
 function setActive(id,reload=true){
   if(!projects.some(p=>p.id===id))id="pdlc";
   active=id;try{localStorage.setItem("qs_proj",id)}catch(e){}
@@ -892,7 +1060,9 @@ function setActive(id,reload=true){
   $("#projsel").value=id;$("#actname").textContent=p.name;$("#acturl").textContent=p.url;
   try{$("#target").textContent=new URL(p.url).host}catch(e){$("#target").textContent=p.url}
   $("#aiblock").style.display=id==="pdlc"?"":"none";
-  renderProjBar();refreshRcnt();last=null;lastSig="";selected.clear();if(!$("#view-cases").hidden)loadCases();
+  renderProjBar();applyProjectTabs();loadTPs().then(()=>{const on=($(".nav.on")||{}).dataset;if(on&&on.view==="overview")loadOverview()});refreshRcnt();last=null;lastSig="";selected.clear();if(!$("#view-cases").hidden)loadCases();
+  {const on=($(".nav.on")||{}).dataset;if(on)renderProjStrip(on.view);}
+  if(!$("#view-summary").hidden)loadSummary();if(!$("#view-reports").hidden)loadReports();
   if(!$("#pane-history").hidden)loadHistory();if(!$("#pane-coverage").hidden)loadCoverage();
   if(reload){selected.clear();$("#sel-note").textContent="Nothing ticked below → runs the whole scope.";loadTests()}
 }
@@ -986,9 +1156,38 @@ function updateBanner(d){
 }
 
 // ---- reports view
+function mdHtml(t){
+  const e=x=>x.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"),il=x=>e(x).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
+  const L=t.split("\n"),o=[];let i=0;
+  while(i<L.length){const l=L[i];
+    if(/^```/.test(l)){const b=[];i++;while(i<L.length&&!/^```/.test(L[i]))b.push(L[i++]);i++;o.push("<pre>"+e(b.join("\n"))+"</pre>");continue}
+    if(/^\|/.test(l)){const b=[];while(i<L.length&&/^\|/.test(L[i]))b.push(L[i++]);const r=b.filter(x=>!/^\|[\s:|-]+\|?$/.test(x)).map(x=>x.replace(/^\||\|$/g,"").split("|").map(c=>c.trim()));
+      o.push("<table><thead><tr>"+r[0].map(c=>"<th>"+il(c)+"</th>").join("")+"</tr></thead><tbody>"+r.slice(1).map(x=>"<tr>"+x.map(c=>"<td>"+il(c)+"</td>").join("")+"</tr>").join("")+"</tbody></table>");continue}
+    const h=l.match(/^(#{1,4})\s+(.*)/);if(h){o.push(`<h${h[1].length+1} style="margin:14px 0 6px">${il(h[2])}</h${h[1].length+1}>`);i++;continue}
+    if(/^\s*[-*]\s+/.test(l)){const b=[];while(i<L.length&&/^\s*[-*]\s+/.test(L[i]))b.push(L[i++].replace(/^\s*[-*]\s+/,""));o.push("<ul>"+b.map(x=>"<li>"+il(x)+"</li>").join("")+"</ul>");continue}
+    if(/^>/.test(l)){o.push('<div class="note">'+il(l.replace(/^>\s?/,""))+"</div>");i++;continue}
+    if(/^---+$/.test(l)){o.push("<hr>");i++;continue}
+    if(l.trim())o.push("<p style=\"margin:6px 0\">"+il(l)+"</p>");i++}
+  return o.join("")}
+async function loadDocs(){
+  const box=$("#docsbox");if(!box)return;
+  if(active!=="studio-demo"){box.innerHTML="";return}
+  let ds=[];try{ds=await (await fetch("/api/docs")).json()}catch(e){}
+  const rank=n=>/DEBIT/.test(n)?0:/GYM/.test(n)?1:/ACME/.test(n)?2:/PDF_VS/.test(n)?3:9;ds.sort((a,b)=>rank(a.name)-rank(b.name));
+  const tag=n=>/DEBIT/.test(n)?"🏦 Debit card":/GYM/.test(n)?"🏋 Gym website":/ACME/.test(n)?"📁 ACME project":/PDF_VS/.test(n)?"📄 Document vs actual":/CHECKLIST/.test(n)?"✅ Checklist":/RUN_REPORT/.test(n)?"🧾 Run report":"📎 Report";
+  box.innerHTML=`<h3 style="margin:14px 0 6px">📚 Studio test reports</h3><div class="sub">Written reports from the real runs. Open one to read it here.</div>
+    <div class="pgrid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin:8px 0">${ds.map(d=>`<div class="card pcard" style="gap:6px"><span class="vbadge" style="width:max-content">${tag(d.name)}</span>
+      <b style="font-size:13.5px;line-height:1.3">${esc(d.title)}</b><div class="sub">${d.kind.toUpperCase()} · ${new Date(d.modified*1000).toLocaleDateString([], {dateStyle:"medium"})}</div>
+      <div style="display:flex;gap:6px">${d.kind==="md"?`<button class="sbtn pri" data-doc="${esc(d.name)}">👁 Read</button>`:`<a class="sbtn pri" style="text-decoration:none" target="_blank" href="/api/doc?name=${encodeURIComponent(d.name)}">👁 Open PDF</a>`}
+      <a class="sbtn" style="text-decoration:none" download="${esc(d.name)}" href="/api/doc?name=${encodeURIComponent(d.name)}">⬇ Download</a></div></div>`).join("")}</div><div id="docview"></div>`;
+  box.querySelectorAll("[data-doc]").forEach(b=>b.onclick=async()=>{const v=$("#docview");v.innerHTML='<div class="sub">Loading…</div>';
+    const t=await (await fetch("/api/doc?name="+encodeURIComponent(b.dataset.doc))).text();
+    v.innerHTML=`<div class="card" style="padding:16px 20px;max-height:70vh;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(b.dataset.doc)}</b><button class="sbtn" id="docx">✕ Close</button></div>${mdHtml(t)}</div>`;
+    $("#docx").onclick=()=>v.innerHTML="";v.scrollIntoView({behavior:"smooth",block:"nearest"})})}
 async function loadReports(){
-  let h=[],mc={};try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
-  const rt=document.querySelector("#view-reports h2");if(rt)rt.textContent="Bug reports · "+curProj().name;
+  loadDocs();
+  let h=[],mc={};try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active&&tpOk(r))}catch(e){}
+  const rt=document.querySelector("#view-reports h2");if(rt)rt.textContent="Bug reports · "+curProj().name+(curTP()?" › "+curTP().name:"");
   const bad=h.filter(r=>r.failed).reverse();$("#rcnt").hidden=!bad.length;$("#rcnt").textContent=bad.length;
   const box=$("#rlist");
   if(!bad.length){box.innerHTML='<div class="card empty"><b>No issues found yet 🎉</b>When a run finds bugs, a report appears here automatically.</div>';return}
@@ -1003,12 +1202,13 @@ async function loadReports(){
   box.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{lastStarted=+b.dataset.s;openReport(+b.dataset.s)});
   box.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteReport(+b.dataset.del));
 }
-async function refreshRcnt(){try{const h=await (await fetch("/api/history")).json();const n=h.filter(r=>r.failed&&pidOf(r)===active).length;$("#rcnt").hidden=!n;$("#rcnt").textContent=n}catch(e){}}
+async function refreshRcnt(){try{const h=await (await fetch("/api/history")).json();const n=h.filter(r=>r.failed&&pidOf(r)===active&&tpOk(r)).length;$("#rcnt").hidden=!n;$("#rcnt").textContent=n}catch(e){}}
 async function initApp(){
+  showView("projects");   // start screen: select or create a project
   try{const i=await (await fetch("/api/info")).json();
     if(i.headless_only){const h=document.querySelector('#mode [data-v="headed"]');if(h)h.hidden=true;
       document.querySelector('#mode').insertAdjacentHTML("afterend",'<div class="note">Headless only on this server (no screen). Use “Watch live” to see the browser.</div>')}}catch(e){}
-  await loadProjects();await loadTests();poll();refreshRcnt()}
+  await loadProjects();loadTests();poll();refreshRcnt()}
 
 // ---------- Controls covered ----------
 const PAGE_NAMES={home:"New work (home)",inbox:"Inbox",value:"Value","p/lms":"Work & production","p/lms/team":"Team & access","p/lms/steering":"Steering document","p/lms/context":"Context graphs",playbooks:"Playbooks","playbooks/release-readiness":"Playbook detail",skills:"Skills",agents:"Agents",connectors:"Connectors",models:"Model gateway",costs:"Cost & savings",traces:"Traces",audit:"Audit log","projects/new":"New project wizard","p/acme/w/W101":"Work item page"};
@@ -1028,10 +1228,201 @@ async function loadCoverage(){
     <td>${v.skipped?`<span class="badge skipped">${v.skipped}</span> <span class="sub">${(v.skipped_names||[]).slice(0,8).join(", ")}${(v.skipped_names||[]).length>8?" …":""}</span>`:"–"}</td></tr>`).join("")+"</tbody></table>";
 }
 
+
+
+// ---------- Start a Studio run from a prompt (driver runs on the server; progress is read from its job file) ----------
+let e2eProjects=[],e2eTimer=null;
+async function e2eInit(){
+  if($("#e2eproj").dataset.loaded!=="1"){
+    try{const d=await (await fetch("/api/studio/e2e/projects")).json();
+      if(d.error){$("#e2econn").textContent=d.error;$("#e2eproj").innerHTML='<option value="">Studio not reachable</option>'}
+      else{e2eProjects=d.projects||[];$("#e2eproj").innerHTML=e2eProjects.map(p=>`<option value="${p.id}" data-k="${esc(p.key||"")}">${esc(p.key)} · ${esc(p.name)}</option>`).join("");$("#e2eproj").dataset.loaded="1"}}catch(e){$("#e2econn").textContent=String(e)}
+  }
+  $("#e2etp").innerHTML='<option value="">Whole project (no test project)</option>'+tps.map(t=>`<option value="${esc(t.id)}" ${t.id===activeTP?"selected":""}>${esc(t.name)}</option>`).join("");
+  e2eConnNote();e2eJobs();
+}
+function e2eConnNote(){
+  const p=e2eProjects.find(x=>x.id===$("#e2eproj").value);if(!p)return;
+  const c=p.connectors||{},list=Object.keys(c).map(k=>`${c[k]==="connected"?"✅":"⚪"} ${k}`).join("  ");
+  $("#e2econn").innerHTML=(p.github?"":'<b style="color:var(--bad)">⚠ GitHub is not connected in this project: runs will fail at the first step.</b> ')+esc(list);
+}
+$("#e2eproj").onchange=e2eConnNote;
+$("#e2eproj").addEventListener("mousedown",()=>{if($("#e2eproj").dataset.loaded!=="1")e2eInit()});   // page opened before the server was ready: try again
+async function e2eJobs(){
+  clearTimeout(e2eTimer);
+  let jobs=[];try{jobs=await (await fetch("/api/studio/e2e/jobs")).json()}catch(e){}
+  jobs=jobs.filter(j=>!activeTP||j.test_project===activeTP);
+  let extra=[];
+  if(!activeTP){try{const er=await (await fetch("/api/studio/e2e/runs")).json();const have=new Set(jobs.map(j=>j.run_id));extra=(er.runs||[]).filter(r=>!have.has(r.run_id))}catch(e){}}
+  $("#e2ecount").textContent=(jobs.length+extra.length)?(jobs.length+extra.length)+" run(s)":"";
+  const live=j=>["starting","running"].includes(j.state);
+  $("#e2ejobs").innerHTML=jobs.length?jobs.map(j=>{
+    const st=Object.values(j.steps||{}),done=st.filter(x=>x==="done").length,tot=st.length,pct=tot?Math.round(done/tot*100):0;
+    const tpn=(tps.find(t=>t.id===j.test_project)||{}).name;
+    return `<div class="job"><div class="jt"><span class="jstate ${j.state}">${live(j)?"● ":""}${esc(j.state.toUpperCase())}</span> <b>${esc(j.title)}</b>
+      <div class="jm">${esc(j.studio_project_key||"")} · ${esc(j.playbook||"workflow not chosen yet")}${tpn?" · 🎯 "+esc(tpn):""} · started ${ago(j.started)}${j.node?" · now: "+esc(j.node):""}</div>
+      <div class="jm">${esc(j.message||"")} ${j.approvals?"· "+j.approvals+" gate(s) approved":""} ${j.answers?"· "+j.answers+" question(s) answered":""}</div>
+      ${tot?`<div class="jbar"><i style="width:${pct}%"></i></div><div class="jm">${done}/${tot} steps done</div>`:""}
+      <div class="jm" style="margin-top:4px">“${esc((j.prompt||"").slice(0,140))}${(j.prompt||"").length>140?"…":""}”</div></div>
+      <div style="display:flex;gap:6px;flex-direction:column">${j.run_id||live(j)?`<button class="sbtn pri" data-e2elive="${esc(j.job)}">👁 Watch live</button>`:""}${j.run_id?`<a class="sbtn" target="_blank" style="text-decoration:none" href="https://studio.xccelera.ai/p/${esc(j.studio_project_id)}/work/${esc(j.run_id)}">Open on Studio ↗</a>`:""}${live(j)?`<button class="sbtn dng" data-e2estop="${esc(j.job)}">■ Stop helping</button>`:""}</div></div>`}).join("")
+    :'<div class="card empty"><b>Nothing started from here yet</b>Write a prompt above and press Start.</div>';
+  const exState=st=>({succeeded:"succeeded",failed:"failed",cancelled:"cancelled",waiting_approval:"running",running:"running"}[st]||"stopped");
+  if(extra.length)$("#e2ejobs").innerHTML+='<div class="sub" style="margin:14px 0 2px"><b>Earlier QA runs on Studio</b> (started before this page could start runs)</div>'+extra.map(r=>`<div class="job"><div class="jt"><span class="jstate ${exState(r.state)}">${esc(String(r.state).replace("_"," ").toUpperCase())}</span> <b>${esc(r.title)}</b>
+      <div class="jm">${esc(r.studio_project_key||"")} · ${esc(r.playbook||"")} · ${r.created?ago(new Date(r.created).getTime()/1000):""}</div></div>
+      <div style="display:flex;gap:6px;flex-direction:column"><button class="sbtn pri" data-e2erun="${esc(r.run_id)}" data-e2epid="${esc(r.studio_project_id)}">👁 Watch</button><a class="sbtn" target="_blank" style="text-decoration:none" href="https://studio.xccelera.ai/p/${esc(r.studio_project_id)}/work/${esc(r.run_id)}">Open on Studio ↗</a></div></div>`).join("");
+  if(jobs.some(live)&&!$("#view-flow").hidden){e2eTimer=setTimeout(e2eJobs,6000);loadFlowRuns(true)}
+}
+$("#e2ejobs").onclick=async e=>{const w=e.target.closest("[data-e2elive]");if(w)return lvOpen(w.dataset.e2elive);const wr=e.target.closest("[data-e2erun]");if(wr)return lvOpen("",wr.dataset.e2erun,wr.dataset.e2epid);const b=e.target.closest("[data-e2estop]");if(!b)return;await fetch("/api/studio/e2e/stop",{method:"POST",body:JSON.stringify({job:b.dataset.e2estop})});b.textContent="Stopping…"};
+$("#e2ego").onclick=async()=>{
+  if($("#e2eproj").dataset.loaded!=="1")await e2eInit();
+  const sel=$("#e2eproj"),opt=sel.options[sel.selectedIndex];
+  const body={studio_project_id:sel.value,studio_project_key:opt?opt.dataset.k||"":"",title:$("#e2etitle").value,prompt:$("#e2eprompt").value,playbook:$("#e2epb").value.trim().replace(/^auto$/i,""),
+    test_project:$("#e2etp").value,answer_hint:$("#e2ehint").value,max_minutes:+$("#e2emin").value||90,auto_approve:$("#e2eauto").checked,confirm:$("#e2eok").checked};
+  const r=await fetch("/api/studio/e2e/start",{method:"POST",body:JSON.stringify(body)});const d=await r.json();
+  $("#e2emsg").style.color=r.ok?"var(--ok)":"var(--bad)";$("#e2emsg").textContent=r.ok?"Started. Progress appears below.":d.message;
+  if(r.ok){$("#e2eok").checked=false;e2eJobs();if(d.job)lvOpen(d.job.job)}
+};
+
+
+
+// ---------- AI usage: which project made how many AI calls, with which model, at what cost ----------
+let aiuKey="ACME";
+const mclass=m=>/opus/i.test(m)?"opus":/sonnet/i.test(m)?"sonnet":/haiku/i.test(m)?"haiku":"";
+async function loadAiUsage(){
+  const box=document.querySelector('.aiu[data-aiu="'+active+'"]');if(!box)return;
+  let d;try{d=await (await fetch("/api/ai-usage?project="+encodeURIComponent(active)+"&key="+encodeURIComponent(aiuKey)+"&tp="+encodeURIComponent(activeTP))).json()}catch(e){d={error:String(e)}}
+  if(d.error){box.innerHTML='<div class="hd"><h3>💰 AI usage</h3><button class="sbtn" data-aiuref="1">↻ Retry</button></div><div class="sub" style="color:var(--bad)">'+esc(d.error)+"</div>";return}
+  const t=d.totals||{},cur=d.cur||"",f=x=>x==null?"-":cur+(+x).toFixed(2),tk=n=>{n=+n||0;return n>=1e9?(n/1e9).toFixed(2)+"B":n>=1e6?(n/1e6).toFixed(2)+"M":n>=1e3?(n/1e3).toFixed(1)+"K":String(n)},tt=d.tokens,mx=Math.max(...(d.by_model||[]).map(m=>m.spend),0.0001),mt=Math.max(...(d.by_tier||[]).map(m=>m.spend),0.0001),mw=Math.max(...(d.by_what||[]).map(m=>m.spend),0.0001);
+  const bars=(rows,max,lab)=>(rows||[]).map(r=>`<div class="row"><span class="nm" title="${esc(r.key)}">${lab?lab(r.key):esc(r.key)}</span><span class="bar"><i style="width:${Math.max(3,Math.round(r.spend/max*100))}%"></i></span><span class="v">${r.calls} · ${f(r.spend)}${r.tin!=null?`<br><small>${tk(r.tin)} in · ${tk(r.tout)} out</small>`:""}</span></div>`).join("")||'<div class="sub">No calls</div>';
+  const mt_=k=>`<span class="mtag ${mclass(k)}">${esc(k)}</span>`;
+  const ptab=(d.projects&&!d.scoped)?`<h4>Cost by project <span class="sub" style="font-weight:400">· click a row to open that project</span></h4><table class="ptab"><thead><tr><th>Project</th><th style="text-align:right">Runs</th><th style="text-align:right">AI calls</th><th style="text-align:right">Tokens in</th><th style="text-align:right">Tokens out</th><th style="text-align:right">Cost (USD)</th></tr></thead><tbody>${d.projects.map(p=>`<tr data-aiurow="${esc(p.key)}" style="cursor:pointer;${p.key===d.key?"background:rgba(99,102,241,.12);font-weight:700":""}"><td>${esc(p.key)} <span class="sub">${esc(p.name||"")}</span></td><td style="text-align:right">${p.runs||0}</td><td style="text-align:right">${p.calls}</td><td style="text-align:right">${tk(p.tin)}</td><td style="text-align:right">${tk(p.tout)}</td><td style="text-align:right"><b>${f(p.spend)}</b></td></tr>`).join("")}<tr style="border-top:2px solid rgba(100,116,139,.4)"><td><b>All projects</b></td><td style="text-align:right"><b>${d.projects.reduce((a,p)=>a+(p.runs||0),0)}</b></td><td style="text-align:right"><b>${d.projects.reduce((a,p)=>a+p.calls,0)}</b></td><td style="text-align:right"><b>${tk(d.projects.reduce((a,p)=>a+(p.tin||0),0))}</b></td><td style="text-align:right"><b>${tk(d.projects.reduce((a,p)=>a+(p.tout||0),0))}</b></td><td style="text-align:right"><b>${f(d.projects.reduce((a,p)=>a+(+p.spend||0),0))}</b></td></tr></tbody></table>`:"";
+  const sw=(d.projects&&!d.scoped)?`<select id="aiukey" style="max-width:240px">${d.projects.map(p=>`<option value="${esc(p.key)}" ${p.key===d.key?"selected":""}>${esc(p.key)} · ${p.calls} calls · ${f(p.spend)}</option>`).join("")}</select>`:"";
+  const jobs=(d.jobs||[]).length?`<h4>Runs started from here</h4>`+d.jobs.map(j=>`<div class="row"><span class="nm" title="${esc(j.title)}">${esc(j.title)}</span><span class="v" style="flex:1;text-align:left">${j.calls} ${j.exact?"steps":"calls"} · ${f(j.spend)}${j.tin!=null?` · ${tk(j.tin)} in / ${tk(j.tout)} out`:""} ${(j.models||[]).map(mt_).join(" ")}</span></div>`).join(""):"";
+   const runsT=(d.runs||[]).length?`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Every run: tokens and cost (${d.runs.length})</summary><table style="margin-top:6px"><thead><tr><th>Run</th><th>Status</th><th style="text-align:right">Input</th><th style="text-align:right">Output</th><th style="text-align:right">Cost</th><th>Models</th></tr></thead><tbody>${d.runs.map(r=>`<tr><td>${esc(r.title||"")}</td><td>${esc(r.status||"")}</td><td style="text-align:right">${tk(r.tin)}</td><td style="text-align:right">${tk(r.tout)}</td><td style="text-align:right"><b>${f(r.spend)}</b></td><td>${(r.models||[]).map(mt_).join(" ")}</td></tr>`).join("")}</tbody></table></details>`:"";
+  const rec=(d.recent||[]).slice(0,10).map(r=>`<tr><td>${r.t?new Date(r.t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):""}</td><td>${mt_(r.model||"-")}</td><td>${esc(r.tier||"")}</td><td>${esc(r.what||"")}</td><td style="text-align:right">${f(r.cost)}</td></tr>`).join("");
+  box.innerHTML=`<div class="hd"><h3>💰 AI usage · ${esc(d.name||"")}</h3>${sw}<button class="sbtn" data-aiuref="1">↻ Refresh</button></div>
+    <div class="sub">${d.scoped?"<b>Only this test project</b> · ":"Whole project · "}${esc(d.unit||"")}${d.note?" · "+esc(d.note):""}</div>
+    ${ptab}
+    <div class="kp"><div class="k" style="--k:#2563eb"><span>${esc(d.calls_label||"AI calls")}</span><b>${t.calls??"-"}</b></div><div class="k" style="--k:#dc2626"><span>Cost${cur==="$"?" (USD)":cur==="₹"?" (INR)":""}</span><b>${f(t.spend)}</b></div>
+       ${tt?`<div class="k" style="--k:#0891b2"><span>Tokens in</span><b>${tk(tt.tin)}</b></div><div class="k" style="--k:#0d9488"><span>Tokens out</span><b>${tk(tt.tout)}</b></div>`:""}
+      ${t.saved_pct!=null?`<div class="k" style="--k:#16a34a"><span>Saved by routing</span><b>${t.saved_pct}%</b></div>`:""}<div class="k" style="--k:#7c3aed"><span>Per call</span><b>${f(t.per_call)}</b></div>${t.budget?`<div class="k" style="--k:#d97706"><span>Budget</span><b>${t.budget}</b></div>`:""}</div>
+    <div class="cols"><div><h4>By model</h4>${bars(d.by_model,mx,mt_)}<div class="sub">${esc(d.recent_note||"")}</div></div><div><h4>By tier</h4>${bars(d.by_tier,mt)}</div><div><h4>${d.source==="studio"?"By kind of call":"By agent"}</h4>${bars(d.by_what,mw)}</div></div>
+    ${jobs}<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Latest calls</summary><table style="margin-top:6px"><thead><tr><th>Time</th><th>Model</th><th>Tier</th><th>What</th><th style="text-align:right">Cost</th></tr></thead><tbody>${rec||'<tr><td colspan="5">None</td></tr>'}</tbody></table></details>`;
+}
+document.addEventListener("click",e=>{if(e.target.closest("[data-aiuref]"))loadAiUsage();const r=e.target.closest("[data-aiurow]");if(r){aiuKey=r.dataset.aiurow;loadAiUsage()}});
+document.addEventListener("change",e=>{if(e.target.id==="aiukey"){aiuKey=e.target.value;loadAiUsage()}});
+
+// ---------- Watch one run live ----------
+let lvJob="",lvRun="",lvPid="",lvTimer=null,lvStick=true;
+function lvOpen(job,run,pid){lvJob=job||"";lvRun=run||"";lvPid=pid||"";lvStick=true;$("#lvm").classList.add("on");$("#lvleft").innerHTML='<div class="empty"><b>Loading…</b></div>';$("#lvfeed").innerHTML="";lvLoad()}
+function lvClose(){$("#lvm").classList.remove("on");clearTimeout(lvTimer);lvJob="";lvRun=""}
+$("#lvclose").onclick=lvClose;
+$("#lvm").onclick=e=>{if(e.target.id==="lvm")lvClose()};
+$("#lvfeed").onscroll=()=>{const f=$("#lvfeed");lvStick=f.scrollHeight-f.scrollTop-f.clientHeight<60};
+async function lvLoad(){
+  clearTimeout(lvTimer);if(!lvJob&&!lvRun)return;
+  let d={};try{d=await (await fetch("/api/studio/e2e/live?job="+encodeURIComponent(lvJob)+"&run="+encodeURIComponent(lvRun)+"&pid="+encodeURIComponent(lvPid))).json()}catch(e){d={error:String(e)}}
+  if(!lvJob&&!lvRun)return;
+  const j=d.job||{},r=d.run;
+  $("#lvtitle").textContent=(r&&r.title)||j.title||"Live run";
+  const stt=(r&&r.status)||j.state||"starting";
+  $("#lvstate").className="jstate "+(["succeeded"].includes(stt)?"succeeded":["failed","cancelled","error"].includes(stt)?"failed":"running");$("#lvstate").textContent=String(stt).replace("_"," ").toUpperCase();
+  if(j.run_id)$("#lvlink").href="https://studio.xccelera.ai/p/"+j.studio_project_id+"/work/"+j.run_id;
+  if(!r){$("#lvleft").innerHTML='<div class="empty"><b>'+esc(j.message||"Starting…")+'</b>'+esc(d.error||"The run has not been created on Studio yet.")+'</div>';lvTimer=setTimeout(lvLoad,3000);return}
+  const st=r.steps,agents=st.filter(x=>x.type==="step"),vran=agents.filter(x=>["ok","invalid","none"].includes(x.verifier)).length,vok=agents.filter(x=>x.verifier==="ok").length;
+  const done=st.filter(x=>x.status==="done").length,tot=st.length;
+  const qo=r.questions.filter(q=>q.status==="open").length;
+  $("#lvstats").innerHTML=`<span>${done}/${tot} steps</span><span>${j.approvals||0} gates approved</span><span>${r.questions.length} questions (${qo} open)</span><span>verifier ${vran} ran · ${vok} valid</span><span>${r.event_total} events</span>`;
+  const ICONL={done:"✓",running:"●",waiting:"⏸",failed:"✕",pending:""};
+  const cur=st.find(x=>x.node_id===r.current||x.id===r.current)||st.find(x=>x.status==="running")||st.find(x=>x.status==="waiting");
+  const lastOut=[...r.events].reverse().find(e=>e.kind==="output"||e.kind==="question");
+  const pipe=st.filter(x=>x.type!=="start"&&x.type!=="end").map(x=>{
+    const v=x.verifier==="ok"?'<div class="vb ok">V✓</div>':x.verifier==="invalid"?'<div class="vb bad">V!</div>':x.verifier==="none"?'<div class="vb mid">V?</div>':'';
+    return '<div class="pn s-'+esc(x.status)+(x.type==="gate"?' gate':'')+'" title="'+esc(x.label+" · "+x.status)+'"><div class="dot">'+(ICONL[x.status]||"")+'</div><div class="nm">'+esc(x.label)+'</div>'+v+'</div>'}).join("");
+  const gate=r.open_approvals.length?'<div class="lbg" style="border-color:#d97706;background:#fffbeb;margin-bottom:8px"><div><b style="color:#92400e">Waiting at a gate</b><br><small>'+r.open_approvals.map(a=>esc(a.q)+" · needs "+esc((a.roles||[]).join(", "))).join("; ")+(j.auto_approve===false?" · approve it on Studio":" · the tool approves it next")+'</small></div></div>':"";
+  const qlist=r.questions.slice(-5).reverse().map(q=>`<div class="sub" style="margin:3px 0">${q.status==="open"?"🟡 open":"✅ answered"} · <b>${esc(q.node||"")}</b> · ${esc(q.q)}</div>`).join("");
+  $("#lvleft").innerHTML=`<div class="lvnow"><div class="sub">RIGHT NOW</div><b>${cur?esc(cur.label):(r.status==="succeeded"?"Finished":"…")}</b>${cur?'<span class="sub"> · '+esc(cur.status)+(cur.attempts>1?" · try "+cur.attempts:"")+"</span>":""}
+      ${lastOut?'<div class="sub" style="margin-top:6px;color:#334155">'+esc(lastOut.msg.slice(0,260))+"</div>":""}</div>
+    ${gate}<div class="pipe">${pipe}</div>
+    ${r.error?'<div class="lbg"><div><b>Run error</b><br><small>'+esc(r.error)+"</small></div></div>":""}
+    <div style="font-weight:800;margin:12px 0 4px">Agent questions</div>${qlist||'<div class="sub">None yet</div>'}
+    <div style="font-weight:800;margin:12px 0 4px">Documents</div><div class="sub">${r.artifacts.length?r.artifacts.map(esc).join(" · "):"None yet"}</div>
+    ${r.jira?'<div class="sub" style="margin-top:8px">Jira: <b>'+esc(r.jira)+"</b></div>":""}`;
+  const feed=$("#lvfeed"),LBL={output:"agent",question:"question",answer:"answer",gate:"gate",approval:"approval",verify:"verifier",error:"error",system:"system"};
+  feed.innerHTML=r.events.map(e=>`<div class="ev ${esc(e.kind)}"><span class="t">${esc(e.t)}</span><span class="k">${esc(LBL[e.kind]||e.kind)}</span><span>${esc(e.msg)}</span></div>`).join("");
+  if(lvStick)feed.scrollTop=feed.scrollHeight;
+  if(["succeeded","failed","cancelled"].includes(r.status)){return}
+  if($("#lvauto").checked)lvTimer=setTimeout(lvLoad,3000);
+}
+$("#lvauto").onchange=()=>{if($("#lvauto").checked)lvLoad()};
+
+// ---------- Overview (everything about the open project in one place) ----------
+const ago=t=>{const m=Math.max(0,(Date.now()/1000-t)/60);return m<1?"just now":m<60?Math.round(m)+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago"};
+let testsFor="";
+async function loadOverview(){
+  const box=$("#ovbody"),p=curProj();
+  box.innerHTML='<div class="empty"><b>Loading '+esc(p.name)+'...</b></div>';
+  await loadTPs();
+  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
+  const scoped=h.filter(tpOk),last=scoped[scoped.length-1];
+  const rate=r=>(r.passed+r.failed)?Math.round(r.passed/(r.passed+r.failed)*100):null;
+  const bugs=last?last.failed:0, rt=last?rate(last):null;
+  const nTests=testsFor===active&&tests.length?new Set(tests.map(t=>fnOf(t.id))).size:null;
+  const t=curTP();
+  const kpi=(cls,val,lab,sub)=>`<div class="kpi ${cls}"><span>${lab}</span><b>${val}</b><small>${sub||""}</small></div>`;
+  const tpCards=tps.map(x=>{const l=x.last,pr=l&&(l.passed+l.failed)?Math.round(l.passed/(l.passed+l.failed)*100):null;
+    return `<div class="tpc ${x.id===activeTP?"on":""}"><h4>🎯 ${esc(x.name)}</h4><div class="g">${esc(x.goal||"No goal written")}</div>
+      <div class="nums"><div><b>${(x.cases||[]).length||"All"}</b>test cases</div><div><b>${x.runs}</b>runs</div><div><b style="color:${pr===null?"inherit":pr===100?"var(--ok)":"var(--bad)"}">${pr===null?"-":pr+"%"}</b>last pass</div></div>
+      <div class="bar">${l&&pr!==null?`<i style="width:${pr}%;background:#16a34a"></i><i style="width:${100-pr}%;background:#dc2626"></i>`:""}</div>
+      <div class="sub">${l?"Last run "+ago(l.started)+" · "+l.passed+" passed, "+l.failed+" failed":"Not run yet"}</div>
+      <div class="acts"><button class="sbtn pri" data-tpopen="${esc(x.id)}">Open</button><button class="sbtn" data-tprun="${esc(x.id)}">▶ Run</button><button class="sbtn dng" data-tpdel="${esc(x.id)}">🗑</button></div></div>`}).join("");
+  const rows=scoped.slice(-6).reverse().map(r=>`<tr><td>${new Date(r.started*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}</td><td>${esc((tps.find(x=>x.id===r.test_project)||{}).name||"Whole project")}</td><td><span style="color:var(--ok);font-weight:800">${r.passed}</span> / <span style="color:var(--bad);font-weight:800">${r.failed}</span> / ${r.total}</td><td>${r.failed?'<span class="badge failed">'+r.failed+' failed</span>':'<span class="badge passed">All passed</span>'}</td></tr>`).join("");
+  const special=(active==="pdlc"||active==="studio-demo")?'<button class="sbtn" data-go="lab">🧪 Prompt runs</button>':"";
+  box.innerHTML=`
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div><h2 style="margin:0;font-size:26px;letter-spacing:-.5px">${esc(p.name)}</h2><div class="sub">${esc(p.url)}${t?` · showing test project <b>${esc(t.name)}</b>`:" · whole project"}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="run-btn" data-go="run" style="padding:10px 18px">▶ Run tests</button><button class="sbtn" data-go="cases">📋 Test cases</button>${special}</div></div>
+    <div class="ov-kpis">
+      ${kpi("info",nTests===null?"…":nTests,"Test cases",t&&t.cases.length?t.cases.length+" in this test project":"in this project")}
+      ${kpi("vio",scoped.length,"Runs",tps.length+" test project(s)")}
+      ${kpi(rt===null?"":rt===100?"good":"bad",rt===null?"-":rt+"%","Last pass rate",last?ago(last.started):"no run yet")}
+      ${kpi(bugs?"bad":"good",bugs,"Open issues",bugs?"from the last run":"nothing failing")}
+      ${kpi("warn",tps.length,"Test projects","testing efforts on this site")}</div>
+    <div class="ovh"><h3>🎯 Test projects <span class="sub">(one per testing effort on this website)</span></h3>${t?'<button class="sbtn" data-tpopen="">Show whole project</button>':""}</div>
+    <div class="tpgrid">${tpCards}
+      <div class="tpnew"><b>＋ New test project</b><input id="tpname" maxlength="60" placeholder="Name, e.g. Login regression"><input id="tpgoal" maxlength="200" placeholder="Goal (optional), e.g. Check sign-in on mobile">
+        <button class="run-btn" id="tpmake" style="padding:9px 14px">Create test project</button><div class="sub" id="tpmsg">Then tick test cases and use <b>Add ticked to test project</b>.</div></div></div>
+    <div class="ovh"><h3>🕒 Recent runs ${t?"of "+esc(t.name):""}</h3></div>
+    ${rows?`<div class="card"><table><thead><tr><th>When</th><th>Test project</th><th>Passed / Failed / Total</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="card empty"><b>No runs yet</b>Press ▶ Run tests. Results show up here.</div>'}`;
+  if(testsFor!==active||!tests.length){loadTests().then(()=>{testsFor=active;const k=document.querySelector("#ovbody .kpi b");if(k&&!$("#view-overview").hidden)k.textContent=new Set(tests.map(t=>fnOf(t.id))).size})}
+}
+$("#ovbody").onclick=async e=>{
+  const g=e.target.closest("[data-go]");if(g)return showView(g.dataset.go);
+  const o=e.target.closest("[data-tpopen]");if(o){setTP(o.dataset.tpopen);return}
+  const r=e.target.closest("[data-tprun]");if(r){setTP(r.dataset.tprun);showView("run");return}
+  const d=e.target.closest("[data-tpdel]");
+  if(d&&confirm("Delete this test project? Its runs stay in the history.")){await fetch("/api/test-projects/delete",{method:"POST",body:JSON.stringify({project:active,id:d.dataset.tpdel})});if(activeTP===d.dataset.tpdel)activeTP="";await loadOverview();return}
+  if(e.target.id==="tpmake"){
+    const res=await fetch("/api/test-projects",{method:"POST",body:JSON.stringify({project:active,name:$("#tpname").value,goal:$("#tpgoal").value})});const j=await res.json();
+    if(!res.ok){$("#tpmsg").textContent=j.message;$("#tpmsg").style.color="var(--bad)";return}
+    await loadTPs();setTP(j.test_project.id);
+  }
+};
+async function addTicked(){
+  if(!selected.size)return alert("Tick some test cases first.");
+  let t=curTP();
+  if(!t){const nm=prompt("Which test project? Type a name (a new one is created if it does not exist):");if(!nm)return;
+    t=tps.find(x=>x.name.toLowerCase()===nm.trim().toLowerCase());
+    if(!t){const r=await fetch("/api/test-projects",{method:"POST",body:JSON.stringify({project:active,name:nm,cases:[...selected]})});const j=await r.json();if(!r.ok)return alert(j.message);await loadTPs();setTP(j.test_project.id);return alert("Created test project and added "+selected.size+" test case(s).")}}
+  const cases=[...new Set([...(t.cases||[]),...selected])];
+  const r=await fetch("/api/test-projects",{method:"POST",body:JSON.stringify({project:active,id:t.id,name:t.name,goal:t.goal,cases})});const j=await r.json();
+  if(!r.ok)return alert(j.message);await loadTPs();alert("Added. "+t.name+" now has "+cases.length+" test case(s).");if(!$("#view-cases").hidden)loadCases();
+}
+
 // ---------- History ----------
 const histOpen=new Set();
 async function loadHistory(){
-  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
+  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active&&tpOk(r))}catch(e){}
   const box=$("#pane-history");
   if(!h.length){box.innerHTML='<div class="empty"><b>No runs yet for “${esc(curProj().name)}”</b>Finished runs of this project are recorded here automatically.</div>';return}
   const counted=r=>r.passed+r.failed;
@@ -1135,6 +1526,7 @@ async function loadCases(){
   const byFn={};
   tests.forEach(t=>{const f=fnOf(t.id);const r=byFn[f]??={fn:f,module:t.module,tc:t.tc||"",pri:(t.markers.find(x=>/^p[123]$/.test(x))||"").toUpperCase(),type:t.type||"",ai:t.markers.includes("ai_e2e"),bug:t.markers.includes("xfail"),n:0};r.n++});
   cRows=Object.values(byFn).sort((a,b)=>(a.tc||"~").localeCompare(b.tc||"~")||a.fn.localeCompare(b.fn));
+  {const t=curTP();if(t&&t.cases&&t.cases.length){const set=new Set(t.cases);cRows=cRows.filter(r=>set.has(r.fn))}}
   const opt=(id,all,vals)=>{const el=$(id),cur=el.value;el.innerHTML=`<option value="">${all}</option>`+[...new Set(vals)].filter(Boolean).sort().map(v=>`<option>${esc(v)}</option>`).join("");el.value=cur};
   opt("#ctype","All types",cRows.map(r=>r.type));$$("#ctype option").forEach(o=>{if(o.value)o.textContent=TYPENAME(o.value)});opt("#cmod","All modules",cRows.map(r=>r.module));
   $("#ccnt").textContent=cRows.length;renderCases();
@@ -1160,6 +1552,7 @@ function renderCases(){
     <td><span style="background:${s[0]};color:${s[1]};padding:2px 9px;border-radius:99px;font-weight:700;font-size:12px">${s[2]}</span></td><td><button class="info" data-info="${r.fn}" title="Details" style="border:0;background:none;cursor:pointer;font-size:15px">ⓘ</button></td></tr>`}).join("")+"</tbody>"+(rows.length>500?`<tfoot><tr><td colspan="9" class="sub">Showing the first 500 - narrow the filters to see the rest.</td></tr></tfoot>`:"");
 }
 ["#cq","#ctype","#cmod","#cstat"].forEach(i=>$(i).addEventListener("input",renderCases));
+$("#caddtp").onclick=addTicked;
 $("#cpri").onclick=e=>{const b=e.target.closest("[data-p]");if(!b)return;cPri=b.dataset.p;$$("#cpri .chip").forEach(x=>x.classList.toggle("on",x===b));renderCases()};
 $("#ctab").onchange=e=>{const i=e.target;if(i.dataset.cf){i.checked?selected.add(i.dataset.cf):selected.delete(i.dataset.cf);renderCases()}};
 $("#ctab").onclick=e=>{const b=e.target.closest("[data-info]");if(b){const x=$('#explorer [data-info="'+b.dataset.info+'"]');if(x)x.click()}};
@@ -1208,7 +1601,65 @@ $("#uapply").onclick=async()=>{
 
 // ---- QA summary view
 
+
+let flowTimer=null,flowProj='',flowCache=null,flowFocus=true;
+function lstatus(r){const m={succeeded:["ok","Succeeded"],failed:["bad","Failed"],cancelled:["mute","Cancelled"],running:["run","Running"],queued:["run","Queued"],waiting_approval:["wait","Waiting for approval"],waiting_input:["wait","Waiting for an answer"]};return m[r]||["mute",r]}
+async function loadFlowRuns(cached){
+  const box=$("#flowruns");if(!box)return;
+  let d={};if(cached&&flowCache)d=flowCache;else{try{d=await (await fetch("/api/studio/runs")).json()}catch(e){d={error:String(e)}}flowCache=d}
+  if(d.error){box.innerHTML='<div class="empty"><b>Could not read live runs</b>'+esc(d.error)+'</div>';return}
+  const R=d.runs||[];
+  const keep=new Set([...box.querySelectorAll("details.lrun[open]")].map(x=>x.dataset.id));
+  const moreOpen=!!box.querySelector("details.lmore[open]");
+  const had=box.querySelector("details.lrun")!==null;
+  const live=R.filter(r=>!flowProj||r.project===flowProj).slice(0,1).some(r=>["running","queued","waiting_approval","waiting_input"].includes(r.status));
+  if(!cached){clearTimeout(flowTimer);if(live&&!$("#view-flow").hidden)flowTimer=setTimeout(loadFlowRuns,15000)}
+  const ICON={done:"✓",running:"●",waiting:"⏸",failed:"✕",pending:""};
+  let h='<div style="display:flex;align-items:baseline;gap:10px"><h3 style="margin:0;font-size:18px">▶ Live runs</h3><span class="sub">'+(live?'● live, refreshes every 15 s':'latest runs from Studio')+'</span></div>';
+  h+='<div class="lleg">● done &nbsp; ● running &nbsp; ⏸ waiting &nbsp; ✕ failed &nbsp;|&nbsp; rounded square = approval gate &nbsp;|&nbsp; <span class="vb ok">V✓</span> verifier passed &nbsp;<span class="vb bad">V!</span> verifier gave no valid pass/fail &nbsp;<span class="vb mid">V?</span> no verdict logged</div>';
+  if(!R.length)h+='<div class="empty"><b>No runs yet</b></div>';
+  const FOC=/QA E2E|debit card|gym website/i;
+  const shown=flowFocus?R.filter(r=>FOC.test(r.title||'')):R.filter(r=>!flowProj||r.project===flowProj);
+  const cards=shown.map((r,i)=>{
+    const [pc,pt]=lstatus(r.status),st=r.steps,ag=st.filter(x=>x.type!=="gate"&&x.type!=="start"&&x.type!=="end"),gt=st.filter(x=>x.type==="gate");
+    const done=st.filter(x=>x.status==="done").length,tot=st.length,pct=tot?Math.round(done*100/tot):0;
+    const mins=r.created?Math.max(0,Math.round(((r.finished?new Date(r.finished):new Date())-new Date(r.created))/60000)):0;
+    const vran=ag.filter(x=>["ok","invalid","none"].includes(x.verifier)).length,vok=ag.filter(x=>x.verifier==="ok").length;
+    const gdone=gt.filter(x=>x.status==="done").length;
+    const groups={};r.bugs.forEach(b=>{(groups[b.type||b.text]=groups[b.type||b.text]||{id:b.id,steps:[],text:b.text}).steps.push(b.step)});
+    const gk=Object.keys(groups);
+    const pipe=st.filter(x=>x.type!=="start"&&x.type!=="end").map(x=>{
+      const v=x.verifier==="ok"?'<div class="vb ok">V✓</div>':x.verifier==="invalid"?'<div class="vb bad">V!</div>':x.verifier==="none"?'<div class="vb mid">V?</div>':'';
+      return '<div class="pn s-'+esc(x.status)+(x.type==="gate"?' gate':'')+'" title="'+esc(x.label+" · "+x.status+(x.attempts>1?" · "+x.attempts+" tries":""))+'"><div class="dot">'+(ICON[x.status]||"")+'</div><div class="nm">'+esc(x.label)+'</div>'+v+'</div>'}).join("");
+    const bugs=gk.length?'<div class="lbugs">'+gk.map(k=>{const g=groups[k];return '<div class="lbg"><span class="n">'+g.steps.length+'</span><div><b>'+esc(k)+'</b>'+(g.id?' <small>'+esc(g.id)+'</small>':'')+'<br><small>'+esc(g.steps.join(" · "))+'</small></div></div>'}).join("")+'</div>':'<div class="lgood">✓ No problem caught so far</div>';
+    const gate=r.open_approvals.length?'<div class="lbg" style="border-color:#d97706;background:#fffbeb"><div><b style="color:#92400e">Waiting at a gate</b><br><small>'+r.open_approvals.map(a=>esc(a.q)+' · needs '+esc((a.roles||[]).join(", "))).join("; ")+'</small></div></div>':'';
+    const ev=r.events.map(e=>'<div style="font-size:12px;color:#334155"><span style="color:#94a3b8">'+esc(e.t)+'</span> <b>'+esc(e.kind)+'</b> '+esc(e.msg)+'</div>').join("");
+    const c=r.class;
+    const SEV={Blocking:'bad',Warning:'warn',Suggestion:'mute'},D=(r.defects||[]).filter(x=>x.sev!=="Suggestion").sort((a,b)=>(a.sev==="Blocking"?0:1)-(b.sev==="Blocking"?0:1));
+    const defs=D.length?'<div style="margin:14px 0 4px;font-weight:800;font-size:14px">Defects in the feature the platform built <span class="sub" style="font-weight:400">(found by its own code review and QA'+(r.qa?': '+r.qa.failed+' of '+r.qa.total+' new tests fail':'')+')</span></div><div class="lbugs">'+D.map(x=>'<div class="lbg" style="border-color:'+(x.sev==='Blocking'?'#dc2626':'#d97706')+';background:'+(x.sev==='Blocking'?'#fef2f2':'#fffbeb')+'"><span class="lpill '+(SEV[x.sev]||'mute')+'" style="min-width:64px;text-align:center">'+esc(x.sev)+'</span><div><b>'+esc(x.title)+'</b> <small>'+esc(x.id)+'</small></div></div>').join('')+'</div>':'';
+    return '<details class="lrun" data-id="'+esc(r.id)+'" '+((keep.has(r.id)||(i===0&&keep.size===0))?'open':'')+'><summary><span class="lpill '+pc+'">'+pt+'</span><span style="font-size:15px">'+esc(r.title||"")+'</span><span class="sub" style="font-weight:400">'+esc(r.project)+' · '+esc(r.playbook||"")+'</span><span style="flex:1"></span><span class="lmini" title="'+pct+'%"><i style="width:'+pct+'%"></i></span><b style="font-size:13px">'+done+'/'+tot+'</b>'+(gk.length?'<span class="lpill bad">'+r.bugs.length+' bug'+(r.bugs.length>1?'s':'')+'</span>':'')+'</summary><div class="lbody">'
+     +'<div class="lstats">'
+       +'<div class="lstat"><b>'+done+'/'+tot+'</b><span>steps done</span></div>'
+       +'<div class="lstat"><b>'+mins+' min</b><span>run time</span></div>'
+       +'<div class="lstat '+(vran&&!vok?'bad':vok===vran?'good':'warn')+'"><b>'+vran+' ran · '+vok+' valid</b><span>verifier</span></div>'
+       +'<div class="lstat"><b>'+gdone+'/'+gt.length+'</b><span>gates approved</span></div>'
+       +'<div class="lstat"><b>'+r.questions.answered+'</b><span>agent questions'+(r.questions.open?' ('+r.questions.open+' open)':'')+'</span></div>'
+       +'<div class="lstat '+(gk.length?'bad':'good')+'"><b>'+r.bugs.length+'</b><span>bugs caught</span></div>'
+     +'</div>'
+     +(c?'<div style="margin:4px 0 2px"><span class="lpill mute">'+esc(c.work_type||"")+'</span> <span class="lpill mute">size '+esc(c.size||"")+'</span> <span class="lpill '+(c.risk==="high"?"bad":"mute")+'">risk '+esc(c.risk||"")+'</span>'+((c.regulations||[]).map(x=>' <span class="lpill mute">'+esc(x)+'</span>').join(""))+'</div>':'')
+     +'<div class="pipe">'+pipe+'</div>'+gate+(r.error?'<div class="lbg"><div><b>Run error</b><br><small>'+esc(r.error)+'</small></div></div>':'')+'<div style="margin:12px 0 4px;font-weight:800;font-size:14px">Platform bugs <span class="sub" style="font-weight:400">(workflow, verifier, gates)</span></div>'+bugs+defs
+     +'<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Details: documents and run log</summary><div class="sub" style="margin:6px 0">Documents: '+esc((r.artifacts||[]).filter((v,k,a)=>a.indexOf(v)===k).join(", ")||"none")+(r.jira?' · Jira '+esc(r.jira):'')+'</div>'+ev+'</details></div></details>'});
+  const projs=[...new Set(R.map(r=>r.project))];
+  h+='<div style="margin:8px 0;font-size:13px"><label style="cursor:pointer"><input type="checkbox" id="flowfocus" '+(flowFocus?'checked':'')+'> Only runs started from QA Testing</label> <span class="sub">(untick to see every run)</span>'+(flowFocus?'':' &nbsp; Project: <select id="flowproj" style="width:auto;display:inline-block;padding:4px 8px;border-radius:8px;border:1px solid #cbd5e1"><option value="">All projects</option>'+projs.map(x=>'<option '+(x===flowProj?'selected':'')+'>'+esc(x)+'</option>').join("")+'</select>')+'</div>';
+  h+=cards.length?cards[0]:'<div class="empty"><b>No runs for this project</b></div>';
+  if(cards.length>1)h+='<details class="lmore" '+(moreOpen?'open':'')+' style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;padding:8px 2px">Earlier runs ('+(cards.length-1)+')</summary>'+cards.slice(1).join("")+'</details>';
+  box.innerHTML=h;
+  const ff=$("#flowfocus");if(ff)ff.onchange=()=>{flowFocus=ff.checked;loadFlowRuns(true)};
+  const sel=$("#flowproj");if(sel)sel.onchange=()=>{flowProj=sel.value;loadFlowRuns(true)};
+}
 async function loadFlow(){
+  loadAiUsage();e2eInit();
+  loadFlowRuns();
   const box=$("#flowbody");box.innerHTML='<div class="empty"><b>Reading the workflows from Studio...</b>Login, playbooks, skills and finished runs (read only).</div>';
   let d={},f={};
   try{d=await (await fetch("/api/studio/workflows")).json()}catch(e){d={error:String(e)}}
@@ -1255,7 +1706,7 @@ async function loadFlow(){
 }
 async function loadSummary(){
   if(!tests.length)await loadTests();
-  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active)}catch(e){}
+  let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active&&tpOk(r))}catch(e){}
   const box=$("#sumbody");
   if(!h.length){box.innerHTML='<div class="empty"><b>No runs yet for '+esc(curProj().name)+'</b>Run some tests first, the summary builds itself from the results.</div>';return}
   const runs=h.slice().reverse(), r=runs[0], res=r.results||[];
@@ -1400,13 +1851,13 @@ async function labShow(id){
   if(live)labTimer=setTimeout(()=>labShow(id),2000);else{labList();casesLoad()}
 }
 async function labStart(dry){
-  const body={prompt:$("#labprompt").value,keywords:$("#labkw").value,max_cost:$("#labcost").value,timeout:$("#labtime").value,headed:$("#labheaded").checked,expect_gate:$("#labgate").value,project:$("#labproj").value,watch_all:$("#labwatch").checked,ask_approve:$("#labask").checked,dry,confirm:$("#labok").checked};
+  const body={prompt:$("#labprompt").value,keywords:$("#labkw").value,max_cost:$("#labcost").value,timeout:$("#labtime").value,headed:$("#labheaded").checked,expect_gate:$("#labgate").value,project:$("#labproj").value,test_project:activeTP,watch_all:$("#labwatch").checked,ask_approve:$("#labask").checked,dry,confirm:$("#labok").checked};
   const r=await fetch("/api/prompt-lab/run",{method:"POST",body:JSON.stringify(body)});const d=await r.json();
   if(!r.ok)return alert(d.message);labId=d.id;labShow(d.id);labList();
 }
 $("#labdry").onclick=()=>labStart(true);
 $("#labgo").onclick=()=>{if(!$("#labok").checked)return alert("Tick the red confirmation first: a real run creates a ticket and costs money.");if(confirm("Send this prompt to the live PDLC website now?"))labStart(false)};
-$("#navlab").style.display="";
+applyProjectTabs();
 
 // ---- AI call details (which model, tokens, cost, where each call went)
 let aiText="", aiCalls=[];
@@ -1451,10 +1902,10 @@ async function pendPoll(){
       if(k!==pendKey){pendKey=k;pendRun=d.id;const p=d.pending;
         $("#psub").textContent=(p.key||"")+" · "+(d.prompt||"").slice(0,80);
         $("#pbody").innerHTML=`<p>The PDLC cycle has reached the gate <b>${esc(p.label)}</b>.</p>
-          <p>It needs approval from role <b>${esc(p.role)}</b>. If you press OK, QA Studio approves it on the website <b>as ${esc(p.uid)}</b> and the cycle continues to the next steps (more AI calls, more cost). Cost so far: <b>${p.cost==null?"-":p.cost}</b>.</p>
+          <p>It needs approval from role <b>${esc(p.role)}</b>. If you press OK, QA Testing approves it on the website <b>as ${esc(p.uid)}</b> and the cycle continues to the next steps (more AI calls, more cost). Cost so far: <b>${p.cost==null?"-":p.cost}</b>.</p>
           ${(p.outputs||[]).length?`<p><b>What the agents produced for this gate:</b> ${p.outputs.map(esc).join(", ")}</p>`:""}
           ${(p.guideline||[]).length?`<details><summary><b>Approval checklist</b></summary><ul>${p.guideline.map(x=>"<li>"+esc(x)+"</li>").join("")}</ul></details>`:""}
-          <label class="lbl">Reason (saved in the audit log)</label><input id="apvnote" type="text" value="Approved from QA Studio Prompt lab (confirmed by the tester)">`;
+          <label class="lbl">Reason (saved in the audit log)</label><input id="apvnote" type="text" value="Approved from QA Testing Prompt lab (confirmed by the tester)">`;
         $("#pmodal").style.display="grid"}
     }else if(!d.pending){pendKey="";if($("#pmodal").style.display!=="none")$("#pmodal").style.display="none"}
   }catch(e){}
@@ -1485,7 +1936,9 @@ $("#run").onclick=async()=>{
     ai:$("#ai .on").dataset.v==="on",budget:+$("#budget").value||0};
   if(cfg.ai&&!confirm(`AI tests ON: real agents will run and cost money.
 Run stops automatically after ₹${cfg.budget}. Continue?`))return;
+  cfg.test_project=activeTP||"";
   if(selected.size){cfg.keyword=[...selected].join(" or ")}
+  else if(curTP()&&curTP().cases.length){cfg.keyword=curTP().cases.join(" or ")}
   last=null;$("#results").innerHTML='<div class="empty"><b>Starting…</b>Launching browser(s)</div>';
   $$("[data-sd]").forEach(s=>s.className="sd");
   const r=await fetch("/api/run",{method:"POST",body:JSON.stringify(cfg)});

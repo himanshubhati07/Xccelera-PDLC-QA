@@ -325,7 +325,8 @@ def lab_start(body):
     LAB.mkdir(parents=True, exist_ok=True)
     (LAB / f"{rid}.json").write_text(json.dumps({"id": rid, "prompt": prompt, "state": "running", "started": time.time(), "dry": dry,
                                                  "timeline": [], "checks": [], "keywords": kws.split(",") if kws else [], "max_cost": max_cost,
-                                                 "case": case["id"] if case else None, "case_title": case["title"] if case else None}), encoding="utf-8")
+                                                 "case": case["id"] if case else None, "case_title": case["title"] if case else None,
+                                                 "test_project": str(body.get("test_project") or "")[:60] or None}), encoding="utf-8")
     cmd = [sys.executable, "-m", "pytest", "tests/test_ai_e2e.py", "-p", "no:cacheprovider", "--reruns", "0", "--video", "off", "--tracing", "off",
            "--screenshot", "off", f"--html=reports/prompt_lab/{rid}.html", "--output", "reports/prompt_lab/artifacts", "-q"]
     if body.get("headed"):
@@ -333,12 +334,74 @@ def lab_start(body):
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1", "PL_RUN_ID": rid, "AI_E2E_REQUEST": prompt,
            "AI_E2E_KEYWORDS": kws, "AI_E2E_MAX_COST": str(max_cost), "AI_E2E_TIMEOUT": str(timeout),
            "AI_E2E_PROJECT": str(body.get("project") or "")[:80], "PL_CASE_ID": case["id"] if case else "", "PL_CASE_TITLE": case["title"] if case else "",
-           "AI_E2E_EXPECT_GATE": case["expect_gate"] if case else str(body.get("expect_gate") or "")[:60], "AI_E2E_WATCH_ALL": "1" if (body.get("watch_all") or body.get("ask_approve")) else "0", "AI_E2E_ASK_APPROVE": "1" if body.get("ask_approve") else "0",
+           "AI_E2E_TEST_PROJECT": str(body.get("test_project") or "")[:60], "AI_E2E_EXPECT_GATE": case["expect_gate"] if case else str(body.get("expect_gate") or "")[:60], "AI_E2E_WATCH_ALL": "1" if (body.get("watch_all") or body.get("ask_approve")) else "0", "AI_E2E_ASK_APPROVE": "1" if body.get("ask_approve") else "0",
            "AI_E2E_CONFIRM": "0" if dry else "1", "AI_E2E_DRY": "1" if dry else "0"}
     logf = open(LAB / f"{rid}.log", "w", encoding="utf-8")
     lab_job.update(proc=subprocess.Popen(cmd, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT, env=env), id=rid)
     logf.close()
     return rid, "Started"
+
+
+TP_FILE = ROOT / "test_data" / "test_projects.json"      # level 2: a "test project" = one testing effort inside a project (tracked in git)
+
+
+def tp_load() -> dict:
+    try:
+        d = json.loads(TP_FILE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def tp_save(d: dict) -> None:
+    TP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TP_FILE.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def tp_list(pid: str) -> list:
+    """Test projects of one project, each with its own run stats (read from history, filtered by test_project)."""
+    hist = load_history()
+    out = []
+    for t in tp_load().get(pid, []):
+        runs = [e for e in hist if (e.get("project") or {}).get("id", "pdlc") == pid and e.get("test_project") == t["id"]]
+        last = runs[-1] if runs else None
+        out.append({**t, "runs": len(runs),
+                    "last": ({"started": last["started"], "passed": last["passed"], "failed": last["failed"], "total": last["total"]} if last else None)})
+    return out
+
+
+def tp_upsert(body: dict):
+    pid = str(body.get("project") or "")
+    if not get_project(pid):
+        return None, "Unknown project"
+    name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:60]
+    if len(name) < 2:
+        return None, "Give the test project a name (at least 2 characters)."
+    data = tp_load()
+    rows = data.setdefault(pid, [])
+    cases = [str(c)[:120] for c in (body.get("cases") or [])][:2000]
+    tid = str(body.get("id") or "")
+    row = next((r for r in rows if r["id"] == tid), None)
+    if row is None:
+        if any(r["name"].lower() == name.lower() for r in rows):
+            return None, "A test project with this name already exists."
+        tid = "tp-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] + "-" + str(int(time.time()))[-5:]
+        row = {"id": tid, "created": int(time.time())}
+        rows.append(row)
+    row.update({"name": name, "goal": str(body.get("goal") or "")[:200], "cases": cases if "cases" in body else row.get("cases", [])})
+    tp_save(data)
+    return row, "Saved."
+
+
+def tp_delete(pid: str, tid: str) -> bool:
+    data = tp_load()
+    rows = data.get(pid, [])
+    keep = [r for r in rows if r["id"] != tid]
+    if len(keep) == len(rows):
+        return False
+    data[pid] = keep
+    tp_save(data)
+    return True
 
 
 def start_run(cfg: dict):
@@ -445,6 +508,7 @@ def record_history(rows):
         "failures": [r["id"] for r in rows if r["outcome"] == "failed"][:20],
         "cost": cost_info(), "budget_hit": state.get("budget_hit"), "results": details,
         "project": state.get("project") or {k: DEFAULT_PROJECT[k] for k in ("id", "name", "url")},
+        "test_project": str(cfg.get("test_project") or "")[:60] or None,
     }
     if entry["failed"]:
         try:
@@ -589,6 +653,490 @@ def entry_by_started(started):
 
 
 # ------------------------------------------------------------------ http
+_ART_CACHE = {}
+
+
+def _run_defects(G, rid, det, events):
+    """Defects the platform's own agents reported about the feature they built (code review + QA + a PII finding)."""
+    import re as _re
+    out, qa = [], None
+    for a in det.get("artifacts", []):
+        t = a.get("title") or a.get("name") or ""
+        if t not in ("out/07-code-review.md", "out/08-regression-and-qa.md"):
+            continue
+        if a["id"] not in _ART_CACHE:
+            doc = G(f"/runs/{rid}/artifacts/{a['id']}")
+            _ART_CACHE[a["id"]] = (doc.get("content", "") if isinstance(doc, dict) else str(doc))
+        txt = _ART_CACHE[a["id"]]
+        if t.startswith("out/07"):
+            seen = set()
+            for m in _re.finditer(r"^\W*(CR-\d+)\s*[\u00b7|]\s*(Blocking|Warning[^\u00b7|]*|Suggestion)\s*[\u00b7|]\s*(.+?)\s*$", txt, _re.M):
+                if m.group(1) in seen:
+                    continue
+                seen.add(m.group(1))
+                out.append({"id": m.group(1), "sev": m.group(2).split(" ")[0].strip(), "title": m.group(3)[:150]})
+        else:
+            m = _re.search(r"(\d+) of them fail|\*\*(\d+) of them fail|(\d+) fail", txt)
+            m2 = _re.search(r"added (\d+) end-to-end", txt)
+            if m and m2:
+                qa = {"failed": int(next(g for g in m.groups() if g)), "total": int(m2.group(1))}
+    for e in events:
+        m = _re.search(r"commit \(?([0-9a-f]{7})\)?[^.]{0,200}(mobile number|phone number)", e.get("message", ""))
+        if e.get("kind") == "question" and m:
+            out.append({"id": "PII", "sev": "Blocking", "title": f"The test customer's full mobile number was committed to git (commit {m.group(1)}) and stays in history"})
+            break
+    return out, qa
+
+
+E2E_DIR = REPORTS / "studio_e2e"
+E2E_PROCS: dict = {}
+
+
+def e2e_projects(h):
+    """Read-only: the projects on Studio a tester can start a run in, with their GitHub connector status."""
+    sys.path.insert(0, str(SUITES / "studio-demo"))
+    try:
+        import studio_helpers as S
+        st, d, _ = S.login()
+        if st != 200:
+            return h.js({"error": "Studio login failed (check STUDIO_ADMIN_* in .env)."})
+        tok = d["access_token"]
+        out = []
+        for p in S.call("GET", "/projects", tok)[1] or []:
+            cn = S.call("GET", f"/projects/{p['id']}/connectors", tok)[1] or []
+            conn = {str(c.get("key") or c.get("name") or "").lower(): c.get("status") for c in cn if isinstance(c, dict)}
+            out.append({"id": p["id"], "key": p.get("key"), "name": p.get("name"),
+                        "github": conn.get("github") == "connected", "connectors": conn})
+        return h.js({"projects": out})
+    except Exception as e:  # noqa: BLE001
+        return h.js({"error": str(e)[:200]})
+
+
+def e2e_jobs() -> list:
+    E2E_DIR.mkdir(parents=True, exist_ok=True)
+    out = []
+    for f in sorted(E2E_DIR.glob("*.json"), reverse=True)[:30]:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        pr = E2E_PROCS.get(d.get("job"))
+        fresh = time.time() - float(d.get("updated") or d.get("started") or 0) < 90     # the helper rewrites its job file every ~12 s
+        alive = (pr is not None and pr.poll() is None) or fresh
+        if d.get("state") in ("starting", "running") and not alive:
+            d["state"], d["message"] = "interrupted", "The helper stopped (dashboard restarted?). The run itself may still be going on Studio."
+        out.append(d)
+    return out
+
+
+def e2e_start(body: dict):
+    prompt = re.sub(r"\s+", " ", str(body.get("prompt") or "")).strip()
+    if len(prompt) < 20:
+        return None, "Write the requirement in at least a sentence (20+ characters)."
+    if not body.get("confirm"):
+        return None, "Tick the red confirmation first: a real run is created on Studio and uses AI."
+    if any(d.get("state") in ("starting", "running") for d in e2e_jobs()):
+        return None, "Another Studio run started from here is still going. Wait for it or stop it first."
+    pid, pkey = str(body.get("studio_project_id") or ""), str(body.get("studio_project_key") or "")
+    if not pid:
+        return None, "Choose the Studio project."
+    job = time.strftime("%Y%m%d-%H%M%S")
+    title = re.sub(r"\s+", " ", str(body.get("title") or "")).strip()[:70] or prompt[:50]
+    cfg = {"job": job, "title": title + " (QA E2E)", "prompt": prompt[:4000], "studio_project_id": pid, "studio_project_key": pkey,
+           "playbook": str(body.get("playbook") or "")[:60], "auto_approve": bool(body.get("auto_approve", True)),
+           "answer_hint": str(body.get("answer_hint") or "")[:300],
+           "max_minutes": max(5, min(int(body.get("max_minutes") or 90), 240)), "max_approvals": 60,
+           "test_project": str(body.get("test_project") or "")[:60], "started": time.time(), "state": "starting", "message": "Starting"}
+    E2E_DIR.mkdir(parents=True, exist_ok=True)
+    jf = E2E_DIR / f"{job}.json"
+    jf.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    E2E_PROCS[job] = subprocess.Popen([sys.executable, str(ROOT / "studio" / "e2e_driver.py"), str(jf)], cwd=str(ROOT), env=env,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return cfg, "Started."
+
+
+def e2e_stop(job: str) -> bool:
+    if not re.fullmatch(r"\d{8}-\d{6}", job or ""):
+        return False
+    (E2E_DIR / f"{job}.stop").write_text("stop", encoding="utf-8")
+    return True
+
+
+def _iso_ts(v) -> float:
+    import datetime as _dt
+    try:
+        return _dt.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _agg(rows, key):
+    out = {}
+    for r in rows:
+        k = r.get(key) or "-"
+        o = out.setdefault(k, {"key": k, "calls": 0, "spend": 0.0})
+        o["calls"] += 1
+        o["spend"] += float(r.get("cost") or 0)
+        if r.get("tin") is not None or r.get("tout") is not None:
+            o["tin"] = o.get("tin", 0) + int(r.get("tin") or 0)
+            o["tout"] = o.get("tout", 0) + int(r.get("tout") or 0)
+    return sorted(out.values(), key=lambda x: -x["spend"])
+
+
+_EXACT_CACHE = {}
+
+
+def _studio_exact(S, tok, pj, only=None):
+    """Exact tokens and USD per workflow step (Studio reports them on every step), summed per run."""
+    ck = pj["id"]
+    if only is None and ck in _EXACT_CACHE and time.time() - _EXACT_CACHE[ck][0] < 45:
+        return _EXACT_CACHE[ck][1]
+    res = _studio_exact_read(S, tok, pj, only)
+    if only is None:
+        _EXACT_CACHE[ck] = (time.time(), res)
+    return res
+
+
+def _studio_exact_read(S, tok, pj, only=None):
+    rl = S.call("GET", f"/projects/{pj['id']}/runs", tok)[1]
+    rl = rl if isinstance(rl, list) else (rl or {}).get("items", [])
+    runs, rows = [], []
+    for r0 in rl[:40]:
+        if only is not None and r0["id"] not in only:
+            continue
+        r = S.call("GET", f"/runs/{r0['id']}", tok)[1]
+        if not isinstance(r, dict):
+            continue
+        tin = tout = 0
+        cost = 0.0
+        models = set()
+        for stp in r.get("steps") or []:
+            u = stp.get("usage") or {}
+            c, a, b = float(u.get("cost") or 0), int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
+            if not (c or a or b):
+                continue
+            m = (u.get("model") or "").replace("anthropic/", "") or "not reported"
+            rows.append({"model": m, "what": stp.get("node_id"), "cost": c, "tin": a, "tout": b, "tier": None})
+            tin, tout, cost = tin + a, tout + b, cost + c
+            if m != "not reported":
+                models.add(m)
+        runs.append({"run_id": r0["id"], "title": r.get("title"), "status": r.get("status"), "tin": tin, "tout": tout, "spend": cost,
+                     "models": sorted(models), "steps": len(r.get("steps") or [])})
+    return runs, rows
+
+
+def ai_usage(h, project: str, studio_key: str, tp: str = ""):
+    """Read-only: which models were called, how many calls and what they cost, as the website itself reports it."""
+    import urllib.request
+    try:
+        if project == "pdlc":
+            base = DEFAULT_PROJECT["url"].rstrip("/")
+            get = lambda p: json.loads(urllib.request.urlopen(base + p, timeout=30).read())
+            c, tr = get("/api/costs"), get("/api/traces")
+            llm = [r for r in tr if r.get("kind") == "llm"]
+            rows = [{"t": r.get("t"), "model": (r.get("data") or {}).get("model"), "tier": (r.get("data") or {}).get("tier"),
+                     "what": (r.get("data") or {}).get("agent") or r.get("node"), "cost": (r.get("data") or {}).get("inr"),
+                     "tin": (r.get("data") or {}).get("in"), "tout": (r.get("data") or {}).get("out"),
+                     "run": r.get("wkey") or (r.get("data") or {}).get("wkey")} for r in llm]
+            rows.sort(key=lambda x: -(x["t"] or 0))
+            tpn = ""
+            if tp:
+                tpn = next((x["name"] for x in tp_load().get(project, []) if x["id"] == tp), tp)
+                keys = set()
+                for f in LAB.glob("*.json"):
+                    d_ = lab_read(f.stem) or {}
+                    if d_.get("test_project") == tp and isinstance(d_.get("work_item"), dict) and d_["work_item"].get("key"):
+                        keys.add(d_["work_item"]["key"])
+                rows = [r for r in rows if r.get("run") in keys]
+                spend = sum(float(r.get("cost") or 0) for r in rows)
+                return h.js({"source": "pdlc", "name": "Xccelera AI PDLC Suite › " + tpn, "unit": "INR as the site reports it", "scoped": True,
+                             "totals": {"calls": len(rows), "spend": spend, "baseline": None, "saved": None, "saved_pct": None,
+                                        "per_call": (spend / len(rows)) if rows else None, "budget": None},
+                             "cur": "₹", "tokens": {"tin": sum(int(r.get("tin") or 0) for r in rows), "tout": sum(int(r.get("tout") or 0) for r in rows)},
+                             "by_tier": _agg(rows, "tier"), "by_model": _agg(rows, "model"), "by_what": _agg(rows, "what"), "daily": [],
+                             "recent": rows[:25], "note": "Only the AI calls of prompt runs saved to this test project." if rows else "No prompt run in this test project has made an AI call yet."})
+            return h.js({"source": "pdlc", "name": "Xccelera AI PDLC Suite", "unit": "INR as the site reports it", "cur": "₹",
+                         "tokens": {"tin": sum(int(r.get("tin") or 0) for r in rows), "tout": sum(int(r.get("tout") or 0) for r in rows)},
+                         "totals": {"calls": c.get("calls"), "spend": c.get("spend"), "baseline": c.get("baseline"), "saved": c.get("saved"),
+                                    "saved_pct": c.get("savedPct"), "per_call": c.get("perCall"), "budget": c.get("budget")},
+                         "by_tier": [{"key": x["key"], "calls": x["calls"], "spend": x["spend"]} for x in c.get("byTier", [])],
+                         "by_model": _agg(rows, "model"), "by_what": [{"key": x.get("name") or x["key"], "calls": x["calls"], "spend": x["spend"]} for x in c.get("byAgent", [])],
+                         "daily": [{"day": str(x[0]), "spend": x[1]} for x in (c.get("daily") or []) if isinstance(x, (list, tuple)) and len(x) > 1][-14:],
+                         "recent": rows[:25]})
+        if project != "studio-demo":
+            return h.js({"error": "AI usage is read for the PDLC site and Studio only."})
+        sys.path.insert(0, str(SUITES / "studio-demo"))
+        import studio_helpers as S
+        st, d, _ = S.login()
+        if st != 200:
+            return h.js({"error": "Studio login failed (check STUDIO_ADMIN_* in .env)."})
+        tok = d["access_token"]
+        projs = S.call("GET", "/projects", tok)[1] or []
+        if tp:
+            tpn = next((x["name"] for x in tp_load().get(project, []) if x["id"] == tp), tp)
+            jobs_tp = [j for j in e2e_jobs() if j.get("test_project") == tp]
+            allrows, jobs_out = [], []
+            for key in sorted({j.get("studio_project_key") for j in jobs_tp}):
+                pj = next((p for p in projs if p.get("key") == key), None)
+                if not pj:
+                    continue
+                b = S.call("GET", f"/projects/{pj['id']}/costs", tok)[1]
+                rws = [{"t": _iso_ts(x.get("at")), "model": (x.get("model") or "").replace("anthropic/", ""), "tier": x.get("tier"),
+                        "what": x.get("kind"), "cost": x.get("cost")} for x in (b or {}).get("recent", [])]
+                for j in [j for j in jobs_tp if j.get("studio_project_key") == key]:
+                    t0, t1 = float(j.get("started") or 0) - 30, float(j.get("updated") or time.time()) + 90
+                    mine = [r for r in rws if t0 <= (r["t"] or 0) <= t1]
+                    allrows += mine
+                    jobs_out.append({"job": j["job"], "title": j.get("title"), "calls": len(mine), "spend": sum(float(r.get("cost") or 0) for r in mine),
+                                     "models": sorted({r["model"] for r in mine if r["model"]})})
+            ids = {j.get("run_id") for j in jobs_tp if j.get("run_id")}
+            xruns, xrows = [], []
+            for key in sorted({j.get("studio_project_key") for j in jobs_tp}):
+                pj = next((p for p in projs if p.get("key") == key), None)
+                if pj and ids:
+                    a_, b_ = _studio_exact(S, tok, pj, ids)
+                    xruns += a_
+                    xrows += b_
+            if xrows:
+                xs = sum(r["cost"] for r in xrows)
+                return h.js({"source": "studio", "name": "Studio Demo › " + tpn, "key": "", "unit": "exact per workflow step, USD as Studio reports it (not the provider's bill)",
+                             "scoped": True, "cur": "$", "calls_label": "AI steps",
+                             "totals": {"calls": len(xrows), "spend": xs, "baseline": None, "saved": None, "saved_pct": None,
+                                        "per_call": xs / len(xrows), "budget": None},
+                             "tokens": {"tin": sum(r["tin"] for r in xrows), "tout": sum(r["tout"] for r in xrows)},
+                             "by_tier": [], "by_model": _agg(xrows, "model"), "by_what": _agg(xrows, "what"), "daily": [], "recent": [], "runs": xruns,
+                             "note": "Only this test project's runs. Intake calls are not included."})
+            spend = sum(float(r.get("cost") or 0) for r in allrows)
+            return h.js({"source": "studio", "name": "Studio Demo › " + tpn, "key": "", "unit": "as Studio reports it (not the provider's bill)", "scoped": True, "cur": "$",
+                         "totals": {"calls": len(allrows), "spend": spend, "baseline": None, "saved": None, "saved_pct": None,
+                                    "per_call": (spend / len(allrows)) if allrows else None, "budget": None},
+                         "by_tier": _agg(allrows, "tier"), "by_model": _agg(allrows, "model"), "by_what": _agg(allrows, "what"), "daily": [],
+                         "recent": sorted(allrows, key=lambda x: -(x["t"] or 0))[:25], "jobs": jobs_out,
+                         "note": ("Calls made while this test project's runs were going (a time-window estimate)." if allrows else "No run in this test project has made an AI call yet.")})
+        per, detail, ex = [], None, {}
+        for p in projs:
+            b = S.call("GET", f"/projects/{p['id']}/costs", tok)[1]
+            if not isinstance(b, dict):
+                continue
+            er, ers = ([], [])
+            if (b.get("calls") or 0) > 0 or (b.get("spend") or 0) > 0:
+                er, ers = _studio_exact(S, tok, p)
+            ex[p.get("key")] = (er, ers)
+            per.append({"key": p.get("key"), "name": p.get("name"), "calls": b.get("calls", 0), "spend": b.get("spend", 0),
+                        "tin": sum(r["tin"] for r in ers), "tout": sum(r["tout"] for r in ers), "runs": len(er),
+                        "step_spend": sum(r["cost"] for r in ers)})
+            if (studio_key or "ACME") == p.get("key"):
+                detail = (p, b)
+        if not detail:
+            return h.js({"error": "Studio project not found: " + str(studio_key)})
+        p, b = detail
+        rows = [{"t": _iso_ts(x.get("at")), "model": (x.get("model") or "").replace("anthropic/", ""), "tier": x.get("tier"),
+                 "what": x.get("kind"), "cost": x.get("cost")} for x in b.get("recent", [])]
+        xruns, xrows = ex.get(p.get("key")) or _studio_exact(S, tok, p)
+        xmap = {x["run_id"]: x for x in xruns}
+        jobs = []
+        for j in e2e_jobs():
+            if j.get("studio_project_key") != p.get("key"):
+                continue
+            t0, t1 = float(j.get("started") or 0) - 30, float(j.get("updated") or time.time()) + 90
+            mine = [r for r in rows if t0 <= (r["t"] or 0) <= t1]
+            jobs.append({"job": j["job"], "title": j.get("title"), "calls": len(mine), "spend": sum(float(r.get("cost") or 0) for r in mine),
+                         "models": sorted({r["model"] for r in mine if r["model"]})})
+            x = xmap.get(j.get("run_id"))
+            if x:
+                jobs[-1].update({"spend": x["spend"], "tin": x["tin"], "tout": x["tout"], "models": x["models"], "calls": x["steps"], "exact": True})
+        return h.js({"source": "studio", "name": p.get("name"), "key": p.get("key"), "unit": "USD as Studio reports it (not the provider's bill)", "cur": "$",
+                     "tokens": {"tin": sum(r["tin"] for r in xrows), "tout": sum(r["tout"] for r in xrows)}, "runs": xruns,
+                     "totals": {"calls": b.get("calls"), "spend": b.get("spend"), "baseline": b.get("baseline"), "saved": b.get("saved"),
+                                "saved_pct": b.get("saved_pct"), "per_call": b.get("per_call"), "budget": (b.get("month") or {}).get("budget")},
+                     "by_tier": [{"key": x.get("tier"), "calls": x.get("calls"), "spend": x.get("spend")} for x in b.get("tiers", [])], "by_model": _agg(xrows or rows, "model"), "by_what": _agg(rows, "what"),
+                     "daily": [{"day": x["day"], "spend": x["spend"]} for x in b.get("series", [])][-14:],
+                     "recent": sorted(rows, key=lambda x: -(x["t"] or 0))[:25], "recent_note": ("Models and tokens: exact, from the workflow steps of this project's runs (intake calls not included)." if xrows else f"model breakdown is from the latest {len(rows)} calls"),
+                     "projects": per, "jobs": jobs})
+    except Exception as e:  # noqa: BLE001
+        return h.js({"error": str(e)[:200]})
+
+
+DOCS_DIR = ROOT / "docs"
+
+
+def docs_list():
+    """Read-only: the Studio test reports in docs/ (markdown and PDF) so they can be read inside the dashboard."""
+    out = []
+    for f in sorted(DOCS_DIR.glob("*")):
+        if not (re.fullmatch(r"STUDIO_[A-Z0-9_]+\.md", f.name) or f.name == "Studio_E2E_Bug_Report.pdf"):
+            continue
+        title = f.stem.replace("_", " ")
+        if f.suffix == ".md":
+            try:
+                title = next((l.lstrip("# ").strip() for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("#")), title)
+            except OSError:
+                pass
+        out.append({"name": f.name, "title": title, "kind": f.suffix[1:], "size": f.stat().st_size, "modified": f.stat().st_mtime})
+    return out
+
+
+def e2e_runs(h):
+    """Read-only, fast: every run on Studio whose title says QA E2E (also the ones started before this dashboard could start runs)."""
+    sys.path.insert(0, str(SUITES / "studio-demo"))
+    try:
+        import studio_helpers as S
+        st, d, _ = S.login()
+        if st != 200:
+            return h.js({"error": "Studio login failed"})
+        tok = d["access_token"]
+        out = []
+        for p in S.call("GET", "/projects", tok)[1] or []:
+            rl = S.call("GET", f"/projects/{p['id']}/runs", tok)[1]
+            rl = rl if isinstance(rl, list) else (rl or {}).get("items", [])
+            for r in rl:
+                if re.search(r"QA E2E", r.get("title") or "", re.I):
+                    out.append({"run_id": r["id"], "title": r.get("title"), "state": r.get("status"), "studio_project_id": p["id"], "studio_project_key": p.get("key"),
+                                "playbook": r.get("playbook_name") or r.get("playbook_key"), "created": r.get("created_at"), "finished": r.get("finished_at")})
+        out.sort(key=lambda x: x["created"] or "", reverse=True)
+        return h.js({"runs": out[:30]})
+    except Exception as e:  # noqa: BLE001
+        return h.js({"error": str(e)[:200]})
+
+
+def e2e_live(h, job: str, run: str = "", pid: str = ""):
+    """Read-only: the full live picture of one run started from the dashboard (steps, events, questions, gates)."""
+    if run:
+        if not (re.fullmatch(r"[0-9a-f-]{36}", run) and re.fullmatch(r"[0-9a-f-]{36}", pid or "")):
+            return h.js({"error": "bad run id"}, 400)
+        jd = {"job": "", "title": "Studio run", "run_id": run, "studio_project_id": pid, "state": "running", "auto_approve": False}
+    else:
+        if not re.fullmatch(r"\d{8}-\d{6}", job or ""):
+            return h.js({"error": "bad job id"}, 400)
+        try:
+            jd = json.loads((E2E_DIR / f"{job}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return h.js({"error": "job not found"}, 404)
+    out = {"job": jd, "run": None}
+    rid = jd.get("run_id")
+    if not rid:
+        return h.js(out)
+    sys.path.insert(0, str(SUITES / "studio-demo"))
+    try:
+        import studio_helpers as S
+        st, d, _ = S.login()
+        if st != 200:
+            out["error"] = "Studio login failed"
+            return h.js(out)
+        tok = d["access_token"]
+        G = lambda p: S.call("GET", p, tok)[1]
+        det = G(f"/runs/{rid}")
+        try:
+            nodes = {n["id"]: n for n in G("/playbooks/" + det.get("playbook_key"))["published"]["flow"]["nodes"]}
+        except Exception:  # noqa: BLE001
+            nodes = {}
+        events = G(f"/runs/{rid}/events")
+        events = events if isinstance(events, list) else []
+        ver, cur = {}, None
+        for e in events:
+            m = re.match(r"Verifying '(.+)'", e.get("message", ""))
+            if m:
+                cur = m.group(1)
+                ver[cur] = "none"
+            elif e.get("kind") == "verify" and cur:
+                ver[cur] = "invalid" if re.search(r"needs a person|did not give a valid|could not decide", e.get("message", ""), re.I) else "ok"
+        qs = G(f"/runs/{rid}/questions")
+        qs = qs if isinstance(qs, list) else []
+        ap = [a for a in (G("/approvals") if det.get("status") == "waiting_approval" else []) if isinstance(a, dict) and a.get("run_id") == rid]
+        steps = []
+        for s_ in det.get("steps", []):
+            n = nodes.get(s_["node_id"], {})
+            label = n.get("label") or s_["node_id"]
+            steps.append({"id": s_["node_id"], "label": label, "type": n.get("type", "step"), "status": s_["status"], "attempts": s_.get("attempts", 0),
+                          "verifier": ver.get(label) if n.get("type") == "step" else None})
+        out["run"] = {"id": rid, "title": det.get("title"), "status": det.get("status"), "current": det.get("current_node_id"), "created": det.get("created_at"),
+                      "finished": det.get("finished_at"), "error": det.get("error"), "jira": (det.get("jira") or {}).get("key"),
+                      "steps": steps, "artifacts": [a.get("title") or a.get("name") for a in det.get("artifacts", [])],
+                      "open_approvals": [{"q": a.get("question"), "roles": a.get("roles")} for a in ap],
+                      "questions": [{"node": q.get("node_id"), "status": q.get("status"), "attempt": q.get("attempt"), "q": (q.get("question") or "")[:300]} for q in qs][-12:],
+                      "events": [{"t": (e.get("created_at") or "")[11:19], "kind": e.get("kind"), "msg": (e.get("message") or "")[:420]} for e in events][-120:],
+                      "event_total": len(events)}
+        return h.js(out)
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)[:200]
+        return h.js(out)
+
+
+def studio_runs(h):
+    """Read-only: recent Studio runs with steps, verifier evidence, gates, questions and the bugs the run itself shows."""
+    import re as _re
+    sys.path.insert(0, str(SUITES / "studio-demo"))
+    try:
+        import studio_helpers as S
+        st, d, _ = S.login()
+        if st != 200:
+            return h.js({"error": f"Studio login failed (HTTP {st}). Check STUDIO_ADMIN_EMAIL / STUDIO_ADMIN_PASSWORD in .env."}, 200)
+        tok = d["access_token"]
+        G = lambda p: S.call("GET", p, tok)[1]
+        projects = G("/projects")
+        cand = []
+        for p in projects if isinstance(projects, list) else []:
+            rl = G(f"/projects/{p['id']}/runs")
+            rl = rl if isinstance(rl, list) else (rl or {}).get("items", [])
+            for r in rl:
+                cand.append((r.get("created_at") or "", p, r))
+        cand.sort(key=lambda x: x[0], reverse=True)
+        pbcache, out = {}, []
+        bad_summary = _re.compile(r"^\W*(not|nothing)\b", _re.I)
+        for _, p, r in cand[:8]:
+            det = G("/runs/" + r["id"])
+            key = det.get("playbook_key")
+            if key not in pbcache:
+                try:
+                    pbcache[key] = {n["id"]: n for n in G("/playbooks/" + key)["published"]["flow"]["nodes"]}
+                except Exception:
+                    pbcache[key] = {}
+            nodes = pbcache[key]
+            events = G(f"/runs/{r['id']}/events")
+            events = events if isinstance(events, list) else []
+            label_ver, cur = {}, None
+            for e in events:
+                m = _re.match(r"Verifying '(.+)'", e.get("message", ""))
+                if m:
+                    cur = m.group(1); label_ver[cur] = {"ran": True, "verdict": "none", "msg": ""}
+                elif e.get("kind") == "verify" and cur:
+                    msg = e.get("message", "")
+                    bad = bool(S.NO_VALID.search(msg)) if hasattr(S, "NO_VALID") else "needs a person" in msg.lower()
+                    label_ver[cur].update({"verdict": "invalid" if bad else "ok", "msg": msg})
+            qs = G(f"/runs/{r['id']}/questions")
+            qs = qs if isinstance(qs, list) else []
+            ap = [a for a in (G("/approvals") if det.get("status") == "waiting_approval" else []) if isinstance(a, dict) and a.get("run_id") == r["id"]]
+            steps, bugs = [], []
+            for s_ in det.get("steps", []):
+                n = nodes.get(s_["node_id"], {})
+                label = n.get("label") or s_["node_id"]
+                v = label_ver.get(label) or {}
+                steps.append({"id": s_["node_id"], "label": label, "type": n.get("type", "step"), "status": s_["status"],
+                              "attempts": s_.get("attempts", 0), "summary": (s_.get("summary") or "")[:300],
+                              "verifier": v.get("verdict") if v else ("not_run" if n.get("type") == "step" else None),
+                              "verifier_msg": v.get("msg", "")})
+                if v.get("verdict") == "invalid":
+                    bugs.append({"id": "TC-STU-FUN-011", "type": "Verifier gave no valid pass or fail", "step": label, "text": v.get("msg", "")})
+                if (s_.get("attempts") or 0) >= 3:
+                    bugs.append({"id": "", "type": "Step retried 3+ times", "step": label, "text": f"{s_['attempts']} tries"})
+                if det.get("status") == "succeeded" and n.get("type") == "step" and bad_summary.search(s_.get("summary") or ""):
+                    bugs.append({"id": "TC-STU-FUN-003", "type": "Run succeeded but a step says it did nothing", "step": label, "text": (s_.get("summary") or "")[:140]})
+            defects, qa = _run_defects(G, r["id"], det, events)
+            out.append({"id": r["id"], "title": det.get("title"), "defects": defects, "qa": qa, "project": p.get("key"), "playbook": det.get("playbook_name") or key,
+                        "status": det.get("status"), "current": det.get("current_node_id"), "created": det.get("created_at"),
+                        "finished": det.get("finished_at"), "error": det.get("error"),
+                        "class": det.get("classification"), "jira": (det.get("jira") or {}).get("key"),
+                        "steps": steps, "artifacts": [a.get("title") or a.get("name") for a in det.get("artifacts", [])],
+                        "open_approvals": [{"q": a.get("question"), "roles": a.get("roles")} for a in ap],
+                        "questions": {"open": sum(1 for q in qs if q.get("status") == "open"), "answered": sum(1 for q in qs if q.get("status") != "open")},
+                        "events": [{"t": (e.get("created_at") or "")[11:19], "kind": e.get("kind"), "msg": (e.get("message") or "")[:200]} for e in events][-40:],
+                        "bugs": bugs})
+        return h.js({"runs": out})
+    except Exception as e:
+        return h.js({"error": f"{type(e).__name__}: {e}"}, 200)
+
+
 def studio_workflows(h):
     """Read-only: every Studio workflow with the problems the functional tests catch (needs STUDIO_ADMIN_* in .env)."""
     import re as _re
@@ -700,6 +1248,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(json.loads(f.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 return self.js({"state": "none"})
+        if path == "/api/docs":
+            return self.js(docs_list())
+        if path == "/api/doc":
+            name = q.get("name") or ""
+            f = DOCS_DIR / name
+            if name in {d["name"] for d in docs_list()} and f.is_file():
+                return self.send(200, f.read_bytes(), "application/pdf" if f.suffix == ".pdf" else "text/plain; charset=utf-8")
+            return self.send(404, b'{"error":"not found"}')
+        if path == "/api/test-projects":
+            return self.js(tp_list(q.get("project") or "pdlc"))
         if path == "/api/prompt-lab/runs":
             LAB.mkdir(parents=True, exist_ok=True)
             out = []
@@ -741,6 +1299,18 @@ class Handler(BaseHTTPRequestHandler):
             rid = lab_job["id"]
             d = lab_read(rid) if (rid and lab_running()) else None
             return self.js({"id": rid, "pending": (d or {}).get("pending"), "prompt": (d or {}).get("prompt")})
+        if path == "/api/studio/e2e/projects":
+            return e2e_projects(self)
+        if path == "/api/ai-usage":
+            return ai_usage(self, q.get("project", "pdlc"), q.get("key", ""), q.get("tp", ""))
+        if path == "/api/studio/e2e/live":
+            return e2e_live(self, q.get("job", ""), q.get("run", ""), q.get("pid", ""))
+        if path == "/api/studio/e2e/runs":
+            return e2e_runs(self)
+        if path == "/api/studio/e2e/jobs":
+            return self.js(e2e_jobs())
+        if path == "/api/studio/runs":
+            return studio_runs(self)
         if path == "/api/studio/workflows":
             return studio_workflows(self)
         if path == "/api/studio/functional":
@@ -871,6 +1441,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/run":
             ok, msg = start_run(body)
             return self.js({"ok": ok, "message": msg}, 200 if ok else 409)
+        if path == "/api/studio/e2e/start":
+            try:
+                cfg, msg = e2e_start(body)
+            except (TypeError, ValueError):
+                cfg, msg = None, "Bad request"
+            return self.js({"ok": bool(cfg), "message": msg, "job": cfg}, 200 if cfg else 400)
+        if path == "/api/studio/e2e/stop":
+            return self.js({"ok": e2e_stop(str(body.get("job") or ""))})
+        if path == "/api/test-projects":
+            row, msg = tp_upsert(body)
+            return self.js({"ok": bool(row), "message": msg, "test_project": row}, 200 if row else 400)
+        if path == "/api/test-projects/delete":
+            return self.js({"ok": tp_delete(str(body.get("project") or ""), str(body.get("id") or ""))})
         if path == "/api/stop":
             p = state["proc"]
             if p is not None and p.poll() is None:

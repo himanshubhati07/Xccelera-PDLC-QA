@@ -62,6 +62,11 @@ def studio(page: Page, studio_url):
 @pytest.mark.regression
 def test_dashboard_loads_without_javascript_errors(studio):
     page, errors = studio
+    expect(page.locator("#view-projects h2")).to_contain_text("Select a project")        # start screen
+    page.locator(".pcard h3").first.click()                                                # open a project -> its Overview
+    expect(page.locator("#view-overview")).to_be_visible()
+    expect(page.locator("#projstrip")).to_contain_text("Xccelera AI PDLC Suite")
+    page.locator(".nav", has_text="Test runs").click()
     expect(page.get_by_role("button", name="Run tests")).to_be_visible()
     expect(page.locator("#projbar")).to_contain_text("Xccelera AI PDLC Suite")
     assert not errors
@@ -86,16 +91,17 @@ def test_sidebar_views_switch(studio, view, marker):
 @pytest.mark.regression
 def test_project_card_click_opens_the_project(studio):
     page, _ = studio
-    page.locator(".nav", has_text="Projects").click()
+    page.locator(".nav", has_text="All projects").click()
     page.locator(".pcard h3").first.click()                       # click the card itself, not a button
-    expect(page.locator("#view-run")).to_be_visible()
+    expect(page.locator("#view-overview")).to_be_visible()        # a project opens on its Overview
     expect(page.locator("#view-projects")).to_be_hidden()
-    expect(page.locator("#projbar")).to_be_visible()
+    expect(page.locator("#projstrip")).to_be_visible()
 
 
 @pytest.mark.regression
 def test_result_tabs_switch(studio):
     page, _ = studio
+    page.locator(".nav", has_text="Test runs").click()
     for tab, pane in [("History", "#pane-history"), ("Controls covered", "#pane-coverage"),
                       ("Live console", "#pane-log"), ("Results", "#pane-results")]:
         page.get_by_role("button", name=tab, exact=True).click()
