@@ -1,7 +1,6 @@
 """Site ke Cost & savings page se 'Model spend' aur 'calls' padhta hai (read-only).
 Output: {"spend": 61.94, "calls": 5}  ya  {"error": "..."}"""
 import json
-import os
 import re
 import sys
 from pathlib import Path

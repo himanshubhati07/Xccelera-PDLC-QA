@@ -1,4 +1,4 @@
-"""Pytest plugin: QA Studio UI ke liye live results + collected tests JSON likhta hai."""
+"""Pytest plugin: writes live results and the collected-tests JSON for the QA Testing dashboard."""
 import json
 import os
 import time
@@ -122,8 +122,8 @@ LIVE_DIR = REPORTS / "live"
 
 
 def _write_atomic(path: Path, data: bytes):
-    """Live view best-effort hai: Windows me reader file khole ho to replace fail ho sakta hai.
-    Kuch bhi ho, test ko kabhi fail nahi karna chahiye."""
+    """The live view is best effort: on Windows the replace can fail while the reader has the file open.
+    Whatever happens, this must never fail a test."""
     try:
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_bytes(data)
@@ -134,7 +134,7 @@ def _write_atomic(path: Path, data: bytes):
 
 @pytest.fixture(autouse=True)
 def _studio_live_view(request):
-    """Test chalte waqt browser ke frames reports/live/frame.jpg me likhta hai (QA Studio 'Watch live')."""
+    """While a test runs, write browser frames to reports/live/frame.jpg (the dashboard's 'Watch live')."""
     if not STUDIO_RUN or "page" not in request.fixturenames:
         yield
         return
@@ -144,7 +144,7 @@ def _studio_live_view(request):
     _write_atomic(meta, json.dumps({"test": request.node.nodeid, "state": "running", "ts": time.time()}).encode())
     cdp = None
     try:
-        cdp = page.context.new_cdp_session(page)  # sirf Chromium; baaki browsers me skip
+        cdp = page.context.new_cdp_session(page)  # Chromium only; skipped for other browsers
         def on_frame(ev):
             _write_atomic(LIVE_DIR / "frame.jpg", base64.b64decode(ev["data"]))
             try:

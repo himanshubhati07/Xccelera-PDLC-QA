@@ -1,4 +1,7 @@
-# Xccelera AI PDLC Suite - Playwright (Python) Framework
+# Xccelera QA Testing - Playwright (Python) framework
+
+One framework and one dashboard to test web products end to end: the PDLC staging site, the Studio platform
+(studio.xccelera.ai) and any website you add (tests are generated for it).
 
 ## Setup (PowerShell)
 ```powershell
@@ -6,55 +9,64 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 playwright install
-Copy-Item .env.example .env   # phir .env edit karo
+Copy-Item .env.example .env   # then edit .env (it is git-ignored, never commit it)
 ```
 
-## QA Studio (UI dashboard) - demo ke liye
+## QA Testing dashboard
 ```powershell
-.\start_studio.ps1        # browser me http://localhost:8899 khulta hai
+.\start_studio.ps1        # opens http://localhost:8899
 ```
-Browser/mode/scope chuno -> **Run tests** -> live progress, pass/fail, failure par screenshot/video/trace.
+- **Projects:** a project is one website. **Test projects** are named testing efforts inside it (for example
+  "Debit card feature"); test cases, runs, summary, bug reports and AI usage can be scoped to one.
+- **Add a website:** Projects -> enter a name and URL -> **Add & generate tests**. The site is crawled read-only
+  (GET only, same site, never logs in or submits) and Playwright tests are written to `generated/<project>/`.
+  **Regenerate** rewrites them; you can also edit them by hand.
+- **Run:** pick browser, mode and scope -> **Run tests** -> live progress, pass/fail, and a screenshot, video and trace on failure.
+  **Watch live** (top bar) shows the browser while tests run.
+- **Prompt runs:** run a real requirement through a product. For PDLC it types the prompt in the browser; for Studio it
+  starts a real run through the API, answers the agents' questions and approves the gates for you (opt-in, with a
+  confirmation tick), and shows every step, verifier result and bug live.
+- **AI usage:** calls, models, tokens and cost per project and per test project (USD for Studio, INR for PDLC, as the sites report them).
+- **Bug reports:** a plain-language report is prepared when a run finds issues (mail app, `.eml`, or **Send now** after
+  you set `SMTP_*` / `MAIL_FROM` in `.env`). Nothing is sent until you press a send button. Studio test reports in `docs/` can be read there too.
 
-### Projects (test any website)
-Sidebar -> **Projects** -> enter name + URL -> **Add & generate tests**. QA Studio crawls the site read-only
-(GET only, same site, max 15 pages, never logs in or submits) and writes Playwright tests to `generated/<project>/test_auto.py`.
-Select the project and press Run. **Regenerate** rewrites the file; you can also edit it by hand.
-
-### Bug reports (for email)
-If a run finds issues, a report is prepared automatically (banner + sidebar **Bug reports**). It has reasons in plain
-English, screenshots and the command to reproduce. Mail options: open in your mail app, download `.eml`
-(double-click = ready draft with screenshots), or one-click **Send now** after you set `SMTP_*` / `MAIL_FROM` in `.env`.
-Nothing is ever sent until you press a send button.
+The dashboard has **no login**. Run it only on your own machine, and do not deploy it with real Studio credentials.
 
 ## Run (command line)
 ```powershell
-pytest                              # sab tests, headless chromium
-pytest -m smoke                     # sirf smoke
+pytest                              # everything, headless chromium
+pytest -m smoke                     # quick sanity set (about 37 tests, about 30 s)
 pytest -m regression
-pytest --headed                     # browser dikhao
-pytest --browser firefox            # ya webkit
+pytest -m functional                # real-behaviour checks of the Studio platform
+pytest --headed                     # show the browser
+pytest --browser firefox            # or webkit
 pytest --browser chromium --browser firefox --browser webkit
 ```
-Reports: `reports/report.html`, logs: `reports/test.log`.
-Failure par screenshot, video aur trace `reports/artifacts/` me. Trace dekhne ke liye:
-`playwright show-trace reports/artifacts/<test>/trace.zip`
+Reports: `reports/report.html`, logs: `reports/test.log`. Screenshots, video and traces of failures are in
+`reports/artifacts/`. Open a trace with `playwright show-trace reports/artifacts/<test>/trace.zip`.
 
-## Important: site ke baare me
-Staging site par **login/logout page nahi hai** (seedha dashboard khulta hai). Isliye login,
-invalid-login aur logout tests nahi bane. Storage-state fixture (`conftest.py`) ready hai; login
-aane par `storage_state_file` me login steps add karo. Empty-field validation ke liye
-"Describe the work" box + disabled Send button test kiya gaya hai.
-Tests read-only hain: "Send" aur "Reset demo" kabhi click nahi hote.
+Studio suite: `TARGET_PROJECT=studio-demo pytest suites/studio-demo --base-url https://studio.xccelera.ai`.
+It needs `STUDIO_ADMIN_EMAIL` and `STUDIO_ADMIN_PASSWORD` in `.env`. Tests that write data or use AI are off unless you set
+`STUDIO_E2E_WRITE=1` / `STUDIO_E2E_AI=1` (see `.env.example`).
+
+## About the PDLC staging site
+The site has **no login or logout page** (the dashboard opens directly), so there are no login, invalid-login or logout tests.
+A storage-state fixture is ready in `conftest.py`: when a login is added, put the login steps in `storage_state_file`.
+Empty-field validation is covered with the "Describe the work" box and the disabled Send button.
+The tests are read-only: "Send", "Reset demo" and other buttons that change data are never clicked, and a safety net
+(`guard` fixture) aborts every POST, PUT, PATCH and DELETE.
 
 ## Test layout
-- `pages/` - page objects (one class per screen) - change a locator in one place.
-- `tests/test_api.py` - backend (GET) tests + "screen equals backend" checks. Expectations come from the API, not hard-coded.
-- `tests/test_modules.py`, `tests/test_flows.py`, `tests/test_every_control.py`, `tests/test_site_health.py`, `tests/test_studio_ui.py`.
+- `pages/` - page objects (one class per screen); change a locator in one place.
+- `tests/test_api.py` - backend (GET) tests and "screen equals backend" checks. Expectations come from the API, not hard-coded values.
+- `tests/test_modules.py`, `tests/test_flows.py`, `tests/test_every_control.py`, `tests/test_site_health.py`, `tests/test_studio_ui.py` (the dashboard's own tests).
+- `suites/studio-demo/` - the Studio platform: API, UI, the demo document's flows and real-functionality checks. `TEST_CASES.md` lists them.
+- `generated/<project>/` - tests generated for added websites (git-ignored, created on each machine).
 - `docs/COVERAGE.md` - what is covered and what is not (and why).
+- `docs/STUDIO_*.md` - Studio bug reports, the demo-document comparison and the readiness checklist.
 
-```powershell
-pytest -m smoke                 # about 37 tests, about 25 s
-pytest                          # whole suite, one test at a time (about 12 minutes)
-pytest --browser firefox -n 4   # other browser (modules / flows / API are verified on it)
-```
-CI: `.github/workflows/tests.yml` runs smoke on every push and the whole suite on demand (GitHub -> Actions -> Run workflow).
+Every test carries a test case ID (`tc`), a priority (`p1` to `p3`) and a type marker, so it appears in the dashboard's Test cases tab.
+Known product bugs are marked as expected failures with a reason (`KNOWN_SITE_ISSUES` in `tests/test_site_health.py`); when the
+product is fixed the test reports XPASS and the entry should be removed.
+
+CI: `.github/workflows/tests.yml` runs smoke on every push and the whole PDLC suite on demand (GitHub -> Actions -> Run workflow).

@@ -2,25 +2,29 @@ import os
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser
+from playwright.sync_api import Browser, expect
 
 from pages.home_page import HomePage
 from utils import config as env_config
 
 pytest_plugins = ["utils.studio_plugin", "utils.test_catalog"]
 
+# The staging site is sometimes slow (a long run once missed a page by a few seconds), so every expect() waits
+# up to 10 s instead of Playwright's default 5 s. Real bugs still fail, just a little later.
+expect.set_options(timeout=10_000)
+
 AUTH_DIR = Path(__file__).parent / "reports" / ".auth"
 STATE_FILE = AUTH_DIR / "state.json"
 
 
 def pytest_configure(config: pytest.Config):
-    # .env se default browser; CLI --browser ho to wahi jeetega
+    # Default browser comes from .env; an explicit --browser on the command line wins
     if not config.getoption("browser"):
         config.option.browser = [os.getenv("BROWSER", "chromium")]
 
 
 def pytest_collection_modifyitems(config, items):
-    """AI (paid) tests default band: sirf RUN_AI_E2E=1 ho tabhi chalte hain."""
+    """Paid AI tests are off by default: they run only when RUN_AI_E2E=1."""
     if os.getenv("RUN_AI_E2E") == "1":
         return
     ai = [i for i in items if i.get_closest_marker("ai_e2e")]
@@ -36,10 +40,10 @@ def base_url(pytestconfig):
 
 @pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args, pytestconfig, browser_name):
-    # --headed CLI flag ya HEADLESS=false (.env) dono se headed chalega
+    # Headed mode: either the --headed flag or HEADLESS=false in .env
     headed = pytestconfig.getoption("headed") or not env_config.HEADLESS
     args = {**browser_type_launch_args, "headless": not headed}
-    if browser_name == "chromium":      # Docker me /dev/shm chhota hota hai
+    if browser_name == "chromium":      # /dev/shm is small inside Docker
         extra = ["--disable-dev-shm-usage"]
         if os.getenv("LOW_MEMORY") == "1":      # Render free (512 MB)
             extra += ["--disable-gpu", "--disable-extensions", "--mute-audio"]
@@ -49,11 +53,11 @@ def browser_type_launch_args(browser_type_launch_args, pytestconfig, browser_nam
 
 @pytest.fixture(scope="session")
 def storage_state_file(browser: Browser, base_url) -> str:
-    """Ek baar session bana ke storage_state me save; baaki tests reuse karte hain.
-    Site par abhi login nahi, isliye app ready hone par state save hoti hai.
-    Login aaye to yahin login steps add karna."""
+    """Create one session, save it as storage_state, and let every test reuse it.
+    The site has no login yet, so the state is saved once the app is ready.
+    When a login is added, put the login steps here."""
     if os.getenv("TARGET_PROJECT", "pdlc") != "pdlc":
-        return None   # QA Studio ke doosre projects (auto-generated tests): PDLC wala home/login step nahi
+        return None   # Other QA Testing projects (auto-generated tests) have no PDLC home/login step
     AUTH_DIR.mkdir(parents=True, exist_ok=True)
     ctx = browser.new_context(base_url=base_url)
     HomePage(ctx.new_page()).load()

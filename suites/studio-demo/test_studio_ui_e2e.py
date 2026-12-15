@@ -6,7 +6,7 @@ The user signs in, opens every page of the platform and the numbers and names on
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, expect, TimeoutError as PlaywrightTimeoutError
 
 from studio_helpers import BASE, EMAIL, PASSWORD, call, need_credentials, tokens, token, get, projects, roles  # noqa: F401
 
@@ -21,9 +21,18 @@ def sign_in(page: Page):
     page.wait_for_load_state("networkidle")
 
 
+def wait_rendered(page: Page):
+    """Wait until the single-page app has drawn real content (instead of sleeping for a fixed time).
+    If nothing appears, return anyway: each test then fails with its own, clearer 'page is empty' message."""
+    try:
+        page.wait_for_function("() => document.body && document.body.innerText.trim().length > 50", timeout=15000)
+    except PlaywrightTimeoutError:
+        pass
+
+
 def text_of(page: Page, path):
     page.goto(BASE + path, wait_until="networkidle")
-    page.wait_for_timeout(1200)
+    wait_rendered(page)
     return " ".join(page.inner_text("body").split())
 
 
@@ -50,7 +59,7 @@ def test_inbox_badge_and_list_match_the_pending_approvals(page: Page, get):
     sign_in(page)
     api = [a for a in get("/approvals") if a.get("status") in (None, "pending", "open", "waiting", "waiting_approval")] or get("/approvals")
     page.goto(BASE + "/inbox", wait_until="networkidle")
-    page.wait_for_timeout(1200)
+    wait_rendered(page)
     body = page.inner_text("body")
     pills = len(re.findall(r"Needs you", body))
     assert pills == len(api), f"the Inbox shows {pills} item(s) that need a decision, the API has {len(api)}"
@@ -195,7 +204,7 @@ def test_every_sidebar_page_opens_without_errors(page: Page, label):
     sign_in(page)
     page.get_by_role("link", name=re.compile("^" + re.escape(label))).first.click()
     page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(800)
+    wait_rendered(page)
     body = page.inner_text("body")
     assert "/login" not in page.url and len(body.strip()) > 60, f"{label}: the page is empty or sent us back to login"
     assert not re.search(r"something went wrong|unexpected error|failed to load|not found", body, re.I), f"{label}: the page shows an error message"

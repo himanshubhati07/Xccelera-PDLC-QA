@@ -1242,7 +1242,7 @@ def run_apply(pid: str, url: str, name: str):
     for it in update["items"]:
         if it["id"] not in approved:
             continue
-        iid, kind, ch = it["id"], it["kind"], it["change"]
+        kind, ch = it["kind"], it["change"]
         if kind == "Page" and ch == "added" and it["label"] in fp:
             pages[it["label"]] = fp[it["label"]]
         elif kind == "Page" and ch == "removed":

@@ -4,7 +4,6 @@ Why: the dashboard is a single big HTML+JS file. A bad edit can leave it syntact
 (e.g. a deleted function). These tests load it in a real browser and fail on any page error.
 """
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -54,7 +53,7 @@ def studio(page: Page, studio_url):
     page.on("pageerror", lambda e: errors.append(str(e)[:200]))
     page.goto(studio_url)
     expect(page.locator("#pcnt")).to_be_visible()
-    page.wait_for_timeout(1500)          # first poll + project load
+    expect(page.locator(".pcard").first).to_be_visible()      # the first poll and the project load are done
     yield page, errors
     assert not errors, f"Dashboard JS errors: {errors}"
 
@@ -69,7 +68,7 @@ def test_dashboard_loads_without_javascript_errors(studio):
     page.locator(".nav", has_text="Test runs").click()
     expect(page.get_by_role("button", name="Run tests")).to_be_visible()
     expect(page.locator("#projbar")).to_contain_text("Xccelera AI PDLC Suite")
-    assert not errors
+    assert not errors, f"uncaught JS errors on the page: {errors}"
 
 
 @pytest.mark.regression

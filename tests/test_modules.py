@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import expect
 
 from pages.app_shell import AppShell
-from pages.dialogs import AddMemberDialog, AppsDialog, DeveloperAccessDialog, ProjectSettingsDialog
+from pages.dialogs import AppsDialog, DeveloperAccessDialog, ProjectSettingsDialog
 from pages.module_pages import (AgentsPage, ConnectorsPage, ContextPage, InboxPage, PlaybookDetailPage, PlaybooksPage,
                                 ProjectPage, SkillsPage, SteeringPage, TeamPage, ValuePage)
 from pages.platform_pages import AuditPage, CostsPage, ModelsPage, NewProjectPage, TracesPage
@@ -31,7 +31,7 @@ def test_inbox_tabs_and_actions(guard):
     expect(inbox.needs_you_tab).to_be_visible()
     expect(inbox.all_tab).to_be_visible()
     # "Mark all as done" only appears when there are notifications, so it is not asserted
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -40,7 +40,7 @@ def test_inbox_all_tab_lists_notifications(guard):
     inbox = InboxPage(page).open_route()
     inbox.all_tab.click()
     expect(inbox.notification()).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Value
@@ -51,7 +51,7 @@ def test_value_dashboard_metrics(guard, metric):
     value = ValuePage(page).open_route()
     expect(value.heading("Value")).to_be_visible()
     expect(value.metric(metric)).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Work & production
@@ -65,7 +65,7 @@ def test_project_overview_regulations_and_live_services(guard, api):
         expect(project.tag(tag)).to_be_visible()
     for tab in ("In progress", "Finished", "All"):
         expect(project.list_tab(tab)).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -75,7 +75,7 @@ def test_project_triggers_are_listed_not_fired(guard):
     expect(page.get_by_text("Triggers")).to_be_visible()
     expect(project.simulate_event_buttons).to_have_count(2)       # visible only: never clicked
     expect(project.run_now_buttons).to_have_count(1)
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -86,7 +86,7 @@ def test_project_settings_dialog_opens_and_closes_without_saving(guard):
         expect(dlg.industry(industry)).to_be_visible()
     expect(dlg.connector("GitHub")).to_be_checked()
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Team
@@ -99,7 +99,7 @@ def test_team_permissions_and_members(guard):
         expect(page.get_by_text(perm, exact=True).first).to_be_visible()
     expect(team.add_member_button).to_be_visible()
     expect(team.people_count).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -111,7 +111,7 @@ def test_team_search_filters_members(guard, api):
     team.search(name.split()[0])
     expect(team.filtered_counter).to_be_visible()
     expect(page.get_by_text(name, exact=True).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Steering
@@ -123,7 +123,7 @@ def test_steering_precedence_and_guardrails(guard, api):
     expect(steering.heading("Steering document")).to_be_visible()
     for g in s["guardrails"]:
         expect(page.get_by_text(g["text"])).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -134,7 +134,7 @@ def test_steering_files_open(guard, fname):
     btn = steering.file_button(fname)
     btn.click()
     expect(btn).to_have_attribute("aria-pressed", "true")
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -144,7 +144,7 @@ def test_steering_design_decisions_tab(guard):
     steering.design_decisions_tab.click()
     expect(page.get_by_text(re.compile(r"D1 · "))).to_be_visible()
     expect(page.get_by_text("Agent pick").first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Context graph
@@ -156,7 +156,7 @@ def test_context_graph_tabs(guard, tab):
     graph.graph_tab(tab).click()
     expect(graph.size_text).to_be_visible()
     expect(graph.control("Zoom in")).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Playbooks
@@ -171,7 +171,7 @@ def test_playbooks_list_and_search(guard, api):
     playbooks.search(word)
     expect(playbooks.cards.first).to_contain_text(word)
     assert 1 <= playbooks.cards.count() <= len(mine)
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -185,7 +185,7 @@ def test_playbook_detail_tabs(guard, api):
     detail.tab_named("Skills").click()
     expect(detail.tab_named("Skills")).to_have_attribute("aria-selected", "true")
     expect(detail.evaluate_button).to_be_visible()           # never clicked
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -209,7 +209,7 @@ def test_skill_library_lists_skills(guard):
     expect(skills.cards.first).to_be_visible()
     assert skills.cards.count() >= 10
     expect(skills.add_skill_button).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -219,7 +219,7 @@ def test_skill_detail_dialog(guard):
     for text in ("Prompt", "Org guardrails", "promptfoo"):
         expect(dlg.root.get_by_text(text).first).to_be_visible()
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Agents
@@ -231,7 +231,7 @@ def test_agents_table_has_effort_controls(guard):
     assert agents.rows.count() >= 6
     expect(agents.agent_row("Orchestrator").get_by_role("button", name="High")).to_be_visible()   # never clicked
     expect(agents.add_external_agent).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Connectors
@@ -248,7 +248,7 @@ def test_connectors_search_and_filters(guard, api):
     assert 1 <= shown <= total == len(connectors)
     page_.search("zzzz-no-such-connector")
     assert page_.shown_total()[0] == 0
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -259,7 +259,7 @@ def test_developer_access_dialog(guard):
     for ide in DeveloperAccessDialog.IDES:
         expect(dlg.button(ide)).to_be_visible()
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Model gateway / Cost / Traces / Audit
@@ -272,7 +272,7 @@ def test_model_gateway_tiers_and_routing(guard, api):
     expect(models.model_selects).to_have_count(len(tiers))
     for cls in ModelsPage.ROUTING_CLASSES:
         expect(models.routing_cell(cls)).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -282,7 +282,7 @@ def test_cost_and_savings_page(guard):
     expect(costs.heading("Cost & savings")).to_be_visible()
     for text in CostsPage.SECTIONS:
         expect(page.get_by_text(text).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -293,7 +293,7 @@ def test_traces_page_filters(guard):
     for tab in ("All", "Model calls", "Tool calls"):
         expect(traces.filter_tab(tab)).to_be_visible()
     expect(traces.column("Cost")).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -303,7 +303,7 @@ def test_audit_log_table(guard):
     expect(audit.heading("Audit log")).to_be_visible()
     for col in AuditPage.COLUMNS:
         expect(audit.column(col)).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Top bar / sidebar
@@ -317,7 +317,7 @@ def test_project_switcher_lists_the_organisations_projects(guard, api):
     assert len(names) == len(expected)
     for title in expected:
         assert any(title in n for n in names), f"project {title} missing from the switcher"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -326,7 +326,7 @@ def test_organisation_switcher_lists_every_organisation(guard, api):
     orgs = j(api, "/api/bootstrap")["orgs"]
     shell = AppShell(page).open_route("")
     expect(shell.org_select.locator("option")).to_have_count(len(orgs))
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -338,7 +338,7 @@ def test_apps_popup_offers_jira_and_ide(guard):
     expect(dlg.app("Jira")).to_be_visible()
     expect(dlg.app("IDE")).to_be_visible()
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -348,7 +348,7 @@ def test_persona_switch_changes_inbox_owner(guard):
     shell.user_select.select_option(index=2)
     page.goto("/#/inbox")
     expect(page.get_by_text(re.compile("alerts for (?!Priya)"))).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -359,7 +359,7 @@ def test_new_project_wizard_requires_name(guard):
     expect(wizard.next_button).to_be_disabled()                     # empty-field validation
     wizard.name_box.fill("QA temp - not saved")
     expect(wizard.next_button).to_be_enabled()                      # never clicked
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.ai_e2e   # chip click = POST /api/intake (AI classification): free in the demo, may be paid on a real backend
@@ -391,4 +391,4 @@ def test_every_persona_can_open_inbox_and_team(guard, idx):
     expect(inbox.needs_you_tab).to_be_visible()
     page.goto("/#/p/lms/team")
     expect(TeamPage(page).heading("Team & access")).to_be_visible()
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"

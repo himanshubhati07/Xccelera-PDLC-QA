@@ -1,6 +1,8 @@
+# Exact versions of what is tested and working (so a new install behaves the same as today).
+# The Dockerfile and the CI image use the same Playwright version; change all of them together.
 playwright==1.65.3
-pytest>=8.0
-pytest-playwright>=0.6
-pytest-html>=4.1
-pytest-rerunfailures>=14.0
-python-dotenv>=1.0
+pytest==9.2.0
+pytest-playwright==0.10.0
+pytest-html==4.2.0
+pytest-rerunfailures==16.7
+python-dotenv==1.2.4

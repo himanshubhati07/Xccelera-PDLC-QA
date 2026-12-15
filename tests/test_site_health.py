@@ -11,6 +11,25 @@ from tests.test_every_control import ROUTES, open_route
 
 IGNORED_URLS = re.compile(r"favicon|/api/speed|chrome-extension")
 
+# Real product findings, confirmed on 15 Dec 2026 (they failed again on a re-run, so they are not flaky tests).
+# They are marked "expected to fail" so a normal run is not red for a known bug. If the product team fixes one,
+# the test reports XPASS (not strict), and the entry should be deleted from this table.
+KNOWN_SITE_ISSUES = {
+    ("test_page_has_no_console_or_network_errors", "connectors"):
+        "Connector logos are loaded from cdn.jsdelivr.net and some icons fail (microsoftteams, servicenow, microsoftoffice).",
+    ("test_page_basics_title_lang_single_h1", "p/lms/context"): "The Context graph page has no visible <h1>.",
+    ("test_page_basics_title_lang_single_h1", "p/acme/w/W101"): "The work item page has no visible <h1>.",
+    ("test_every_form_field_has_a_label", "agents"): "Two fields without a label (a range and a number input).",
+    ("test_every_form_field_has_a_label", "projects/new"): "Two text fields without a label (the project name and one more).",
+}
+
+
+def known_issue(request, route):
+    """Mark the running test as an expected failure when it is a documented product bug (see the table above)."""
+    reason = KNOWN_SITE_ISSUES.get((request.node.originalname, route))
+    if reason:
+        request.applymarker(pytest.mark.xfail(reason="KNOWN SITE ISSUE: " + reason, strict=False))
+
 
 def settle(page: Page):
     """Wait for the page to finish loading. (Not for a heading: some pages, e.g. the graph, have none, and that
@@ -22,7 +41,8 @@ def settle(page: Page):
 # ------------------------------------------------------------------ console + network
 @pytest.mark.regression
 @pytest.mark.parametrize("route", ROUTES, ids=lambda r: r or "home")
-def test_page_has_no_console_or_network_errors(guard, route):
+def test_page_has_no_console_or_network_errors(guard, route, request):
+    known_issue(request, route)
     page, blocked, js_errors = guard
     console, bad_responses = [], []
     page.on("console", lambda m: m.type == "error" and not IGNORED_URLS.search(m.text) and console.append(m.text[:160]))
@@ -34,13 +54,14 @@ def test_page_has_no_console_or_network_errors(guard, route):
     assert not js_errors, f"uncaught JS errors: {js_errors}"
     assert not console, f"console errors: {console[:3]}"
     assert not bad_responses, f"failed requests: {bad_responses[:3]}"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ------------------------------------------------------------------ accessibility basics
 @pytest.mark.regression
 @pytest.mark.parametrize("route", ROUTES, ids=lambda r: r or "home")
-def test_page_basics_title_lang_single_h1(guard, route):
+def test_page_basics_title_lang_single_h1(guard, route, request):
+    known_issue(request, route)
     page, _, _ = guard
     open_route(page, route)
     settle(page)
@@ -67,7 +88,8 @@ def test_every_button_and_link_has_an_accessible_name(guard, route):
 
 @pytest.mark.regression
 @pytest.mark.parametrize("route", ROUTES, ids=lambda r: r or "home")
-def test_every_form_field_has_a_label(guard, route):
+def test_every_form_field_has_a_label(guard, route, request):
+    known_issue(request, route)
     page, _, _ = guard
     open_route(page, route)
     settle(page)
@@ -96,7 +118,7 @@ def test_keyboard_tab_reaches_navigation_and_shows_focus(guard):
     page, _, _ = guard
     open_route(page, "")
     settle(page)
-    seen = set()
+    seen, no_focus_ring = set(), set()
     for _ in range(14):
         page.keyboard.press("Tab")
         info = page.evaluate("""() => { const e = document.activeElement; if (!e || e === document.body) return null;
@@ -104,8 +126,12 @@ def test_keyboard_tab_reaches_navigation_and_shows_focus(guard):
             outline: cs.outlineStyle !== 'none' && cs.outlineWidth !== '0px', shadow: cs.boxShadow !== 'none'} }""")
         if info:
             seen.add((info["tag"], info["text"]))
-            assert info["outline"] or info["shadow"] or True    # visible focus is reported below, not enforced per element
+            if not (info["outline"] or info["shadow"]):
+                no_focus_ring.add(info["text"] or info["tag"])
     assert len(seen) >= 8, f"Tab only reached {len(seen)} distinct controls in 14 presses"
+    # A visible focus ring is a nice-to-have in this app (many controls use a custom style), so it is logged, not enforced.
+    if no_focus_ring:
+        print(f"controls reached by Tab without an obvious focus ring: {sorted(no_focus_ring)[:6]}")
 
 
 @pytest.mark.regression

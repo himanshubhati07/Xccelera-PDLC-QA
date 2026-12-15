@@ -102,7 +102,7 @@ def write_document():
         L.append("")
         for c in cases:
             L += [f"## {c['id']} - {c['title']}", "", f"- **Prompt:** {c['prompt']}", "- **Steps:** 1. Open the site and pick the project. 2. Send the prompt. 3. Wait for the site's plan and press Kick off. "
-                  "4. Follow the work item step by step (the tool never approves a gate).", f"- **Expected result:** the site understands the prompt, a work item is created"
+                  "4. Follow the work item step by step (the tool never approves a gate).", "- **Expected result:** the site understands the prompt, a work item is created"
                   + (f", the cycle stops at \"{c['expect_gate']}\"" if c.get("expect_gate") else "") + (f", the result contains: {c['keywords']}" if c.get("keywords") else "")
                   + f", total cost stays under {c['max_cost']}.", ""]
     (ROOT / "docs").mkdir(exist_ok=True)

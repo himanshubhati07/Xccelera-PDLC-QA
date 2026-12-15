@@ -43,7 +43,6 @@ def test_pages_redirect_to_login_when_not_signed_in(page: Page, path):
 def test_wrong_password_shows_an_error_and_stays_on_login(page: Page):
     need_credentials()
     sign_in(page, password="Wrong-Password-1!")
-    page.wait_for_timeout(1500)
     expect(page).to_have_url(re.compile(r"/login"))
     expect(page.locator("body")).to_contain_text(re.compile(r"wrong|invalid|incorrect|failed", re.I))
     assert page.evaluate("() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage)").lower().count("access") == 0, "a token was stored after a failed login"

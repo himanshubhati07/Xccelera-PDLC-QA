@@ -16,6 +16,8 @@ import pytest
 from studio_helpers import call, need_credentials, tokens, token, get, projects, verify_evidence  # noqa: F401
 from test_studio_demo_pdf import WORKFLOWS  # noqa: F401
 
+pytestmark = pytest.mark.functional    # every test here checks real product behaviour, so `pytest -m functional` finds them
+
 SCENARIOS = json.loads((Path(__file__).resolve().parents[2] / "test_data" / "studio_scenarios.json").read_text(encoding="utf-8"))
 AI_ON = os.getenv("STUDIO_E2E_AI") == "1"
 RESULT_FILE = Path(__file__).resolve().parents[2] / "reports" / "studio_functional_last.json"
@@ -136,7 +138,6 @@ def test_a_blocked_step_never_gets_a_passing_model_gate(get, projects):
     for p in projects:
         for r in get(f"/projects/{p['id']}/runs"):
             run = get(f"/runs/{r['id']}")
-            flow = {"nodes": run["graph"]["nodes"], "edges": run["graph"].get("edges", [])} if isinstance(run.get("graph"), dict) and run["graph"].get("nodes") else None
             blocked = {s["node_id"] for s in run["steps"] if s["status"] == "done" and re.search(r"\bBLOCKED\b", s.get("summary") or "")}  # capital letters = the platform's own verdict word
             for a in run["approvals"]:
                 gate_status = str(a.get("status") or a.get("decision") or "").lower()

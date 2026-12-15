@@ -14,7 +14,7 @@ def test_typing_enables_send_and_clearing_disables(home):
     home.work_input.fill("QA automation check - not sent")
     expect(home.send_button).to_be_enabled()
     home.work_input.fill("")
-    expect(home.send_button).to_be_disabled()  # Send kabhi click nahi karte (data na bane)
+    expect(home.send_button).to_be_disabled()  # never click Send (it would create data)
 
 
 @pytest.mark.regression

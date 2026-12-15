@@ -126,7 +126,7 @@ def test_ui_playbook_total_equals_api_for_the_current_organisation(guard, api):
     shown = ui(page)
     leaked = [p["name"] for p in others if p["name"] in shown]
     assert not leaked, f"another organisation's playbooks are visible here: {leaked}"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -135,7 +135,7 @@ def test_ui_connector_total_equals_api(guard, api):
     expected = len(get(api, "/api/platform")["connectors"])
     open_route(page, "connectors")
     expect(page.get_by_text(re.compile(rf"\d+ of {expected} connectors")).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -149,7 +149,7 @@ def test_ui_skill_names_all_exist_in_api(guard, api):
     ui_names = [re.sub(r"^Open\s+", "", n).strip() for n in ui_names]
     unknown = [n for n in ui_names if n not in api_names]
     assert not unknown, f"UI shows skills the API does not know: {unknown}"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -160,12 +160,11 @@ def test_ui_agent_names_all_exist_in_api(guard, api):
     rows = page.locator("tbody tr")
     expect(rows.first).to_be_visible()
     texts = rows.evaluate_all("els => els.map(e => e.innerText)")
-    missing = [n for n in api_names if not any(n in t for t in texts)]
     # the table lists the project's agents; each row's agent must be a real API agent
     assert any(n in t for n in api_names for t in texts), "no agent from the API appears in the UI"
     ui_known = sum(1 for t in texts if any(n in t for n in api_names))
     assert ui_known == len(texts), f"{len(texts) - ui_known} UI row(s) are not API agents"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -174,7 +173,7 @@ def test_ui_team_size_equals_api(guard, api):
     expected = len(get(api, "/api/projects/lms")["members"])
     open_route(page, "p/lms/team")
     expect(page.get_by_text(re.compile(rf"^{expected} people$")).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -191,7 +190,7 @@ def test_ui_steering_matches_api(guard, api):
     assert f"{s['floor']}/5" in text, f"floor {s['floor']}/5 not shown"
     pos = [text.find(p.capitalize()) for p in ("security", "compliance")]
     assert 0 <= pos[0] < pos[1], "precedence order differs from API"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -200,7 +199,7 @@ def test_ui_graph_size_equals_api(guard, api):
     g = get(api, "/api/graphs/knowledge?project=lms")
     open_route(page, "p/lms/context")
     expect(page.get_by_text(f"{len(g['nodes'])} nodes · {len(g['edges'])} edges")).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -214,7 +213,7 @@ def test_ui_value_dashboard_numbers_equal_api(guard, api):
     assert f"{now['mttrMin']} min" in text, f"MTTR {now['mttrMin']} min not shown"
     assert re.search(rf"{now['evidenceDaysPerAudit']} days?\s+was {base['evidenceDaysPerAudit']} days", text), "evidence days"
     assert f"{now['complianceTaxPct']}%" in text and f"{base['complianceTaxPct']}%" in text, "compliance tax"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -230,7 +229,7 @@ def test_ui_cost_numbers_equal_api(guard, api):
     shown = float(re.search(r"Model spend\s*₹\s*([\d,]+(?:\.\d+)?)", text).group(1).replace(",", ""))
     lo, hi = sorted([before["spend"], after["spend"]])
     assert lo - 0.05 <= shown <= hi + 0.05, f"UI shows ₹{shown}, API says ₹{before['spend']}..₹{after['spend']}"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -243,7 +242,7 @@ def test_ui_audit_rows_match_api_for_the_current_organisation(guard, api):
     expect(page.locator("tbody tr").first).to_be_visible()
     shown = page.locator("tbody tr").count()
     assert shown == len(expected), f"UI shows {shown} audit rows, API has {len(expected)} for this organisation"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -252,7 +251,7 @@ def test_ui_work_items_in_progress_equals_api(guard, api):
     active = [w for w in get(api, "/api/projects/lms/work") if w.get("status") not in ("done", "failed", "cancelled")]
     open_route(page, "p/lms")
     expect(page.get_by_text(re.compile(rf"^{len(active)} work items? in progress")).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -266,7 +265,7 @@ def test_ui_organisations_and_projects_equal_api(guard, api):
     default_org = {p["id"] for p in bs["projects"] if not p.get("org")}
     ui_projects = page.get_by_role("combobox", name="Switch project").locator("option").all_inner_texts()
     assert len(ui_projects) == len(default_org), f"UI lists {len(ui_projects)} projects, API {len(default_org)}"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -278,4 +277,4 @@ def test_ui_viewing_as_lists_known_people_only(guard, api):
     assert len(opts) >= 10
     unknown = [o for o in opts if o.split("·")[0].strip() not in names]
     assert not unknown, f"UI lists people the API does not know: {unknown}"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"

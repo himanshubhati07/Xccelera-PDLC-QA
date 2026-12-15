@@ -32,9 +32,9 @@ UNSAFE = re.compile("|".join([
     r"Simulate", r"^Run now$", r"^Evaluate$", r"^New version$", r"Mark all as done",
     r"Attach files", r"^Message agent", r"^Next$", r"^Add (value|guardrail|decision type)",
     r"^Move .* (up|down)$",
-    # home chips: POST /api/intake = AI classification (asli backend me paid ho sakta hai)
+    # home chips: POST /api/intake = AI classification (can cost money on the real backend)
     r"^(Show the EMI|P1: payment|Update interest calc|DORA circular)",
-    # agents page: orchestrator tool toggles = PUT /api/orchestrator (config badalta hai)
+    # agents page: orchestrator tool toggles = PUT /api/orchestrator (changes the configuration)
     r"^(classify_work|match_playbook|draft_playbook|assign_roles|route_model|open_approval|spawn_subworkflow|wait_for_event)$",
 ]), re.I)
 
@@ -69,18 +69,18 @@ def open_route(page: Page, route: str):
     expect(page.get_by_role("button", name="Collapse sidebar")).to_be_visible()
 
 
-# har page par kam se kam itne controls hone hi chahiye (warna crawl khaali pass ho jata)
+# Every page must have at least this many controls (otherwise the crawl could pass while testing nothing)
 MIN_CONTROLS = {"": 5, "inbox": 2, "p/lms": 6, "p/lms/team": 80, "p/lms/steering": 9, "p/lms/context": 6,
                 "playbooks/release-readiness": 5, "skills": 12, "agents": 50, "connectors": 90,
                 "models": 25, "traces": 4, "projects/new": 6}
 
 
 def stable_count(page: Page) -> int:
-    """Controls ki ginti tab tak dekho jab tak do baar barabar na aaye (page poora render ho jaye)."""
+    """Count the controls until two reads in a row agree (the page has finished rendering)."""
     prev, n = -1, 0
     for _ in range(25):
         n = page.locator(CONTROLS).count()
-        if n == prev:
+        if n == prev and n > 0:        # 0 twice in a row only means "not drawn yet", not "stable"
             return n
         prev = n
         page.wait_for_timeout(300)
@@ -122,7 +122,7 @@ def test_every_safe_button_works(guard, route):
             continue
         el.click()
         clicked.append(name or f"#{i}")
-        expect(page.locator("main")).to_be_visible()      # page crash nahi hua
+        expect(page.locator("main")).to_be_visible()      # the page did not crash
         dismiss_dialogs(page)
         if stable_count(page) != base_count or not page.url.endswith(f"#/{route}".rstrip("/")):
             open_route(page, route)                         # edit-mode / navigation ke baad fresh start
@@ -154,7 +154,6 @@ def test_every_internal_link_opens(guard, route):
 def test_sidebar_and_topbar_controls(guard):
     page, blocked, errors = guard
     open_route(page, "")
-    side = page.locator("aside, [role=complementary]").first
     # sidebar collapse / expand
     page.get_by_role("button", name="Collapse sidebar").click()
     expect(page.get_by_role("button", name=re.compile("sidebar"))).to_be_visible()
@@ -168,7 +167,7 @@ def test_sidebar_and_topbar_controls(guard):
         for idx in range(cb.locator("option").count()):
             cb.select_option(index=idx)
             expect(page.get_by_role("navigation", name="Main")).to_be_visible()
-    # speed buttons server par POST /api/speed bhejte hain (poori staging ki shared setting) -> sirf dikhte hain, click nahi
+    # the speed buttons send POST /api/speed (a setting shared by all of staging), so they are only checked for being visible, never clicked
     for sp in ("1x", "2x", "4x"):
         expect(page.get_by_role("button", name=sp, exact=True)).to_be_visible()
     # bell -> inbox, New project link
@@ -199,11 +198,11 @@ def test_steering_edit_mode_opens_and_cancels(guard):
     expect(page.get_by_role("button", name="Move Security up")).to_be_disabled()
     expect(page.get_by_role("button", name="Add value")).to_be_disabled()
     page.get_by_role("textbox", name="New value").fill("Performance")
-    expect(page.get_by_role("button", name="Add value")).to_be_enabled()      # click nahi karte
-    expect(page.get_by_role("button", name=re.compile(r"^Save v\d+"))).to_be_visible()   # Save nahi dabate
+    expect(page.get_by_role("button", name="Add value")).to_be_enabled()      # not clicked
+    expect(page.get_by_role("button", name=re.compile(r"^Save v\d+"))).to_be_visible()   # Save is never pressed
     page.get_by_role("button", name="Cancel").click()
     expect(page.get_by_role("button", name="Edit", exact=True)).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -215,10 +214,10 @@ def test_add_member_dialog_validation(guard):
     expect(dlg.get_by_role("combobox", name="Person")).to_be_visible()
     expect(dlg.get_by_role("button", name="Add", exact=True)).to_be_disabled()     # role ke bina Add band
     dlg.get_by_role("button", name="Developer", exact=True).click()
-    expect(dlg.get_by_role("button", name="Add", exact=True)).to_be_enabled()      # click nahi karte
+    expect(dlg.get_by_role("button", name="Add", exact=True)).to_be_enabled()      # not clicked
     dlg.get_by_role("button", name="Cancel").click()
     expect(dlg).to_be_hidden()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -231,7 +230,7 @@ def test_team_role_and_rule_editors_open(guard):
     page.get_by_role("button", name="Edit rule").first.click()
     expect(page.get_by_role("dialog")).to_be_visible()
     dismiss_dialogs(page)
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -245,7 +244,7 @@ def test_add_skill_dialog(guard):
     expect(dlg.get_by_role("button", name="Run security check")).to_be_disabled()
     dlg.get_by_role("button", name="Cancel").click()
     expect(dlg).to_be_hidden()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -256,10 +255,10 @@ def test_register_connector_dialog_tabs(guard):
     dlg = page.get_by_role("dialog", name="Register a connector")
     for tab in ("MCP server (tools)", "External agent"):
         dlg.get_by_role("button", name=tab).click()
-        expect(dlg.get_by_role("button", name="Register")).to_be_visible()   # Register kabhi click nahi
+        expect(dlg.get_by_role("button", name="Register")).to_be_visible()   # Register is never clicked
     dlg.get_by_role("button", name="Cancel").click()
     expect(dlg).to_be_hidden()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -271,7 +270,7 @@ def test_agent_model_dialog(guard):
     for tier in ("Strong", "Medium", "Fast"):
         expect(dlg.get_by_role("combobox", name=f"{tier} model")).to_be_visible()
     dismiss_dialogs(page)
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -284,7 +283,7 @@ def test_trace_row_detail(guard):
     for field in ("AGENT", "SKILL", "MODEL"):
         expect(dlg.get_by_text(re.compile(rf"^{field}$", re.I)).first).to_be_visible()
     dismiss_dialogs(page)
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -293,10 +292,10 @@ def test_playbook_evaluation_and_skills_tabs(guard):
     open_route(page, "playbooks/release-readiness")
     page.get_by_role("tab", name="Evaluation").click()
     expect(page.get_by_text("Not evaluated yet")).to_be_visible()
-    expect(page.get_by_role("button", name="Evaluate").first).to_be_visible()      # click nahi karte
+    expect(page.get_by_role("button", name="Evaluate").first).to_be_visible()      # not clicked
     page.get_by_role("tab", name=re.compile("^Skills")).click()
     expect(page.get_by_text(re.compile(r"github · read")).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -309,7 +308,7 @@ def test_context_graph_controls_and_search(guard):
     box.fill("payments")
     box.fill("")
     expect(page.get_by_text(re.compile(r"\d+ nodes · \d+ edges"))).to_be_visible()
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -320,7 +319,7 @@ def test_new_project_wizard_step_two_is_reachable(guard):
     page.get_by_role("button", name="Next").click()
     expect(page.get_by_role("heading", name="Connect your tools")).to_be_visible()
     expect(page.get_by_role("checkbox", name=re.compile("^GitHub Code"))).to_be_checked()
-    assert not blocked          # Create kabhi click nahi hota
+    assert not blocked          # Create is never clicked
 
 
 @pytest.mark.regression
@@ -333,4 +332,4 @@ def test_work_item_page_tabs(guard):
     for i in range(tabs.count()):
         tabs.nth(i).click()
         expect(page.locator("main")).to_be_visible()
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"

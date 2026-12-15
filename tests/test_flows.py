@@ -46,7 +46,7 @@ def test_playbooks_single_filter_narrows_or_keeps(guard, label, option):
     shown, total2 = pb.shown_total()
     assert total2 == total and 1 <= shown <= total, f"{label}={option} shows {shown} of {total}"
     assert pb.cards.count() == shown
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -61,7 +61,7 @@ def test_playbooks_sort_and_group_keep_every_playbook(guard, label, option):
     shown, _ = pb.shown_total()
     assert shown == total, f"{label}={option} changed the result count ({shown} of {total})"
     assert pb.cards.count() == total
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -74,7 +74,7 @@ def test_playbooks_search_with_no_match_shows_empty_state_and_clears(guard):
     expect(pb.cards).to_have_count(0)
     box.fill("")
     assert pb.shown_total()[0] == total
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -85,7 +85,7 @@ def test_playbook_card_opens_detail_and_use_for_new_work_link_points_home(guard)
     expect(detail.tab_named("Flow")).to_be_visible()
     expect(detail.use_for_new_work).to_have_attribute("href", re.compile(r"#/\?pb="))
     expect(detail.all_playbooks_link).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Skills
@@ -104,7 +104,7 @@ def test_skills_single_filter_narrows_or_keeps(guard, label, option):
     shown, total2 = skills.shown_total()
     assert total2 == total and 0 <= shown <= total
     assert skills.cards.count() == shown
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -116,7 +116,7 @@ def test_skills_sort_and_group_keep_every_skill(guard, label, option):
     _, total = skills.shown_total()
     pick_or_skip(skills, label, option)
     assert skills.shown_total()[0] == total
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -125,7 +125,7 @@ def test_skill_search_no_match(guard):
     skills = SkillsPage(page).open_route()
     skills.search("zzzz-nothing")
     assert skills.shown_total()[0] == 0
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Connectors
@@ -141,7 +141,7 @@ def test_connectors_status_and_mode_filters(guard, label, option):
     pick_or_skip(c, label, option)
     shown, total2 = c.shown_total()
     assert total2 == total and 0 <= shown <= total
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -155,7 +155,7 @@ def test_connectors_project_scope_buttons(guard, api):
     assert 0 < scoped < total, "the project should use only some of the connectors"
     c.scope_button("All projects").click()
     assert c.shown_total()[0] == total
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -168,7 +168,7 @@ def test_connectors_sort_and_group_keep_all(guard, label, option):
     _, total = c.shown_total()
     pick_or_skip(c, label, option)
     assert c.shown_total()[0] == total
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -180,7 +180,7 @@ def test_every_connector_card_offers_the_four_modes_but_none_is_clicked(guard, a
         btns = c.mode_buttons(mode)
         expect(btns.first).to_be_visible()
         assert btns.count() >= n, f"{mode}: {btns.count()} buttons for {n} connectors"
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Team
@@ -194,7 +194,7 @@ def test_team_filters(guard, label, option):
     pick_or_skip(team, label, option)
     shown, total = team.shown_total()
     assert 0 <= shown <= total
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -203,7 +203,7 @@ def test_team_sort_by_most_roles(guard):
     team = TeamPage(page).open_route()
     pick_or_skip(team, "Sort", "Most roles")
     expect(team.select("Sort")).to_have_value(re.compile("roles", re.I))
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -214,7 +214,7 @@ def test_team_what_if_simulator_responds_to_a_fact(guard):
     expect(team.simulator_placeholder).to_be_visible()
     team.simulator_fact("RBI").click()
     expect(team.simulator_placeholder).to_be_hidden()
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -227,7 +227,7 @@ def test_team_add_member_dialog_choices(guard):
         dlg.role(role).click()
     expect(dlg.add_button).to_be_enabled()                           # never clicked
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Steering (edit mode is local until Save)
@@ -265,7 +265,7 @@ def test_steering_floor_and_decision_type_controls(guard):
     expect(st.add_decision_type_button).to_be_enabled()              # never clicked
     st.cancel()
     expect(st.guardrails).to_have_count(0)
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Add skill / register connector forms (fill, never submit)
@@ -277,7 +277,7 @@ def test_add_skill_form_validation_unlocks_only_when_filled(guard):
     dlg.fill_required()
     expect(dlg.security_check_button).to_be_enabled()                # never clicked
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -290,7 +290,7 @@ def test_register_connector_external_agent_form_fields(guard):
     expect(dlg.root.get_by_text("Endpoint *")).to_be_visible()
     expect(dlg.register_button).to_be_visible()                      # never clicked
     dlg.close()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Traces
@@ -310,7 +310,7 @@ def test_traces_filters_add_up(guard):
     expect(tr.rows).to_have_count(all_rows)
     assert models + tools == all_rows, (models, tools, all_rows)
     assert models > 0 and tools > 0
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -323,7 +323,7 @@ def test_traces_scope_and_run_filter(guard):
     assert tr.run_filter.locator("option").count() >= 2
     tr.run_filter.select_option(index=1)
     expect(tr.rows.first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Organisation + project switching
@@ -341,7 +341,7 @@ def test_switching_organisation_changes_the_projects(guard, api):
     assert len(shell.project_names()) == len(other_titles)
     shell.org_select.select_option(index=0)
     expect(page.get_by_role("heading", level=1).first).to_contain_text("What needs doing on")
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -355,7 +355,7 @@ def test_switching_project_updates_the_page(guard, idx):
     name = re.sub(r"\s*\(.*\)$", "", names[idx])
     shell.project_switch.select_option(index=idx)
     expect(page.get_by_role("heading", level=1).first).to_contain_text(name[:20])
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Home
@@ -369,7 +369,7 @@ def test_home_attach_opens_file_chooser_and_input_rules(guard):
     accept = page.locator("input[type=file]").get_attribute("accept")
     for ext in (".pdf", ".docx", ".csv", ".xlsx", ".json"):
         assert ext in accept
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 @pytest.mark.regression
@@ -385,7 +385,7 @@ def test_home_work_box_accepts_multiline_without_sending(guard):
     expect(send).to_be_enabled()                                     # never clicked
     box.fill("")
     expect(send).to_be_disabled()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Context graph
@@ -401,7 +401,7 @@ def test_graph_node_click_shows_details(guard, tab):
     before = graph.side_panel.inner_text()
     graph.nodes.nth(3).click(force=True)
     expect(graph.side_panel).not_to_have_text(before)
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 @pytest.mark.regression
@@ -415,7 +415,7 @@ def test_graph_tabs_have_different_graphs(guard):
             expect(graph.size_text).not_to_have_text(previous)       # wait until the new graph replaced the old one
         previous = sizes[tab] = graph.size_text.inner_text()
     assert len(set(sizes.values())) == len(ContextPage.TABS), sizes
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
 
 
 # ================================================================== Inbox + work item
@@ -437,7 +437,11 @@ def test_inbox_item_opens_its_work_item(guard):
     expect(page).to_have_url(re.compile(r"#/p/[a-z]+/w/"))
     expect(page.get_by_role("heading").first).to_be_visible()
     assert all("notifications/read" in x for x in seen), f"unexpected writes: {seen}"
-    assert not errors
+    # The site sometimes throws "Failed to fetch" when WE abort the mark-read request above. That is caused by
+    # the test's own safety net, not a bug, so it is ignored (any other JS error still fails the test).
+    own_abort = bool(seen)
+    unexpected = [e for e in errors if not (own_abort and "Failed to fetch" in e)]
+    assert not unexpected, f"JS errors on the page: {unexpected}"
 
 
 @pytest.mark.regression
@@ -450,7 +454,7 @@ def test_work_item_page_shows_steps_and_artifacts(guard, done_item):
     item.artifacts.first.click()
     expect(item.main).to_be_visible()
     item.dismiss_dialogs()
-    assert not blocked and not errors
+    assert not blocked and not errors, f"writes stopped by the safety net: {blocked}; uncaught JS errors: {errors}"
 
 
 # ================================================================== Responsive (phone width)
@@ -464,4 +468,4 @@ def test_phone_width_menu_opens_navigation(guard):
     expect(shell.nav).to_be_visible()
     shell.nav_link("Playbooks").click()
     expect(page.get_by_role("heading", name="Playbooks", exact=True).first).to_be_visible()
-    assert not blocked
+    assert not blocked, f"the page tried to change data (these writes were stopped by the safety net): {blocked}"
