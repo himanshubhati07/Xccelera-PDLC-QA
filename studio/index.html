@@ -293,7 +293,8 @@ header{background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--
 .tpc .nums{display:flex;gap:14px}.tpc .nums div{font-size:11px;color:var(--muted)}.tpc .nums b{display:block;font-size:20px;color:var(--ink)}
 .tpc .bar{height:7px;border-radius:99px;background:var(--bg);overflow:hidden;display:flex}.tpc .bar i{display:block;height:100%}
 .tpc .acts{display:flex;gap:6px;margin-top:2px}
-.tpnew{border:2px dashed var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--panel)}
+.tpnew{border:2px dashed var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--panel);grid-column:1/-1}
+.tpnew>b{flex:0 0 auto}.tpnew input{flex:1 1 200px;min-width:0}.tpnew .sub{flex:1 1 100%;margin:0}
 .tpnew input{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
 .ovh{display:flex;align-items:center;justify-content:space-between;margin:20px 0 8px}.ovh h3{margin:0;font-size:16px}
 .e2e{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:16px;margin:14px 0;box-shadow:0 4px 16px rgba(15,23,42,.06)}
@@ -849,7 +850,7 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 </section>
 <section class="view" id="view-reports" hidden>
   <h2 style="margin:0;font-size:22px;letter-spacing:-.3px">Bug reports</h2>
-  <div class="sub">After a run with issues, a mail-ready report is made. Nothing is sent until you press Send.</div>
+  <div class="sub">After a run with issues, a mail-ready report is made. Nothing is sent from here: open the report in your mail app and press Send there.</div>
   <div class="note" id="mailnote"></div>
   <div id="docsbox"></div>
   <div class="pgrid" id="rlist" style="grid-template-columns:1fr"></div>
@@ -1880,6 +1881,7 @@ async function loadOverview(){
   const rate=r=>(r.passed+r.failed)?Math.round(r.passed/(r.passed+r.failed)*100):null;
   const bugs=last?last.failed:0, rt=last?rate(last):null;
   const nTests=testsFor===active&&tests.length?new Set(tests.map(t=>fnOf(t.id))).size:null;
+  if(nTests!==null&&$("#ccnt"))$("#ccnt").textContent=nTests;   // keep the sidebar badge in step with the Overview
   const t=curTP();
   const kpi=(cls,val,lab,sub)=>`<div class="kpi ${cls}"><span>${lab}</span><b>${val}</b><small>${sub||""}</small></div>`;
   const tpCards=tps.map(x=>{const l=x.last,pr=l&&(l.passed+l.failed)?Math.round(l.passed/(l.passed+l.failed)*100):null;
@@ -1888,16 +1890,16 @@ async function loadOverview(){
       <div class="bar" title="green = passed, red = failed">${l&&pr!==null?`<i style="width:${pr}%;background:var(--ok)"></i><i style="width:${100-pr}%;background:var(--bad)"></i>`:""}</div>
       <div class="sub">${l?"Last run "+ago(l.started)+" · "+l.passed+" passed, "+l.failed+" failed":"Not run yet"}</div>
       <div class="acts"><button class="sbtn pri" data-tpopen="${esc(x.id)}">Open</button><button class="sbtn" data-tprun="${esc(x.id)}">▶ Run</button><button class="sbtn dng" data-tpdel="${esc(x.id)}">🗑</button></div></div>`}).join("");
-  const rows=scoped.slice(-6).reverse().map(r=>`<tr><td>${new Date(r.started*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}</td><td>${esc((tps.find(x=>x.id===r.test_project)||{}).name||"Whole project")}</td><td><span style="color:var(--ok);font-weight:800">${r.passed}</span> / <span style="color:var(--bad);font-weight:800">${r.failed}</span> / ${r.total}</td><td>${r.failed?'<span class="badge failed">'+r.failed+' failed</span>':'<span class="badge passed">All passed</span>'}</td></tr>`).join("");
+  const rows=scoped.slice(-6).reverse().map(r=>`<tr><td>${new Date(r.started*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}</td><td>${esc((tps.find(x=>x.id===r.test_project)||{}).name||"Whole project")}</td><td><span style="color:var(--ok);font-weight:800">${r.passed}</span> / <span style="color:var(--bad);font-weight:800">${r.failed}</span> / ${r.total}</td><td>${r.failed?'<span class="badge failed">'+r.failed+' failed</span>':(r.passed?'<span class="badge passed">All passed</span>':'<span class="badge skipped">Only skipped</span>')}</td></tr>`).join("");
   const special=(active==="pdlc"||active==="studio-demo")?'<button class="sbtn" data-go="lab">🧪 Prompt runs</button>':"";
   box.innerHTML=`
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div><h2 style="margin:0;font-size:26px;letter-spacing:-.5px">${esc(p.name)}</h2><div class="sub">${esc(p.url)}${t?` · showing test project <b>${esc(t.name)}</b>`:" · whole project"}</div></div>
+      <div class="sub" style="font-size:13px">${t?`Showing test project <b>${esc(t.name)}</b>`:"Showing the <b>whole project</b>"}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="run-btn" data-go="run" style="padding:10px 18px">▶ Run tests</button><button class="sbtn" data-go="cases">📋 Test cases</button>${special}</div></div>
     <div class="ov-kpis">
       ${kpi("info",nTests===null?"…":nTests,"Test cases",(t&&t.cases.length?t.cases.length+" in this test project":"in this project")+(mVis().length?" · "+mVis().length+" manual":""))}
       ${kpi("vio",scoped.length,"Runs",tps.length+" test project(s)")}
-      ${kpi(rt===null?"":rt===100?"good":"bad",rt===null?"-":rt+"%","Last pass rate",last?ago(last.started):"no run yet")}
+      ${kpi(rt===null?"":rt===100?"good":"bad",rt===null?"-":rt+"%","Last pass rate",last?ago(last.started)+(rt===null?" · only skipped":""):"no run yet")}
       ${kpi(bugs?"bad":"good",bugs,"Open issues",bugs?"from the last run":"nothing failing")}
       ${kpi("warn",tps.length,"Test projects","testing efforts on this site")}</div>
     <div class="ovh"><h3>🎯 Test projects <span class="sub">(one per testing job)</span></h3>${t?'<button class="sbtn" data-tpopen="">Show whole project</button>':""}</div>
@@ -1998,6 +2000,7 @@ $$(".filters .chip").forEach(c=>c.onclick=()=>{$$(".filters .chip").forEach(x=>x
 async function loadTests(){
   const raw=await (await fetch("/api/tests?project="+encodeURIComponent(active))).json(), seen=new Set();
   tests=raw.filter(t=>{const k=t.id.replace(/\[(chromium|firefox|webkit)-?/,"[");if(seen.has(k))return false;seen.add(k);return true});
+  if($("#ccnt")&&!curTP())$("#ccnt").textContent=new Set(tests.map(t=>fnOf(t.id))).size;   // sidebar badge shows the count right away
   if(typeof refreshStBlock==="function")refreshStBlock();
   const mods={};
   tests.forEach(t=>{const f=fnOf(t.id);((mods[t.module]??={})[f]??={n:0,markers:t.markers,tc:t.tc,cost:t.cost||""}).n++});
