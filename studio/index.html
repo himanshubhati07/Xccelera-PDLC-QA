@@ -613,6 +613,10 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 #rpm .jwhere code,#rpm .jev code{font:12.5px/1.5 Consolas,monospace;word-break:break-all}
 #rpm .jr-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;padding:12px 0 2px;border-top:1px solid var(--line);position:sticky;bottom:-18px;background:var(--panel)}
 @media(max-width:700px){#rpm .jr-fields{grid-template-columns:1fr}}
+#rpm .jhi{font-weight:500;color:var(--muted)}
+#rpm .jlang{display:inline-flex;border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-right:6px}
+#rpm .jlang button{border:0;background:none;padding:3px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--muted)}
+#rpm .jlang button.on{background:var(--brand);color:#fff}
 @media(max-width:700px){.why .wrow{grid-template-columns:1fr;gap:2px}}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
@@ -1398,33 +1402,35 @@ async function fillTcInfo(){
   }
 }
 new MutationObserver(()=>{clearTimeout(window._tcT);window._tcT=setTimeout(fillTcInfo,150)}).observe(document.body,{childList:true,subtree:true});
-function reproSteps(err,f,base){
-  const e=err||"", site=(base===undefined?(curProj().url||""):base).replace(/\/+$/,""), st=[];
+let reproLang="hi";try{reproLang=localStorage.getItem("qs_rlang")||"hi"}catch(e){}
+function setReproLang(l){reproLang=l==="en"?"en":"hi";try{localStorage.setItem("qs_rlang",reproLang)}catch(e){}}
+function reproSteps(err,f,base,lang){
+  const e=err||"", hi=(lang||reproLang)!=="en", site=(base===undefined?(curProj().url||""):base).replace(/\/+$/,""), st=[];
   const pb=e.match(/(^|[\s;])([a-z0-9][a-z0-9_-]*): (step|human gate|gate) '([^']+)'/i);
   const ep=e.match(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s'")]+)/);
   const page=f&&f.where&&f.where.page;
   if(pb){
     const sk=e.match(/uses skill '([^']+)' which does not exist/);
-    st.push(`Open ${site||"the site"} and sign in as an admin.`);
-    st.push(`In the left menu click **Playbooks** and open the playbook **${pb[2]}**.`);
+    st.push(hi?`${site||"Site"} kholo aur admin ke taur par sign in karo.`:`Open ${site||"the site"} and sign in as an admin.`);
+    st.push(hi?`Left menu mein **Playbooks** par click karo aur playbook **${pb[2]}** kholo.`:`In the left menu click **Playbooks** and open the playbook **${pb[2]}**.`);
     if(sk){
-      st.push(`Find the ${pb[3]} **${pb[4]}**. Note the skill it uses: **${sk[1]}**.`);
-      st.push(`In the left menu click **Skills** and search for **${sk[1]}**.`);
-      st.push(`Expected: the skill is listed. Found: it is missing, so the ${pb[2]} workflow cannot run this step.`);
+      st.push(hi?`Step **${pb[4]}** dhundo. Dekho wo kaun si skill use karta hai: **${sk[1]}**.`:`Find the ${pb[3]} **${pb[4]}**. Note the skill it uses: **${sk[1]}**.`);
+      st.push(hi?`Left menu mein **Skills** par click karo aur **${sk[1]}** search karo.`:`In the left menu click **Skills** and search for **${sk[1]}**.`);
+      st.push(hi?`Expected: skill list mein dikhni chahiye. Found: wo missing hai, isliye ${pb[2]} workflow ye step chala nahi sakta.`:`Expected: the skill is listed. Found: it is missing, so the ${pb[2]} workflow cannot run this step.`);
     }else if(/has no approver role/.test(e)){
-      st.push(`Find the gate **${pb[4]}** and look at who is allowed to approve it.`);
-      st.push(`Expected: at least one approver role. Found: none, so nobody can approve it and a run would wait forever.`);
-    }else st.push(`Find the ${pb[3]} **${pb[4]}** and compare it with what the test expects.`);
+      st.push(hi?`Gate **${pb[4]}** dhundo aur dekho kaun approve kar sakta hai.`:`Find the gate **${pb[4]}** and look at who is allowed to approve it.`);
+      st.push(hi?`Expected: kam se kam ek approver role. Found: koi nahi, isliye koi approve nahi kar sakta aur run hamesha wait karta rahega.`:`Expected: at least one approver role. Found: none, so nobody can approve it and a run would wait forever.`);
+    }else st.push(hi?`${pb[3]==="step"?"Step":"Gate"} **${pb[4]}** dhundo aur test ke expected se compare karo.`:`Find the ${pb[3]} **${pb[4]}** and compare it with what the test expects.`);
   }else if(ep){
     const path=ep[2].startsWith("/api/")?ep[2]:"/api/v1"+ep[2];
     const want=e.match(/\(expected (\d{3})\)/), got=e.match(/returned HTTP (\d{3})/);
-    st.push(`Sign in to ${site||"the site"} with your own admin account and get an access token (the login call is **POST ${site}/api/v1/auth/login**).`);
-    st.push(`Send this request with that token: **${ep[1]} ${site}${path}**`);
+    st.push(hi?`${site||"Site"} par apne admin account se sign in karo aur access token lo (login call: **POST ${site}/api/v1/auth/login**).`:`Sign in to ${site||"the site"} with your own admin account and get an access token (the login call is **POST ${site}/api/v1/auth/login**).`);
+    st.push(hi?`Us token ke saath ye request bhejo: **${ep[1]} ${site}${path}**`:`Send this request with that token: **${ep[1]} ${site}${path}**`);
     st.push(`Example: **curl -H "Authorization: Bearer YOUR_TOKEN" "${site}${path}"**`);
-    if(want||got)st.push(`Expected: HTTP ${want?want[1]:"a normal answer"}. Found: HTTP ${got?got[1]:"something else"}.`);
+    if(want||got)st.push(hi?`Expected: HTTP ${want?want[1]:"normal jawab"}. Found: HTTP ${got?got[1]:"kuch aur"}.`:`Expected: HTTP ${want?want[1]:"a normal answer"}. Found: HTTP ${got?got[1]:"something else"}.`);
   }else if(page){
-    st.push(`Open ${page} in a browser.`);
-    st.push(`Look for what the "What went wrong" line says.`);
+    st.push(hi?`Browser mein ${page} kholo.`:`Open ${page} in a browser.`);
+    st.push(hi?`Dekho "What went wrong" wali line kya kehti hai.`:`Look for what the "What went wrong" line says.`);
   }
   return st;
 }
@@ -1469,11 +1475,11 @@ function prodBox(err){
   const rows=prodWhere(err);if(!rows.length)return"";
   return `<div class="wrow where"><span>Where in the product</span><div>${rows.map(r=>`<div><b>${esc(r[0])}:</b> <code>${esc(r[1])}</code></div>`).join("")}</div></div>`;
 }
-const reproStore={};let reproN=0;
+const reproStore={};let reproN=0,curReproKey=null;
 function reproBtn(err,f){const k="r"+(++reproN);reproStore[k]={err:err||"",f:f||null};return `<button class="sbtn pri" data-repro="${k}">🔁 How to reproduce</button>`}
 // ---- a bug report in the shape of a Jira ticket
-function bugReport(err,f,c){
-  const x=explain(err), steps=reproSteps(err,f), own=(c&&c.steps&&c.steps.length)?c.steps:[];
+function bugReport(err,f,c,lang){
+  const hi=(lang||reproLang)!=="en", x=explain(err), steps=reproSteps(err,f,undefined,lang), own=(c&&c.steps&&c.steps.length)?c.steps:[];
   const soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
   const pj=curProj(), site=(pj.url||"").replace(/\/+$/,"");
   const br=((f&&f.id)||"").match(/\[(chromium|firefox|webkit)/);
@@ -1486,14 +1492,14 @@ function bugReport(err,f,c){
   const env=[pj.name,site,br?br[1]:""].filter(Boolean).join(" · ");
   const where=prodWhere(err);
   const how=steps.length?steps.map(t=>t.replace(/\*\*/g,"")):(own.length?own.slice():[]);
-  const howNote=steps.length?"":(own.length?"No exact steps could be read from the error. These are the test's own steps; repeat them on the real site.":"No steps could be built from this error. Run the test again and read the technical error.");
-  return {x,soft,pj,site,br:br?br[1]:"",pri,prName,key,title,labels,env,where,how,howNote,steps,own,L,fnName,
+  const howNote=steps.length?"":(own.length?(hi?"Error se exact steps nahi mil paaye. Ye test ke apne steps hain; inhe real site par dohrao.":"No exact steps could be read from the error. These are the test's own steps; repeat them on the real site."):(hi?"Is error se koi step nahi ban paaye. Test dobara chalao aur technical error padho.":"No steps could be built from this error. Run the test again and read the technical error."));
+  return {hi,x,soft,pj,site,br:br?br[1]:"",pri,prName,key,title,labels,env,where,how,howNote,steps,own,L,fnName,
     type:soft?"Task (fix the test)":"Bug",
     expected:(c&&c.expected)||"",actual:x.why,comp:(c&&c.suite)||"",tc:c?`${c.id||""} ${c.title||""}`.trim():"",
     shot:(f&&f.shot)||"",file:(c&&c.file)||(L&&L.file)||"",err:err||""};
 }
 function jiraTxt(err,f,c){
-  const r=bugReport(err,f,c), o=[];
+  const r=bugReport(err,f,c,"en"), o=[];
   o.push("Summary: "+r.title,"Type: "+r.type,"Priority: "+r.prName+(r.pri?" ("+r.pri+")":""));
   if(r.comp)o.push("Component: "+r.comp);
   o.push("Environment: "+r.env,"Labels: "+r.labels.join(", "),"");
@@ -1516,10 +1522,11 @@ async function openRepro(key){
   let c=null;
   if(f&&f.id&&/::/.test(f.id)){const fn=f.id.split("::")[1].split("[")[0],k=active+"|"+fn;c=tcCache[k];
     if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(active)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}}
-  const r=bugReport(err,f,c);
+  curReproKey=key;
+  const r=bugReport(err,f,c), H=(en,hi)=>r.hi?`${en} <span class="jhi">· ${hi}</span>`:en;
   const priCls={High:"hi",Medium:"md",Low:"lo"}[r.prName];
   const field=(k,v)=>`<div class="jf"><span>${k}</span><div>${v}</div></div>`;
-  $("#rpm .rpbody").innerHTML=`<div class="jr-top"><span class="jr-ic ${r.soft?"task":"bug"}">${r.soft?"🔧":"🐞"}</span><b class="jr-key">${esc(r.key)}</b><span class="jr-st">TO DO</span><span style="flex:1"></span><button class="sbtn" id="rpclose" title="Close (Esc)">✕</button></div>
+  $("#rpm .rpbody").innerHTML=`<div class="jr-top"><span class="jr-ic ${r.soft?"task":"bug"}">${r.soft?"🔧":"🐞"}</span><b class="jr-key">${esc(r.key)}</b><span class="jr-st">TO DO</span><span style="flex:1"></span><span class="jlang"><button data-rlang="hi" class="${r.hi?"on":""}">Hinglish</button><button data-rlang="en" class="${r.hi?"":"on"}">English</button></span><button class="sbtn" id="rpclose" title="Close (Esc)">✕</button></div>
     <h3 class="jr-title">${esc(r.title)}</h3>
     <div class="jr-fields">
       ${field("Type",(r.soft?"🔧 ":"🐞 ")+esc(r.type))}
@@ -1528,21 +1535,22 @@ async function openRepro(key){
       ${field("Environment",esc(r.env))}
       ${field("Labels",r.labels.map(l=>`<span class="jlab">${esc(l)}</span>`).join(" "))}
     </div>
-    <h4 class="jh">Steps to Reproduce</h4>
+    <h4 class="jh">${H("Steps to Reproduce","kaise dohraye")}</h4>
     ${r.how.length?`<ol class="jsteps">${(r.steps.length?r.steps:r.own).map(t=>`<li>${md(t)}</li>`).join("")}</ol>`:""}
     ${r.howNote?`<div class="jnote">${esc(r.howNote)}</div>`:""}
-    ${r.expected?`<h4 class="jh">Expected Result</h4><div class="jbox ok">${esc(r.expected)}</div>`:""}
-    <h4 class="jh">Actual Result</h4><div class="jbox bad">${esc(r.actual)}</div>
-    ${r.where.length?`<h4 class="jh">Where in the product</h4><div class="jwhere">${r.where.map(w=>`<div><span>${esc(w[0])}</span><code>${esc(w[1])}</code></div>`).join("")}</div>`:""}
-    <h4 class="jh">Evidence</h4>
+    ${r.expected?`<h4 class="jh">${H("Expected Result","kya hona chahiye")}</h4><div class="jbox ok">${esc(r.expected)}</div>`:""}
+    <h4 class="jh">${H("Actual Result","asal mein kya hua")}</h4><div class="jbox bad">${esc(r.actual)}</div>
+    ${r.where.length?`<h4 class="jh">${H("Where in the product","product mein kahan")}</h4><div class="jwhere">${r.where.map(w=>`<div><span>${esc(w[0])}</span><code>${esc(w[1])}</code></div>`).join("")}</div>`:""}
+    <h4 class="jh">${H("Evidence","saboot")}</h4>
     <div class="jev">${r.tc?`<div><span>Test case</span>${esc(r.tc)}</div>`:""}${r.file?`<div><span>Test file</span><code>${esc(r.file)}${r.L&&r.L.line?":"+r.L.line:""}${r.L?" · "+esc(r.L.func)+"()":""}</code></div>`:""}${r.shot?`<div><span>Screenshot</span><a href="${esc(r.shot)}" target="_blank" rel="noopener">Open screenshot</a></div><a href="${esc(r.shot)}" target="_blank" rel="noopener"><img src="${esc(r.shot)}" alt="screenshot" style="max-width:100%;border-radius:8px;margin-top:6px;border:1px solid var(--line)"></a>`:""}</div>
     <details class="raw" style="margin-top:10px"><summary>Technical details</summary><div class="err">${esc(r.err)}</div></details>
-    <div class="jr-foot"><span class="sub">Paste into Jira as the description.</span><button class="sbtn pri" data-copyfail="${escA(jiraTxt(err,f,c))}">📋 Copy bug report</button></div>`;
+    <div class="jr-foot"><span class="sub">${r.hi?"Jira mein description ke taur par paste karo. Copy hone wala text English mein hai.":"Paste into Jira as the description."}</span><button class="sbtn pri" data-copyfail="${escA(jiraTxt(err,f,c))}">📋 Copy bug report</button></div>`;
   $("#rpm").classList.add("on");
 }
 function closeRepro(){const m=$("#rpm");if(m)m.classList.remove("on")}
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-repro]");if(b){e.preventDefault();openRepro(b.dataset.repro);return}
+  const lb=e.target.closest("[data-rlang]");if(lb){setReproLang(lb.dataset.rlang);if(curReproKey)openRepro(curReproKey);return}
   if(e.target.id==="rpm"||e.target.closest("#rpclose"))closeRepro();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeRepro()});

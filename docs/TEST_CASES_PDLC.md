@@ -62,6 +62,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-021 | test_studio_ui | P2 | Dashboard | Fail card gives steps to reproduce on the real site | 1 |
 | TC-DSH-022 | test_studio_ui | P2 | Dashboard | Every fail card has a how to reproduce button | 1 |
 | TC-DSH-023 | test_studio_ui | P2 | Dashboard | The bug report text has the jira sections and no secret | 1 |
+| TC-DSH-024 | test_studio_ui | P3 | Dashboard | How to reproduce can be read in hinglish and the copy stays english | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -809,6 +810,19 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   4. Build one for an unreadable error
 - **Expected result:** Summary, type, priority, component, environment, labels, numbered steps, expected, actual, where in the product, evidence and technical details are all there, no token appears, and every report states its type.
 - **Automated as:** `test_the_bug_report_text_has_the_jira_sections_and_no_secret` (1 run(s))
+
+## TC-DSH-024 - How to reproduce can be read in hinglish and the copy stays english
+
+- **Priority:** P3   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** A tester who reads Hinglish understands the steps, while the report sent to the team stays in English.
+- **Steps:**
+  1. Build the steps in Hinglish and in English
+  2. Open the popup in Hinglish
+  3. Read the copy text
+  4. Switch to English
+- **Expected result:** Hinglish steps use words like kholo and karo with the same menu names, English steps do not, the heading hints show only in Hinglish, and the copied report is English.
+- **Automated as:** `test_how_to_reproduce_can_be_read_in_hinglish_and_the_copy_stays_english` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 

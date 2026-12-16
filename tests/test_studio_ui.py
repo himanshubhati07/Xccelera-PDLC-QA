@@ -170,15 +170,15 @@ def test_fail_card_names_the_place_in_the_product(studio):
 def test_fail_card_gives_steps_to_reproduce_on_the_real_site(studio):
     page, _ = studio
     site = "https://studio.example.test"
-    pb = page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist", site])
+    pb = page.evaluate("(a) => reproSteps(a[0], null, a[1], 'en')", ["AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist", site])
     text = " ".join(pb)
     for needle in (site, "Playbooks", "bugfix", "Skills", "reproduce", "Expected"):
         assert needle in text, f"playbook steps lack {needle!r}: {pb}"
-    api = page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: GET /audit?limit=-1 returned HTTP 500 (expected 422): x", site])
+    api = page.evaluate("(a) => reproSteps(a[0], null, a[1], 'en')", ["AssertionError: GET /audit?limit=-1 returned HTTP 500 (expected 422): x", site])
     text = " ".join(api)
     assert f"{site}/api/v1/audit?limit=-1" in text and "HTTP 422" in text and "HTTP 500" in text, api
     assert "YOUR_TOKEN" in text and "eyJ" not in text, "the example must use a placeholder, never a real token"
-    assert page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: something vague", site]) == [], "no invented steps"
+    assert page.evaluate("(a) => reproSteps(a[0], null, a[1], 'en')", ["AssertionError: something vague", site]) == [], "no invented steps"
 
 
 @pytest.mark.regression
@@ -208,6 +208,7 @@ def test_every_fail_card_has_a_how_to_reproduce_button(studio):
         html = page.evaluate("(e) => whyBox(e)", e)
         assert 'data-repro="' in html, f"no reproduce button on the card for: {e}"
     page.evaluate("(e) => { const d = document.createElement('div'); d.id = 'cardhost'; d.innerHTML = whyBox(e); document.body.appendChild(d) }", errors[0])
+    page.evaluate("setReproLang('en')")
     page.locator("#cardhost [data-repro]").click()
     box = page.locator("#rpm")
     expect(box).to_be_visible()
@@ -221,6 +222,29 @@ def test_every_fail_card_has_a_how_to_reproduce_button(studio):
     expect(box).to_contain_text("Actual Result")
     page.locator("#rpclose").click()
     expect(box).to_be_hidden()
+    page.evaluate("setReproLang('hi')")
+
+
+@pytest.mark.regression
+def test_how_to_reproduce_can_be_read_in_hinglish_and_the_copy_stays_english(studio):
+    page, _ = studio
+    err = "AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist"
+    hi = " ".join(page.evaluate("(e) => reproSteps(e, null, 'https://studio.example.test', 'hi')", err))
+    for needle in ("kholo", "karo", "Playbooks", "Skills", "bugfix", "reproduce", "Expected", "Found"):
+        assert needle in hi, f"Hinglish steps lack {needle!r}: {hi}"
+    en = " ".join(page.evaluate("(e) => reproSteps(e, null, 'https://studio.example.test', 'en')", err))
+    assert "kholo" not in en and "Open https://studio.example.test" in en
+    page.evaluate("setReproLang('hi')")
+    page.evaluate("(e) => { const d = document.createElement('div'); d.id = 'hihost'; d.innerHTML = whyBox(e); document.body.appendChild(d) }", err)
+    page.locator("#hihost [data-repro]").click()
+    box = page.locator("#rpm")
+    expect(box).to_contain_text("kaise dohraye")
+    copy = box.locator("[data-copyfail]").get_attribute("data-copyfail")
+    assert "Steps to Reproduce" in copy and "kholo" not in copy and "karo" not in copy, "the copied report must stay in English"
+    page.locator("[data-rlang='en']").click()
+    expect(box).not_to_contain_text("kaise dohraye")
+    page.locator("#rpclose").click()
+    page.evaluate("setReproLang('hi')")
 
 
 def _post(url, path, headers=None):
