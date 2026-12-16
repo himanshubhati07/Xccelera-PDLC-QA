@@ -1021,7 +1021,14 @@ const RULES_DATA=[
   "why": "The verifier ran after the step (the run log says 'Verifying <step>') but it did not return a valid result, so the platform handed the check to a person.",
   "fix": "Look at the verifier agent's answer format. It must return a clear pass or fail with a reason that the platform can read.",
   "simple": "The inspector came to the desk but wrote nothing readable on the form, so the manager has to inspect the work again.",
-  "impact": "The automatic check adds nothing, and a person must catch every mistake."
+  "impact": "The automatic check adds nothing, and a person must catch every mistake.",
+  "hi": {
+   "kind": "Product bug (verifier ne result nahi diya)",
+   "why": "Verifier step ke baad chala (run log mein 'Verifying <step>' likha hai) par usne sahi result nahi diya, isliye platform ne check kisi insaan ko de diya.",
+   "fix": "Verifier agent ke answer ka format dekho. Use clear pass ya fail aur uski wajah deni chahiye, jo platform padh sake.",
+   "simple": "Inspector desk par aaya par form par kuch padhne layak nahi likha, to manager ko kaam dobara check karna padta hai.",
+   "impact": "Automatic check kuch kaam nahi aata, aur har galti insaan ko pakadni padti hai."
+  }
  },
  {
   "rx": "Agent step\\(s\\) that ran WITHOUT a 'Verifying' event",
@@ -1029,7 +1036,14 @@ const RULES_DATA=[
   "why": "An agent step finished, but the run log has no 'Verifying' event for it, so the verifier did not look at its work.",
   "fix": "Make the engine call the verifier after every agent step.",
   "simple": "One desk's work went to the manager without passing the inspector.",
-  "impact": "That step's mistakes reach the approver unchecked."
+  "impact": "That step's mistakes reach the approver unchecked.",
+  "hi": {
+   "kind": "Product bug (step verify nahi hua)",
+   "why": "Ek agent step khatam hua, par run log mein uske liye 'Verifying' event nahi hai, yaani verifier ne uska kaam dekha hi nahi.",
+   "fix": "Engine ko aisa banao ki har agent step ke baad verifier chale.",
+   "simple": "Ek desk ka kaam inspector se guzre bina seedha manager ke paas chala gaya.",
+   "impact": "Us step ki galtiyan bina check hue approver tak pahunch jaati hain."
+  }
  },
  {
   "rx": "marked succeeded although a step reported a failing verdict",
@@ -1037,7 +1051,14 @@ const RULES_DATA=[
   "why": "A run ended as 'succeeded' although its own code-review or QA step said 'Verdict: fail, back to build' and the release said no-go.",
   "fix": "Stop the run (or send it back to build) when an agent reports a failing verdict, instead of letting the approvers continue.",
   "simple": "The inspector wrote 'FAILED, send it back', yet the work went on to the next desk and the file was stamped 'done'.",
-  "impact": "A defective result can look finished and ready to ship."
+  "impact": "A defective result can look finished and ready to ship.",
+  "hi": {
+   "kind": "Product bug (run ka status galat hai)",
+   "why": "Run 'succeeded' dikha raha hai, jabki uske apne code-review ya QA step ne 'Verdict: fail, back to build' likha tha aur release ne no-go bola tha.",
+   "fix": "Jab agent failing verdict de, to run ko rok do (ya wapas build par bhej do), approvers ko aage mat badhne do.",
+   "simple": "Inspector ne likha 'FAILED, wapas bhejo', phir bhi kaam agle desk par chala gaya aur file par 'done' ka stamp lag gaya.",
+   "impact": "Kharab result bhi poora aur ship karne layak dikh sakta hai."
+  }
  },
  {
   "rx": "unknown skill",
@@ -1045,7 +1066,14 @@ const RULES_DATA=[
   "why": "A published workflow has a step that uses a skill which does not exist in the skills list, so the step cannot run.",
   "fix": "Create the missing skill or change the workflow to use an existing one.",
   "simple": "The workflow tells a worker to use a tool that is not in the toolbox.",
-  "impact": "When someone starts this workflow it will stop at that step."
+  "impact": "When someone starts this workflow it will stop at that step.",
+  "hi": {
+   "kind": "Product bug (workflow ek missing skill ko point kar raha hai)",
+   "why": "Ek published workflow ke ek step mein aisi skill use hui hai jo skills list mein hai hi nahi, isliye woh step chal nahi sakta.",
+   "fix": "Missing skill bana do, ya workflow ko kisi maujood skill par laga do.",
+   "simple": "Workflow worker ko aisa tool use karne bolta hai jo toolbox mein hai hi nahi.",
+   "impact": "Jab koi yeh workflow start karega to woh us step par ruk jayega."
+  }
  },
  {
   "rx": "no verifier agent",
@@ -1053,7 +1081,14 @@ const RULES_DATA=[
   "why": "The demo document says a verifier checks every step. The platform has no verifier: no agent, skill or step that verifies the other agents' work.",
   "fix": "Add the verifier step (or agent) to the workflows, or change the demo document.",
   "simple": "Imagine a factory where one worker builds and nobody inspects. The document promises an inspector after every step; there is none.",
-  "impact": "Wrong or incomplete agent output can pass straight to the people who approve, with nothing to catch it first."
+  "impact": "Wrong or incomplete agent output can pass straight to the people who approve, with nothing to catch it first.",
+  "hi": {
+   "kind": "Product bug (feature missing hai)",
+   "why": "Demo document kehta hai ki verifier har step check karta hai. Platform mein verifier hai hi nahi: koi agent, skill ya step nahi jo dusre agents ka kaam verify kare.",
+   "fix": "Workflows mein verifier step (ya agent) jodo, ya demo document badal do.",
+   "simple": "Socho ek factory jahan ek worker banata hai aur koi inspect nahi karta. Document har step ke baad inspector ka waada karta hai, par koi hai nahi.",
+   "impact": "Galat ya adhura agent output seedha approve karne wale logon tak pahunch sakta hai, pehle koi pakadne wala nahi."
+  }
  },
  {
   "rx": "marked succeeded although it hit errors",
@@ -1061,7 +1096,14 @@ const RULES_DATA=[
   "why": "A run is shown as 'succeeded' although its phases hit errors, such as a 401 (access refused) from a connector or a lost connection.",
   "fix": "Make the run fail (or show a warning) when a phase could not do its job, and fix the connector login behind the 401.",
   "simple": "It is like a parcel marked 'delivered' when the courier never reached the door. The status says everything went fine, the work was not done.",
-  "impact": "People trust a green run, so missing tickets, pages or designs are noticed late."
+  "impact": "People trust a green run, so missing tickets, pages or designs are noticed late.",
+  "hi": {
+   "kind": "Product bug (run ka status galat hai)",
+   "why": "Run 'succeeded' dikha raha hai, jabki uske phases mein errors aaye, jaise connector se 401 (access refused) ya connection toot gaya.",
+   "fix": "Jab koi phase apna kaam na kar paye to run ko fail karo (ya warning dikhao), aur 401 ke peeche ka connector login theek karo.",
+   "simple": "Yeh waisa hai jaise parcel 'delivered' likha ho jabki courier darwaze tak gaya hi nahi. Status kehta hai sab theek raha, par kaam hua nahi.",
+   "impact": "Log green run par bharosa karte hain, isliye missing tickets, pages ya designs der se pata chalte hain."
+  }
  },
  {
   "rx": "status is 'succeeded' but the release says",
@@ -1069,7 +1111,14 @@ const RULES_DATA=[
   "why": "The run is shown as 'succeeded', but its own release record says no-go and nothing was deployed.",
   "fix": "Set the run status from the real outcome: a blocked release must not end as 'succeeded'.",
   "simple": "The final report says \"we did not ship\", yet the dashboard shows a green tick.",
-  "impact": "Managers read the green tick and think the release went out."
+  "impact": "Managers read the green tick and think the release went out.",
+  "hi": {
+   "kind": "Product bug (run ka status galat hai)",
+   "why": "Run 'succeeded' dikha raha hai, par uska apna release record no-go kehta hai aur kuch deploy nahi hua.",
+   "fix": "Run ka status asli nateeje se set karo: blocked release 'succeeded' nahi hona chahiye.",
+   "simple": "Final report kehti hai \"humne ship nahi kiya\", phir bhi dashboard par green tick hai.",
+   "impact": "Managers green tick dekh kar sochte hain ki release nikal gaya."
+  }
  },
  {
   "rx": "no Jira ticket was created",
@@ -1077,7 +1126,14 @@ const RULES_DATA=[
   "why": "The finished run has no Jira tickets, although the PDF says Org B shows them. The Atlassian connection was refused (401).",
   "fix": "Reconnect Atlassian for this project and re-run the phase so that the tickets are really created.",
   "simple": "The planning phase should leave Jira tickets behind for the developers. None exist.",
-  "impact": "The team has no tickets to work from, and the demo has nothing to show for this phase."
+  "impact": "The team has no tickets to work from, and the demo has nothing to show for this phase.",
+  "hi": {
+   "kind": "Product bug (phase ka output khali hai)",
+   "why": "Khatam hue run mein koi Jira ticket nahi hai, jabki PDF kehta hai Org B unhe dikhata hai. Atlassian connection refuse hua (401).",
+   "fix": "Is project ke liye Atlassian dobara connect karo aur phase dobara chalao taaki tickets sach mein ban jayein.",
+   "simple": "Planning phase ko developers ke liye Jira tickets chhodne chahiye. Ek bhi nahi hai.",
+   "impact": "Team ke paas kaam karne ke liye tickets nahi hain, aur demo mein is phase ka dikhane ko kuch nahi hai."
+  }
  },
  {
   "rx": "no Figma designs to show|no Figma file or link",
@@ -1085,7 +1141,14 @@ const RULES_DATA=[
   "why": "The finished run has no Figma designs to show: the UI/UX phase did not run, or it returned no Figma file.",
   "fix": "Run the UI/UX phase with Figma connected, so the run keeps a design file.",
   "simple": "The demo wants to open the finished screens designs of the product. This run never made any.",
-  "impact": "The 'Figma designs' part of the Org B showcase would be empty."
+  "impact": "The 'Figma designs' part of the Org B showcase would be empty.",
+  "hi": {
+   "kind": "Setup issue (demo data ready nahi hai)",
+   "why": "Khatam hue run mein dikhane ke liye koi Figma designs nahi hain: UI/UX phase chala nahi, ya usne koi Figma file nahi di.",
+   "fix": "UI/UX phase ko Figma connected rakh kar chalao, taaki run mein design file rahe.",
+   "simple": "Demo product ki bani hui screens ke designs kholna chahta hai. Is run ne koi banaya hi nahi.",
+   "impact": "Org B showcase ka 'Figma designs' wala hissa khali rahega."
+  }
  },
  {
   "rx": "is '[a-z_]+' but \\d+ run\\(s\\) exist",
@@ -1093,7 +1156,14 @@ const RULES_DATA=[
   "why": "A project has started real runs, but a connector those phases need (Atlassian or Figma) is not connected.",
   "fix": "Connect the connector on the project (Settings, Connectors).",
   "simple": "The phases try to use Jira or Figma, but the key to that door was never given, so every call is refused.",
-  "impact": "The phases cannot create tickets or designs, so their output is empty."
+  "impact": "The phases cannot create tickets or designs, so their output is empty.",
+  "hi": {
+   "kind": "Setup issue (connector connected nahi hai)",
+   "why": "Ek project ne real runs start kiye hain, par un phases ko jo connector chahiye (Atlassian ya Figma) woh connected nahi hai.",
+   "fix": "Project par connector connect karo (Settings, Connectors).",
+   "simple": "Phases Jira ya Figma use karne ki koshish karte hain, par us darwaze ki chaabi kabhi di hi nahi gayi, isliye har call refuse hoti hai.",
+   "impact": "Phases tickets ya designs nahi bana paate, isliye unka output khali rehta hai."
+  }
  },
  {
   "rx": "must BOTH approve|accepts any \\d+ of",
@@ -1101,7 +1171,14 @@ const RULES_DATA=[
   "why": "The demo document says both roles must approve this phase, but the platform lets either one of them approve it.",
   "fix": "Decide which is right. If both must approve, set the gate to require all listed roles; if one is enough, update the document and this test.",
   "simple": "The document says \"the architect AND the tech lead approve\". On the platform one person is enough, so the second person is never asked.",
-  "impact": "A phase can move forward with half of the sign-off the demo promises."
+  "impact": "A phase can move forward with half of the sign-off the demo promises.",
+  "hi": {
+   "kind": "Possible product bug (approval rule)",
+   "why": "Demo document kehta hai is phase ko dono roles approve karenge, par platform un mein se kisi ek ko bhi approve karne deta hai.",
+   "fix": "Tay karo kya sahi hai. Agar dono chahiye to gate ko sabhi listed roles maangne par set karo; agar ek kaafi hai to document aur yeh test update karo.",
+   "simple": "Document kehta hai \"architect AND tech lead approve karte hain\". Platform par ek insaan kaafi hai, to dusre se poocha hi nahi jaata.",
+   "impact": "Phase demo ke waade ke aadhe sign-off par hi aage badh sakta hai."
+  }
  },
  {
   "rx": "no organisation / onboarding endpoint|no invite endpoint|no sign-up / accept-invite endpoint",
@@ -1109,7 +1186,14 @@ const RULES_DATA=[
   "why": "The platform has no organisation sign-up, onboarding or invite service. The demo document starts with exactly these steps.",
   "fix": "Build the organisation onboarding, e-mail invite and member sign-up, or take these steps out of the demo plan.",
   "simple": "The demo says: the admin enters the organisation's domain and type and invites people by e-mail, and a member signs up from that e-mail. The platform does not have this at all, only a login page for people who already have an account.",
-  "impact": "The first two steps of the demo cannot be shown, and nobody can join without an admin creating the account by hand."
+  "impact": "The first two steps of the demo cannot be shown, and nobody can join without an admin creating the account by hand.",
+  "hi": {
+   "kind": "Product bug (feature missing hai)",
+   "why": "Platform mein organisation sign-up, onboarding ya invite service nahi hai. Demo document inhi steps se shuru hota hai.",
+   "fix": "Organisation onboarding, e-mail invite aur member sign-up banao, ya in steps ko demo plan se hata do.",
+   "simple": "Demo kehta hai: admin organisation ka domain aur type daalta hai aur logon ko e-mail se invite karta hai, aur member us e-mail se sign up karta hai. Platform mein yeh bilkul nahi hai, sirf un logon ke liye login page hai jinka account pehle se hai.",
+   "impact": "Demo ke pehle do steps dikhaye nahi ja sakte, aur admin haath se account banaye bina koi join nahi kar sakta."
+  }
  },
  {
   "rx": "page the demo PDF needs|has no form fields",
@@ -1117,7 +1201,14 @@ const RULES_DATA=[
   "why": "A page the demo document needs does not exist yet. Opening its address shows \"Not Found\".",
   "fix": "Build the page (organisation onboarding, sign-up or accept-invite) or remove it from the demo plan.",
   "simple": "You type the page address and the site answers \"Not Found\", like knocking on a door that is not there.",
-  "impact": "The demo step that needs this page cannot be shown."
+  "impact": "The demo step that needs this page cannot be shown.",
+  "hi": {
+   "kind": "Product bug (page missing hai)",
+   "why": "Demo document ko jo page chahiye woh abhi hai hi nahi. Uska address kholne par \"Not Found\" dikhta hai.",
+   "fix": "Page banao (organisation onboarding, sign-up ya accept-invite) ya use demo plan se hata do.",
+   "simple": "Aap page ka address likhte ho aur site \"Not Found\" bolti hai, jaise aise darwaze par dastak dena jo hai hi nahi.",
+   "impact": "Jis demo step ko yeh page chahiye woh dikhaya nahi ja sakta."
+  }
  },
  {
   "rx": "PDF says|PDF expects|PDF lists|PDF calls it|the PDF has phase|phase names/order differ|workflow is not listed",
@@ -1125,7 +1216,14 @@ const RULES_DATA=[
   "why": "The workflow on the platform is not the same as the one in the demo document: its name, its phases, or who approves a phase is different.",
   "fix": "Compare the two. Change the playbook on the platform to match the document, or update the document and this test if the platform is right.",
   "simple": "The document says one thing (for example \"Impact analysis is approved by the architect and tech lead\") and the platform does another (for example it asks the product owner).",
-  "impact": "The demo would show something different from what was promised, and the wrong people may be asked to approve."
+  "impact": "The demo would show something different from what was promised, and the wrong people may be asked to approve.",
+  "hi": {
+   "kind": "Possible product bug (PDF se alag hai)",
+   "why": "Platform ka workflow demo document wale workflow jaisa nahi hai: uska naam, phases, ya kaun phase approve karta hai, kuch alag hai.",
+   "fix": "Dono ko compare karo. Platform ka playbook document ke hisaab se badlo, ya agar platform sahi hai to document aur yeh test update karo.",
+   "simple": "Document ek baat kehta hai (jaise \"Impact analysis ko architect aur tech lead approve karte hain\") aur platform kuch aur karta hai (jaise product owner se poochta hai).",
+   "impact": "Demo us se alag dikhega jo waada kiya tha, aur approve karne ke liye galat log pooche ja sakte hain."
+  }
  },
  {
   "rx": "no project has all eight roles|accounts exist",
@@ -1133,7 +1231,14 @@ const RULES_DATA=[
   "why": "The demo needs one real person for each of the eight roles, and the platform does not have them yet.",
   "fix": "Create the missing accounts and give each person a role in the demo project (Team & access page).",
   "simple": "Each approval in the demo is done by logging in as a different person (business analyst, PM, architect, tech lead, UX, platform, QA, security). Right now there are only a few accounts, so most roles have nobody.",
-  "impact": "The demo cannot be run end to end, because some gates have nobody who can approve them."
+  "impact": "The demo cannot be run end to end, because some gates have nobody who can approve them.",
+  "hi": {
+   "kind": "Setup issue (demo data ready nahi hai)",
+   "why": "Demo ko aath roles mein se har ek ke liye ek asli insaan chahiye, aur platform par abhi woh nahi hain.",
+   "fix": "Missing accounts banao aur har insaan ko demo project mein role do (Team & access page).",
+   "simple": "Demo mein har approval alag insaan ke roop mein login karke hota hai (business analyst, PM, architect, tech lead, UX, platform, QA, security). Abhi sirf kuch hi accounts hain, to zyadatar roles ke liye koi nahi hai.",
+   "impact": "Demo shuru se aakhir tak chal nahi sakta, kyunki kuch gates ko approve karne wala koi nahi hai."
+  }
  },
  {
   "rx": "no finished '.*' run",
@@ -1141,7 +1246,14 @@ const RULES_DATA=[
   "why": "There is no finished run of this workflow to show as the \"Org B\" example.",
   "fix": "Run the workflow once to the end on a demo project, with every phase output and every approval in place.",
   "simple": "The plan is to switch to a second organisation that already finished the workflow, while the live one is still working. That finished run does not exist yet.",
-  "impact": "While an agent phase is still running in the demo there is nothing ready to show."
+  "impact": "While an agent phase is still running in the demo there is nothing ready to show.",
+  "hi": {
+   "kind": "Setup issue (demo data ready nahi hai)",
+   "why": "Is workflow ka koi khatam hua run nahi hai jo \"Org B\" example ke taur par dikhaya ja sake.",
+   "fix": "Workflow ko ek demo project par ek baar poora chalao, har phase output aur har approval ke saath.",
+   "simple": "Plan yeh hai ki jab live wala abhi kaam kar raha ho, tab doosri organisation par switch karein jisne workflow pehle hi khatam kar liya ho. Woh khatam hua run abhi hai nahi.",
+   "impact": "Demo mein jab agent phase abhi chal raha ho, tab dikhane ke liye kuch ready nahi hai."
+  }
  },
  {
   "rx": "without an? (accessible )?label|accessible label",
@@ -1149,7 +1261,14 @@ const RULES_DATA=[
   "why": "A form field (for example an email box) has no label.",
   "fix": "Add a <label for=...> or aria-label=\"Email\" to the field. A placeholder alone is not enough.",
   "simple": "Imagine a form with a box but no caption above it. A sighted person guesses what to type; a person who listens to the screen with a screen reader only hears \"box\" and cannot tell what it is for.",
-  "impact": "People who are blind or have low vision cannot fill in the form. Some clients and audits reject sites that fail this rule."
+  "impact": "People who are blind or have low vision cannot fill in the form. Some clients and audits reject sites that fail this rule.",
+  "hi": {
+   "kind": "Accessibility issue",
+   "why": "Ek form field (jaise email box) par label nahi hai.",
+   "fix": "Field mein <label for=...> ya aria-label=\"Email\" lagao. Sirf placeholder kaafi nahi hai.",
+   "simple": "Socho ek form mein box hai par upar koi caption nahi. Dekhne wala andaza laga leta hai kya likhna hai; par jo screen reader se sunta hai use sirf \"box\" sunai deta hai aur woh samajh nahi paata ki yeh kis liye hai.",
+   "impact": "Jo log andhe hain ya kam dekhte hain woh form bhar nahi sakte. Kuch clients aur audits is rule par fail hone wali sites reject kar dete hain."
+  }
  },
  {
   "rx": "without a name",
@@ -1157,7 +1276,14 @@ const RULES_DATA=[
   "why": "A button or link has no name for screen readers.",
   "fix": "Give icon-only buttons an aria-label, for example aria-label=\"Close\".",
   "simple": "A button is only a small icon (like a cross or a gear) with no words. Sighted people understand it; someone using a screen reader only hears \"button\".",
-  "impact": "Screen-reader users cannot tell what the button does."
+  "impact": "Screen-reader users cannot tell what the button does.",
+  "hi": {
+   "kind": "Accessibility issue",
+   "why": "Ek button ya link ka screen readers ke liye koi naam nahi hai.",
+   "fix": "Sirf icon wale buttons ko aria-label do, jaise aria-label=\"Close\".",
+   "simple": "Button sirf ek chhota icon hai (jaise cross ya gear) bina kisi shabd ke. Dekhne wale samajh lete hain; screen reader use karne wale ko sirf \"button\" sunai deta hai.",
+   "impact": "Screen-reader users samajh nahi paate ki button kya karta hai."
+  }
  },
  {
   "rx": "no visible <h1>|no <h1>",
@@ -1165,7 +1291,14 @@ const RULES_DATA=[
   "why": "The page has no main heading (<h1>).",
   "fix": "Add one clear main heading that says what the page is about.",
   "simple": "Every book has a title on its cover. This page has no title, so it is not clear what it is about.",
-  "impact": "Screen-reader users cannot tell what the page is for, and search engines understand the page less well."
+  "impact": "Screen-reader users cannot tell what the page is for, and search engines understand the page less well.",
+  "hi": {
+   "kind": "Accessibility issue",
+   "why": "Page par koi main heading (<h1>) nahi hai.",
+   "fix": "Ek clear main heading lagao jo bataye ki page kis bare mein hai.",
+   "simple": "Har kitab ke cover par title hota hai. Is page par title nahi hai, isliye samajh nahi aata ki yeh kis bare mein hai.",
+   "impact": "Screen-reader users samajh nahi paate ki page kis kaam ka hai, aur search engines bhi page ko kam achhe se samajhte hain."
+  }
  },
  {
   "rx": "failed requests|FAILED .*\\.(svg|png|jpg|js|css)",
@@ -1173,7 +1306,14 @@ const RULES_DATA=[
   "why": "A picture or file the page asked for did not load (broken link, HTTP 404).",
   "fix": "Fix the broken link, or host the file yourself so the page does not depend on another website.",
   "simple": "The page asked another website for a logo, and the logo was not there (\"404 - not found\"). It is like a shop sign that has fallen down: you see an empty or broken icon instead.",
-  "impact": "Users do not see the right logo and the page looks unfinished. If the other site changes more links, more things can break."
+  "impact": "Users do not see the right logo and the page looks unfinished. If the other site changes more links, more things can break.",
+  "hi": {
+   "kind": "Product bug",
+   "why": "Page ne jo picture ya file maangi woh load nahi hui (broken link, HTTP 404).",
+   "fix": "Broken link theek karo, ya file ko khud host karo taaki page kisi dusri website par depend na kare.",
+   "simple": "Page ne kisi dusri website se logo maanga, aur logo wahan tha hi nahi (\"404 - not found\"). Yeh waisa hai jaise dukaan ka board gir gaya ho: aapko khali ya toota hua icon dikhta hai.",
+   "impact": "Users ko sahi logo nahi dikhta aur page adhura lagta hai. Agar dusri site aur links badle to aur cheezein toot sakti hain."
+  }
  },
  {
   "rx": "without alt",
@@ -1181,7 +1321,14 @@ const RULES_DATA=[
   "why": "Some images have no alt text.",
   "fix": "Give every image an alt=\"...\" (use alt=\"\" for purely decorative ones).",
   "simple": "Alt text is a short caption that says what a picture shows.",
-  "impact": "Screen-reader users cannot understand the image, and nothing is shown if the image fails to load."
+  "impact": "Screen-reader users cannot understand the image, and nothing is shown if the image fails to load.",
+  "hi": {
+   "kind": "Accessibility issue",
+   "why": "Kuch images par alt text nahi hai.",
+   "fix": "Har image ko alt=\"...\" do (sirf sajaavat wali images ke liye alt=\"\" use karo).",
+   "simple": "Alt text ek chhota caption hota hai jo batata hai ki picture mein kya hai.",
+   "impact": "Screen-reader users image samajh nahi paate, aur image load na ho to kuch dikhta bhi nahi."
+  }
  },
  {
   "rx": "lang attribute|viewport",
@@ -1189,7 +1336,14 @@ const RULES_DATA=[
   "why": "A basic page setting is missing (language or mobile viewport).",
   "fix": "Add <html lang=\"en\"> and <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
   "simple": "The page never says which language it is in, or how to fit a phone screen.",
-  "impact": "Voice readers mispronounce the text, and the page can look tiny or broken on a phone."
+  "impact": "Voice readers mispronounce the text, and the page can look tiny or broken on a phone.",
+  "hi": {
+   "kind": "Accessibility issue",
+   "why": "Page ki ek basic setting missing hai (language ya mobile viewport).",
+   "fix": "<html lang=\"en\"> aur <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> jodo.",
+   "simple": "Page kabhi nahi batata ki woh kis language mein hai, ya phone screen mein kaise fit hona hai.",
+   "impact": "Voice readers text galat bolte hain, aur page phone par chhota ya toota hua dikh sakta hai."
+  }
  },
  {
   "rx": "JavaScript errors",
@@ -1197,7 +1351,14 @@ const RULES_DATA=[
   "why": "The page threw a JavaScript error while loading.",
   "fix": "Open the browser console on that page and fix the error.",
   "simple": "Behind every page a small program (JavaScript) makes the buttons work. That program stopped half-way.",
-  "impact": "A button or part of the page may stop working, and the user does not know why."
+  "impact": "A button or part of the page may stop working, and the user does not know why.",
+  "hi": {
+   "kind": "Product bug",
+   "why": "Page load hote waqt JavaScript error aaya.",
+   "fix": "Us page par browser console kholo aur error theek karo.",
+   "simple": "Har page ke peeche ek chhota program (JavaScript) buttons ko kaam karwata hai. Woh program beech mein ruk gaya.",
+   "impact": "Koi button ya page ka hissa kaam karna band kar sakta hai, aur user ko pata nahi chalta kyun."
+  }
  },
  {
   "rx": "Broken links|returned HTTP",
@@ -1205,7 +1366,14 @@ const RULES_DATA=[
   "why": "A link or page answered with an HTTP error.",
   "fix": "Fix or remove the broken link/page.",
   "simple": "A link leads to a page that does not exist (\"Page not found\").",
-  "impact": "Users see an error page and trust the site less."
+  "impact": "Users see an error page and trust the site less.",
+  "hi": {
+   "kind": "Product bug",
+   "why": "Ek link ya page ne HTTP error ke saath jawab diya.",
+   "fix": "Broken link/page theek karo ya hata do.",
+   "simple": "Ek link aise page par le jaata hai jo hai hi nahi (\"Page not found\").",
+   "impact": "Users ko error page dikhta hai aur woh site par kam bharosa karte hain."
+  }
  },
  {
   "rx": "wider than a 375px",
@@ -1213,7 +1381,14 @@ const RULES_DATA=[
   "why": "On a phone-width screen the page needs sideways scrolling.",
   "fix": "Fix the responsive layout for small screens.",
   "simple": "On a small phone screen the page is wider than the screen, so you have to drag it left and right.",
-  "impact": "The page is hard and annoying to use on a phone."
+  "impact": "The page is hard and annoying to use on a phone.",
+  "hi": {
+   "kind": "UI issue",
+   "why": "Phone jitni chhoti screen par page ko side mein scroll karna padta hai.",
+   "fix": "Chhoti screens ke liye responsive layout theek karo.",
+   "simple": "Chhoti phone screen par page screen se chauda hai, isliye use left-right kheenchna padta hai.",
+   "impact": "Phone par page use karna mushkil aur irritating hai."
+  }
  },
  {
   "rx": "tried to change data|tried to write",
@@ -1221,7 +1396,14 @@ const RULES_DATA=[
   "why": "A click tried to change data on the site; the safety net blocked the request, so nothing was changed.",
   "fix": "Add that control to the UNSAFE list, or confirm with the team that this click is safe to run.",
   "simple": "The test pressed something that would save or change data on the real staging site. The safety net stopped it in time.",
-  "impact": "No data was changed. The test only needs to avoid that button."
+  "impact": "No data was changed. The test only needs to avoid that button.",
+  "hi": {
+   "kind": "Safety net",
+   "why": "Ek click ne site ka data badalne ki koshish ki; safety net ne request rok di, isliye kuch nahi badla.",
+   "fix": "Us control ko UNSAFE list mein jodo, ya team se confirm karo ki yeh click chalana safe hai.",
+   "simple": "Test ne aisi cheez dabayi jo asli staging site par data save ya change kar deti. Safety net ne use waqt par rok diya.",
+   "impact": "Koi data nahi badla. Test ko bas us button se bachna hai."
+  }
  },
  {
   "rx": "found only \\d+ controls",
@@ -1229,7 +1411,14 @@ const RULES_DATA=[
   "why": "The page showed fewer controls than expected, so it could not be tested properly.",
   "fix": "Re-run the test; if it repeats, check that the page loads completely.",
   "simple": "The test expected a certain number of buttons on the page but found far fewer, usually because the page was still loading.",
-  "impact": "Probably no impact on the product. The page may simply have been slow."
+  "impact": "Probably no impact on the product. The page may simply have been slow.",
+  "hi": {
+   "kind": "Tool issue",
+   "why": "Page par expected se kam controls dikhe, isliye use theek se test nahi kiya ja saka.",
+   "fix": "Test dobara chalao; agar phir ho to dekho ki page poora load ho raha hai ya nahi.",
+   "simple": "Test ko page par kuch buttons ki ummeed thi par bahut kam mile, aksar isliye ki page abhi load ho raha tha.",
+   "impact": "Product par shayad koi asar nahi. Ho sakta hai page bas slow tha."
+  }
  },
  {
   "rx": "missing: .*(meta description|canonical|og:title)",
@@ -1237,7 +1426,14 @@ const RULES_DATA=[
   "why": "A search-engine tag is missing (meta description, canonical link or Open Graph title).",
   "fix": "Add the missing tag to the page <head>.",
   "simple": "These tags tell Google and social networks what the page is about and which address is the official one.",
-  "impact": "Search results and link previews can look poor, and duplicate pages can confuse ranking."
+  "impact": "Search results and link previews can look poor, and duplicate pages can confuse ranking.",
+  "hi": {
+   "kind": "SEO issue",
+   "why": "Ek search-engine tag missing hai (meta description, canonical link ya Open Graph title).",
+   "fix": "Missing tag ko page ke <head> mein jodo.",
+   "simple": "Yeh tags Google aur social networks ko batate hain ki page kis bare mein hai aur official address kaun sa hai.",
+   "impact": "Search results aur link previews kharab dikh sakte hain, aur duplicate pages ranking ko confuse kar sakte hain."
+  }
  },
  {
   "rx": "did not load",
@@ -1245,7 +1441,14 @@ const RULES_DATA=[
   "why": "An image on the page did not load (broken image).",
   "fix": "Fix the image address or upload the missing file; avoid depending on an external icon service that may remove files.",
   "simple": "The page asks for a picture that is not there, so visitors see an empty gap or a broken-image icon.",
-  "impact": "The page looks unfinished and visitors can miss information the picture carried."
+  "impact": "The page looks unfinished and visitors can miss information the picture carried.",
+  "hi": {
+   "kind": "Product bug",
+   "why": "Page par ek image load nahi hui (broken image).",
+   "fix": "Image ka address theek karo ya missing file upload karo; kisi external icon service par depend mat raho jo files hata sakti hai.",
+   "simple": "Page aisi picture maangta hai jo wahan hai nahi, isliye visitors ko khali jagah ya broken-image icon dikhta hai.",
+   "impact": "Page adhura lagta hai aur visitors woh jaankari miss kar sakte hain jo picture mein thi."
+  }
  },
  {
   "rx": "without rel=noopener",
@@ -1253,7 +1456,14 @@ const RULES_DATA=[
   "why": "A link opens a new tab without rel=noopener.",
   "fix": "Add rel=\"noopener noreferrer\" to every link with target=_blank.",
   "simple": "A page opened in a new tab can sometimes take control of the original tab unless the link says it must not.",
-  "impact": "A small security and privacy risk for visitors."
+  "impact": "A small security and privacy risk for visitors.",
+  "hi": {
+   "kind": "Security hygiene",
+   "why": "Ek link naye tab mein rel=noopener ke bina khulta hai.",
+   "fix": "target=_blank wale har link mein rel=\"noopener noreferrer\" jodo.",
+   "simple": "Naye tab mein khula page kabhi kabhi original tab ka control le sakta hai, jab tak link yeh na kahe ki aisa nahi karna.",
+   "impact": "Visitors ke liye chhota sa security aur privacy risk."
+  }
  },
  {
   "rx": "has \\d+ visible <h1>",
@@ -1261,7 +1471,14 @@ const RULES_DATA=[
   "why": "The page has more than one main heading (<h1>).",
   "fix": "Keep exactly one <h1> and use h2/h3 below it.",
   "simple": "A page should have one main title; several confuse screen readers and search engines.",
-  "impact": "Screen-reader users and search engines can misread what the page is about."
+  "impact": "Screen-reader users and search engines can misread what the page is about.",
+  "hi": {
+   "kind": "Accessibility issue",
+   "why": "Page par ek se zyada main heading (<h1>) hain.",
+   "fix": "Bas ek <h1> rakho aur uske neeche h2/h3 use karo.",
+   "simple": "Page ka ek hi main title hona chahiye; kai ho to screen readers aur search engines confuse hote hain.",
+   "impact": "Screen-reader users aur search engines page ko galat samajh sakte hain."
+  }
  },
  {
   "rx": "PermissionError|OSError|WinError",
@@ -1269,7 +1486,14 @@ const RULES_DATA=[
   "why": "The test tool itself hit a file/permission problem. Not a product bug.",
   "fix": "Re-run the test; report only if it repeats.",
   "simple": "The checking tool had trouble opening one of its own files. Nothing is wrong with the product.",
-  "impact": "No impact on the product. The test just needs to be run again."
+  "impact": "No impact on the product. The test just needs to be run again.",
+  "hi": {
+   "kind": "Tool issue",
+   "why": "Test tool ko khud file/permission ki problem aayi. Product bug nahi hai.",
+   "fix": "Test dobara chalao; sirf tab report karo jab phir se ho.",
+   "simple": "Checking tool ko apni hi ek file kholne mein dikkat hui. Product mein kuch galat nahi hai.",
+   "impact": "Product par koi asar nahi. Bas test dobara chalana hai."
+  }
  },
  {
   "rx": "strict mode violation",
@@ -1277,7 +1501,14 @@ const RULES_DATA=[
   "why": "The test's locator matched more than one element, so the test could not decide which to use.",
   "fix": "Make the locator more specific. Not a product bug.",
   "simple": "The test said \"click that button\" but there were several similar buttons, so it could not choose.",
-  "impact": "No impact on the product. Only the test needs fixing."
+  "impact": "No impact on the product. Only the test needs fixing.",
+  "hi": {
+   "kind": "Probably a test issue (shayad test ki galti)",
+   "why": "Test ka locator ek se zyada elements se match hua, isliye test tay nahi kar paya ki kaun sa use kare.",
+   "fix": "Locator ko aur specific banao. Product bug nahi hai.",
+   "simple": "Test ne kaha \"us button par click karo\" par kai milte-julte buttons the, isliye woh chun nahi paya.",
+   "impact": "Product par koi asar nahi. Sirf test theek karna hai."
+  }
  },
  {
   "rx": "Page title expected",
@@ -1285,7 +1516,14 @@ const RULES_DATA=[
   "why": "The page title is different from the one recorded when the test was generated.",
   "fix": "Check whether the title was changed on purpose; if yes, regenerate the project's tests.",
   "simple": "The name shown on the browser tab is not the same as when the test was created.",
-  "impact": "If the title changed by mistake, bookmarks and search results will show the wrong name."
+  "impact": "If the title changed by mistake, bookmarks and search results will show the wrong name.",
+  "hi": {
+   "kind": "Possible product bug",
+   "why": "Page ka title us title se alag hai jo test banate waqt record hua tha.",
+   "fix": "Dekho ki title jaan-boojh kar badla gaya tha ya nahi; agar haan to project ke tests dobara generate karo.",
+   "simple": "Browser tab par dikhne wala naam waisa nahi hai jaisa test banate waqt tha.",
+   "impact": "Agar title galti se badla hai, to bookmarks aur search results galat naam dikhayenge."
+  }
  },
  {
   "rx": "Page URL expected|to_have_url",
@@ -1293,7 +1531,14 @@ const RULES_DATA=[
   "why": "After an action the page URL was different from what was expected.",
   "fix": "Check the navigation manually (wrong redirect?).",
   "simple": "After pressing a button or link, the page did not go where it should.",
-  "impact": "Users land on the wrong page, or nothing happens."
+  "impact": "Users land on the wrong page, or nothing happens.",
+  "hi": {
+   "kind": "Possible product bug",
+   "why": "Kisi action ke baad page URL expected se alag tha.",
+   "fix": "Navigation haath se check karo (galat redirect to nahi?).",
+   "simple": "Button ya link dabane ke baad page wahan nahi gaya jahan jana chahiye tha.",
+   "impact": "Users galat page par pahunchte hain, ya kuch hota hi nahi."
+  }
  },
  {
   "rx": "Timeout",
@@ -1301,7 +1546,14 @@ const RULES_DATA=[
   "why": "The page or element did not appear in time.",
   "fix": "Re-run once; if it repeats, check page load performance.",
   "simple": "The test waited, but the page (or that part of it) never showed up in time, like waiting for a lift.",
-  "impact": "If it keeps happening, users will find the site slow or stuck."
+  "impact": "If it keeps happening, users will find the site slow or stuck.",
+  "hi": {
+   "kind": "Possible product bug / slow environment (dheema environment)",
+   "why": "Page ya element time par nahi aaya.",
+   "fix": "Ek baar dobara chalao; agar phir ho to page load performance check karo.",
+   "simple": "Test ne intezaar kiya, par page (ya uska woh hissa) time par dikha hi nahi, jaise lift ka wait karna.",
+   "impact": "Agar yeh baar baar ho, to users ko site slow ya atki hui lagegi."
+  }
  },
  {
   "rx": "to_have_count|resolved to \\d+ elements",
@@ -1309,7 +1561,14 @@ const RULES_DATA=[
   "why": "The number of items on screen is different from expected.",
   "fix": "Compare with the product data; update the test if the data legitimately changed.",
   "simple": "The page shows more or fewer items than it should.",
-  "impact": "If items are missing, users get incomplete data."
+  "impact": "If items are missing, users get incomplete data.",
+  "hi": {
+   "kind": "Possible product bug",
+   "why": "Screen par items ki ginti expected se alag hai.",
+   "fix": "Product data se compare karo; agar data sach mein badla hai to test update karo.",
+   "simple": "Page par jitne items hone chahiye usse zyada ya kam dikh rahe hain.",
+   "impact": "Agar items missing hain, to users ko adhura data milta hai."
+  }
  },
  {
   "rx": "to_be_disabled|to_be_enabled|to_be_checked",
@@ -1317,7 +1576,14 @@ const RULES_DATA=[
   "why": "A button/checkbox is in a different state (enabled/disabled, on/off) than expected.",
   "fix": "Check the validation rule manually.",
   "simple": "A button or tick-box that should be switched off (or on) is the other way round.",
-  "impact": "Wrong input may go through, or the user cannot move forward."
+  "impact": "Wrong input may go through, or the user cannot move forward.",
+  "hi": {
+   "kind": "Possible product bug",
+   "why": "Button/checkbox ki state (enabled/disabled, on/off) expected se alag hai.",
+   "fix": "Validation rule haath se check karo.",
+   "simple": "Jo button ya tick-box band (ya on) hona chahiye woh ulta hai.",
+   "impact": "Galat input aage nikal sakta hai, ya user aage badh nahi pata."
+  }
  },
  {
   "rx": "to_have_text|to_contain_text|to_have_value|to_have_attribute",
@@ -1325,7 +1591,14 @@ const RULES_DATA=[
   "why": "A text or value on screen is different from expected.",
   "fix": "Compare with the expected content.",
   "simple": "The words shown on screen are not the ones that should be there.",
-  "impact": "Users may see wrong or outdated information."
+  "impact": "Users may see wrong or outdated information.",
+  "hi": {
+   "kind": "Possible product bug",
+   "why": "Screen par koi text ya value expected se alag hai.",
+   "fix": "Expected content se compare karo.",
+   "simple": "Screen par jo shabd dikh rahe hain woh nahi hain jo wahan hone chahiye.",
+   "impact": "Users ko galat ya purani jaankari dikh sakti hai."
+  }
  },
  {
   "rx": "element\\(s\\) not found|to_be_visible|waiting for get_by",
@@ -1333,7 +1606,14 @@ const RULES_DATA=[
   "why": "An expected element or text was not found on the page.",
   "fix": "Open the page and check whether it is missing or renamed.",
   "simple": "The test looked for a button or text that should be on the page and could not find it.",
-  "impact": "If it is really missing, the user cannot complete that task."
+  "impact": "If it is really missing, the user cannot complete that task.",
+  "hi": {
+   "kind": "Possible product bug",
+   "why": "Page par expected element ya text nahi mila.",
+   "fix": "Page kholo aur dekho ki woh missing hai ya uska naam badal gaya hai.",
+   "simple": "Test ne aisa button ya text dhunda jo page par hona chahiye tha aur use mila nahi.",
+   "impact": "Agar sach mein missing hai, to user woh kaam poora nahi kar sakta."
+  }
  }
 ];
 const escA=t=>esc(t).replace(/"/g,"&quot;");
@@ -1348,18 +1628,27 @@ function pyExplain(err){
   else if(t==="TypeError")why="A value was not the type the test expected (for example null or text instead of a number or object).";
   else if(t==="JSONDecodeError"||t==="ValueError")why="The reply was not in the shape the test expected (an empty body or an error page instead of data?).";
   else why="A mistake while the test was running: "+e;
-  return {kind:"Test crashed (not a failed check)",why,
+  return {hi:{kind:"Test crash hua (check fail nahi hua)",why:"Test ko ek ajeeb value mili, ya jo field chahiye thi wo nahi mili. Technical error neeche hai.",
+      simple:"Feature check hone se pehle hi test ek unexpected value par ruk gaya.",
+      impact:"Jab tak ye theek nahi hota, ye check nahi bata sakta ki feature chal raha hai ya nahi.",
+      fix:"'Where it broke' ki line kholo aur wahan ka asli data dekho. Data khaali ho sakta hai to test ko guard chahiye (hamari taraf). Kabhi khaali nahi hona chahiye to dev ko batao kaun sa field khaali hai."},
+    kind:"Test crashed (not a failed check)",why,
     simple:"The test stopped on an unexpected value, before it could check the feature.",
     impact:"Until this is solved, this check cannot say if the feature works.",
     fix:"Open the line under 'Where it broke' and look at the real data there. If the data may be empty, the test needs a guard (our side). If it must never be empty, tell the dev which field is empty."};
 }
 const firstLine=t=>String(t||"").split("\n").map(x=>x.trim()).filter(Boolean)[0]||"";
-function explain(err){
+function explainBase(err){
   const e=err||"";
   const api=e.match(/^AssertionError: (GET|POST|PUT|PATCH|DELETE) (\/\S+) returned HTTP (\d{3})(?: \(expected (\d{3})\))?/);
   if(api){      // an API call answered badly: this is not a broken website link, so the link-checker wording must not be used
     const crash=+api[3]>=500, was=`${api[1]} ${api[2]} answered HTTP ${api[3]}${api[4]?" instead of HTTP "+api[4]:""}.`;
-    return {kind:crash?"Product bug":"Check failed",why:was,
+    const wasHi=`${api[1]} ${api[2]} ne HTTP ${api[3]} diya${api[4]?", jabki HTTP "+api[4]+" hona chahiye tha":""}.`;
+    return {hi:{kind:crash?"Product bug (server crash)":"Check failed",why:wasHi,
+      simple:crash?"Is request par server crash ho gaya, theek se jawab nahi diya.":"Server ne test ki umeed se alag jawab diya.",
+      impact:crash?"Ek galat request poori service tod sakti hai, saaf error message ki jagah.":"",
+      fix:crash?"Upar ke steps se request dobara bhejo. HTTP 5xx hamesha bug hota hai, isliye Copy for developers dabao aur team ko bhejo.":"Upar ke steps se request dobara bhejo. Jawab galat ho to Copy for developers dabao aur team ko bhejo."},
+      kind:crash?"Product bug":"Check failed",why:was,
       simple:crash?"The server crashed on this request instead of answering properly.":"The server answered differently from what the test expects.",
       impact:crash?"One bad request can break the service instead of getting a clear error message.":"",
       fix:crash?"Repeat the request with the steps above. A crash (HTTP 5xx) is always a bug, so press Copy for developers and send it to the team.":"Repeat the request with the steps above. If the answer is wrong, press Copy for developers and send it to the team."};
@@ -1368,14 +1657,26 @@ function explain(err){
   for(const r of RULES_DATA) if(new RegExp(r.rx,"i").test(e)) return r;
   if(/^AssertionError\b/.test(e)){          // a check of the test did not hold: what the test says it FOUND
     const found=firstLine(e.replace(/^AssertionError:\s*/,""))||"The check did not hold.";
-    return {kind:"Check failed",why:found,
+    return {hi:{kind:"Check failed",why:found,
+      simple:"Test ne product dekha aur use kuch aisa mila jo uski umeed se alag hai.",
+      impact:"Ho sakta hai feature ya data waise kaam na kare jaisa tay hua tha.",
+      fix:"Product par khud try karo. Galat chale to Copy for developers dabao aur team ko bhejo. Product sahi hai to test ki umeed update karni hogi."},
+      kind:"Check failed",why:found,
       simple:"The test looked at the product and found something different from what it expects.",
       impact:"The feature or data may not behave the way it was agreed.",
       fix:"Try it on the product. If it behaves wrongly, press Copy for developers and send it to the team. If the product is right, the test's expectation needs updating."};
   }
-  return {kind:"Needs a look",why:firstLine(e)||"The test failed without a message.",
+  return {hi:{kind:"Needs a look",why:firstLine(e)||"Test bina kisi message ke fail ho gaya.",
+    simple:"Test upar wale error par ruk gaya. Ye jaane-pehchane cases mein se nahi hai.",impact:"",
+    fix:"'Where it broke' aur screenshot se ise khud dohrao, phir 'Copy for developers' se text bhejo."},
+    kind:"Needs a look",why:firstLine(e)||"The test failed without a message.",
     simple:"The test stopped with the error above. It is not one of the known cases.",impact:"",
     fix:"Use 'Where it broke' and the screenshot to reproduce it manually, then send the text with 'Copy for developers'."};
+}
+function explain(err,lang){
+  const x=explainBase(err);
+  if((lang||"en")==="en"||!x.hi)return x;
+  return {...x,...x.hi};                       // Hinglish wording; the structure stays the same
 }
 function whereBox(f){
   const w=(f&&f.where)||{}, e=((f&&f.error)||"").toLowerCase(), rows=[];
@@ -1481,7 +1782,8 @@ const reproStore={};let reproN=0,curReproKey=null;
 function reproBtn(err,f){const k="r"+(++reproN);reproStore[k]={err:err||"",f:f||null};return `<button class="sbtn pri" data-repro="${k}">🔁 How to reproduce</button>`}
 // ---- a bug report in the shape of a Jira ticket
 function bugReport(err,f,c,lang){
-  const hi=(lang||reproLang)!=="en", x=explain(err), steps=reproSteps(err,f,undefined,lang), own=(c&&c.steps&&c.steps.length)?c.steps:[];
+  const hi=(lang||reproLang)!=="en", x=explain(err,hi?"hi":"en"), steps=reproSteps(err,f,undefined,lang), ch=(hi&&c&&c.hi)||{};
+  const own=(ch.steps&&ch.steps.length)?ch.steps:((c&&c.steps&&c.steps.length)?c.steps:[]);
   const soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
   const pj=curProj(), site=(pj.url||"").replace(/\/+$/,"");
   const br=((f&&f.id)||"").match(/\[(chromium|firefox|webkit)/);
@@ -1497,7 +1799,7 @@ function bugReport(err,f,c,lang){
   const howNote=steps.length?"":(own.length?(hi?"Error se exact steps nahi mil paaye. Ye test ke apne steps hain; inhe real site par dohrao.":"No exact steps could be read from the error. These are the test's own steps; repeat them on the real site."):(hi?"Is error se koi step nahi ban paaye. Test dobara chalao aur technical error padho.":"No steps could be built from this error. Run the test again and read the technical error."));
   return {hi,x,soft,pj,site,br:br?br[1]:"",pri,prName,key,title,labels,env,where,how,howNote,steps,own,L,fnName,
     type:soft?"Task (fix the test)":"Bug",
-    expected:(c&&c.expected)||"",actual:x.why,comp:(c&&c.suite)||"",tc:c?`${c.id||""} ${c.title||""}`.trim():"",
+    expected:ch.expected||(c&&c.expected)||"",actual:x.why,comp:(c&&c.suite)||"",tc:c?`${c.id||""} ${ch.title||c.title||""}`.trim():"",
     shot:(f&&f.shot)||"",file:(c&&c.file)||(L&&L.file)||"",err:err||""};
 }
 function jiraTxt(err,f,c){

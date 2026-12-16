@@ -701,6 +701,27 @@ def watch(proc):
     finish()
 
 
+_HI_CACHE = {}
+
+
+def _case_hinglish(pid, fn):
+    """Roman-Hinglish text of one test case (title, objective, steps, expected, plain), or None when not written."""
+    if pid not in _HI_CACHE:
+        import importlib.util
+        src = (ROOT / "utils" / "test_catalog_hi.py") if pid == "pdlc" else (SUITES / pid / "catalog_hi.py")
+        data = {}
+        if src.exists():
+            try:
+                spec = importlib.util.spec_from_file_location("hi_" + pid.replace("-", "_"), src)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                data = getattr(mod, "HI", {})
+            except Exception:
+                data = {}
+        _HI_CACHE[pid] = data
+    return _HI_CACHE[pid].get(fn)
+
+
 def case_info(pid, fn):
     """Everything about one test function: ID, priority, type, what it checks, steps, expected result and its code."""
     import ast
@@ -734,6 +755,9 @@ def case_info(pid, fn):
                 if c else {"id": "", "priority": "", "type": ""})
         if plain:
             info["plain"] = plain
+    hi = _case_hinglish(pid, fn)
+    if hi:
+        info["hi"] = hi
     for path in files:
         text = path.read_text(encoding="utf-8")
         for node in ast.parse(text).body:

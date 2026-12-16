@@ -272,3 +272,22 @@ def test_the_dashboard_can_still_post_to_itself(studio_url):
     for headers in ({}, {"Origin": studio_url}):
         status = _post(studio_url, "/api/manual-cases/result", headers)
         assert 400 <= status < 500 and status != 403, f"Expected a clean validation error, got HTTP {status} with {headers}"
+
+
+@pytest.mark.regression
+def test_the_how_to_reproduce_popup_text_is_hinglish_end_to_end(studio):
+    page, _ = studio
+    fn = "test_each_phase_is_approved_by_the_role_named_in_the_pdf"
+    err = "AssertionError: PDF says Impact analysis is approved by architect + tech lead; platform has product_owner"
+    hi = page.evaluate("""async ([fn, err]) => {
+        const c = await (await fetch('/api/test-case?project=studio-demo&fn=' + fn)).json();
+        const h = bugReport(err, null, c, 'hi'), e = bugReport(err, null, c, 'en');
+        return {chi: !!c.hi, hTitle: h.title, hActual: h.actual, hExpected: h.expected, hOwn: h.own, eTitle: e.title, eExpected: e.expected, eOwn: e.own};
+    }""", [fn, err])
+    assert hi["chi"], "the server must send the Hinglish text of the test case"
+    assert "jaisa nahi" in hi["hTitle"] and "jaisa nahi" in hi["hActual"], hi
+    assert "karna hoga" in hi["hExpected"] and hi["hOwn"] and "dhundo" in " ".join(hi["hOwn"]), hi
+    assert "is not the same" in hi["eTitle"] or "does not match" in hi["eTitle"] or "PDF" in hi["eTitle"]
+    assert "jaisa nahi" not in hi["eTitle"] and "karna hoga" not in hi["eExpected"], "English must stay English"
+    assert "Same roles" in hi["eExpected"] and "dhundo" not in " ".join(hi["eOwn"])
+

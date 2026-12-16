@@ -63,6 +63,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-022 | test_studio_ui | P2 | Dashboard | Every fail card has a how to reproduce button | 1 |
 | TC-DSH-023 | test_studio_ui | P2 | Dashboard | The bug report text has the jira sections and no secret | 1 |
 | TC-DSH-024 | test_studio_ui | P3 | Dashboard | How to reproduce can be read in hinglish and the copy stays english | 1 |
+| TC-DSH-025 | test_studio_ui | P3 | Dashboard | The how to reproduce popup text is hinglish end to end | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -823,6 +824,19 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   4. Switch to English
 - **Expected result:** Hinglish steps use words like kholo and karo with the same menu names, English steps do not, the heading hints show only in Hinglish, and the copied report is English.
 - **Automated as:** `test_how_to_reproduce_can_be_read_in_hinglish_and_the_copy_stays_english` (1 run(s))
+
+## TC-DSH-025 - The how to reproduce popup text is hinglish end to end
+
+- **Priority:** P3   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** The whole popup (title, steps, expected and actual result) can be read in Hinglish, not only the headings.
+- **Steps:**
+  1. Fetch a test case from the dashboard server
+  2. Build the bug report in Hinglish
+  3. Build it in English
+  4. Compare the title, steps, expected and actual result
+- **Expected result:** The Hinglish report uses the Hinglish test-case text and the Hinglish failure wording, and the English report is unchanged.
+- **Automated as:** `test_the_how_to_reproduce_popup_text_is_hinglish_end_to_end` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 
