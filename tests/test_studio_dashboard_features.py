@@ -215,3 +215,23 @@ def test_the_cost_switches_of_a_run_are_always_set_and_default_to_off():
     on = server.cost_switches("studio-demo", {"st_ai": True})
     assert on["STUDIO_E2E_AI"] == "1" and on["STUDIO_E2E_FULL"] == "0" and on["STUDIO_E2E_WRITE"] == "0"
     assert server.cost_switches("pdlc", {"st_ai": True}) == {}, "The Studio switches must not touch the PDLC project"
+
+
+@pytest.mark.regression
+def test_generated_tests_are_collected_for_a_project_folder_with_a_hyphen(tmp_path):
+    """A project such as 'elv-tender-ai' is not a valid package name, so the generated tests must not need a relative import."""
+    sys.path.insert(0, str(ROOT / "studio"))
+    try:
+        import autogen
+    finally:
+        sys.path.pop(0)
+    site = tmp_path / "elv-tender-ai"
+    site.mkdir()
+    (site / "common.py").write_text("import pytest\nVALUE = 7\n", encoding="utf-8")
+    (site / "test_one.py").write_text(autogen.IMPORT_COMMON + "\n\ndef test_uses_common():\n    assert VALUE == 7\n", encoding="utf-8")
+    (site / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "none.ini").write_text("[pytest]\n", encoding="utf-8")
+    out = subprocess.run([sys.executable, "-m", "pytest", str(site), "-q", "-p", "no:cacheprovider", "-p", "no:logging",
+                          "--rootdir", str(tmp_path), "-c", str(tmp_path / "none.ini")], cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    assert "1 passed" in out.stdout, out.stdout[-600:] + out.stderr[-300:]
+

@@ -64,6 +64,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-023 | test_studio_ui | P2 | Dashboard | The bug report text has the jira sections and no secret | 1 |
 | TC-DSH-024 | test_studio_ui | P3 | Dashboard | How to reproduce can be read in hinglish and the copy stays english | 1 |
 | TC-DSH-025 | test_studio_ui | P3 | Dashboard | The how to reproduce popup text is hinglish end to end | 1 |
+| TC-DSH-026 | test_studio_dashboard_features | P1 | Dashboard | Generated tests are collected for a project folder with a hyphen | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -837,6 +838,18 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   4. Compare the title, steps, expected and actual result
 - **Expected result:** The Hinglish report uses the Hinglish test-case text and the Hinglish failure wording, and the English report is unchanged.
 - **Automated as:** `test_the_how_to_reproduce_popup_text_is_hinglish_end_to_end` (1 run(s))
+
+## TC-DSH-026 - Generated tests are collected for a project folder with a hyphen
+
+- **Priority:** P1   **Type:** Dashboard
+- **Module:** test_studio_dashboard_features
+- **What it checks:** A project whose folder name has a hyphen (like elv-tender-ai) still gets its generated test cases collected.
+- **Steps:**
+  1. Make a folder with a hyphen in its name
+  2. Put a common.py and a generated-style test in it
+  3. Run pytest on the folder
+- **Expected result:** The generated test is collected and passes; without the fix nothing is collected and the project shows no test cases.
+- **Automated as:** `test_generated_tests_are_collected_for_a_project_folder_with_a_hyphen` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 

@@ -141,6 +141,7 @@ CATALOG = {
     "test_the_bug_report_text_has_the_jira_sections_and_no_secret": ("TC-DSH-023", "P2", "Dashboard"),
     "test_how_to_reproduce_can_be_read_in_hinglish_and_the_copy_stays_english": ("TC-DSH-024", "P3", "Dashboard"),
     "test_the_how_to_reproduce_popup_text_is_hinglish_end_to_end": ("TC-DSH-025", "P3", "Dashboard"),
+    "test_generated_tests_are_collected_for_a_project_folder_with_a_hyphen": ("TC-DSH-026", "P1", "Dashboard"),
  "test_small_enhancement_reaches_first_approval_gate": ("TC-AI-001", "P3", "Functional"),
 }
 
