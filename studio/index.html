@@ -579,6 +579,8 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 .why .wnext{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:var(--brand-soft);border-radius:10px;padding:10px 13px;line-height:1.5}
 .why .tcline{margin-top:9px;font-size:12px;color:var(--muted)}
 .why .raw summary{font-size:12.5px}
+.why .wrow.where{background:var(--bad-soft);padding:8px 11px}.why .wrow.where>span{color:var(--bad)}
+.why .wrow.where code{font:12.5px/1.5 Consolas,monospace;background:rgba(255,255,255,.6);padding:1px 6px;border-radius:5px;word-break:break-all}
 @media(max-width:700px){.why .wrow{grid-template-columns:1fr;gap:2px}}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
@@ -1360,7 +1362,8 @@ function failTxt(f){
   const c=f&&f.code;let fr=(c&&c.frames)||[];
   if(!fr.length&&f&&/::/.test(f.id||"")){const p=f.id.split("::");fr=[{file:p[0],line:"",func:p[1].split("[")[0],code:"",old:1}]}
   if(!fr.length)return"";const L=fr[fr.length-1];
-  return `Test: ${f.id||""}\nError: ${firstLine(f.error)||""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
+  const pw=prodWhere(f.error).map(r=>r[0]+": "+r[1]).join(" | ");
+  return `Test: ${f.id||""}\nError: ${firstLine(f.error)||""}${pw?"\nWhere in the product: "+pw:""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
 }
 function copyBtn(f){const t=failTxt(f);return t?`<button class="sbtn pri" data-copyfail="${escA(t)}">📋 Copy for developers</button>`:""}
 function codeBox(f){
@@ -1375,6 +1378,21 @@ function codeBox(f){
     ${L.code?`<div class="cl"><span>Code</span><code>${esc(L.code)}</code></div>`:`<div class="cl"><span>Line</span><span class="sub" style="text-transform:none;letter-spacing:0;font-weight:400">not saved for this older run. Search the function name in the file, or run the test again.</span></div>`}
     ${fr.length>1?`<details><summary>How it got there (${fr.length} steps)</summary>${fr.map((x,i)=>`<div class="cl"><span>${i+1}</span><code>${esc(x.file)}:${x.line} · ${esc(x.func)}()</code></div>`).join("")}</details>`:""}</div>`;
 }
+function prodWhere(err){
+  const e=err||"", rows=[];
+  const pb=e.match(/(^|[\s;])([a-z0-9][a-z0-9_-]*): (step|human gate|gate) '([^']+)'/i);
+  if(pb){rows.push(["Playbook",pb[2]]);rows.push([pb[3].toLowerCase()==="step"?"Step":"Gate",pb[4]]);
+    const sk=e.match(/uses skill '([^']+)' which does not exist/);if(sk)rows.push(["Missing skill",sk[1]]);
+    if(/has no approver role/.test(e))rows.push(["Problem","No approver role is set"])}
+  const ep=e.match(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s'")]+)/);
+  if(ep)rows.push(["API call",ep[1]+" "+ep[2]]);
+  const st=e.match(/returned HTTP (\d{3})/);if(ep&&st)rows.push(["Server answered","HTTP "+st[1]]);
+  return rows;
+}
+function prodBox(err){
+  const rows=prodWhere(err);if(!rows.length)return"";
+  return `<div class="wrow where"><span>Where in the product</span><div>${rows.map(r=>`<div><b>${esc(r[0])}:</b> <code>${esc(r[1])}</code></div>`).join("")}</div></div>`;
+}
 function whyBox(err,f){
   const x=explain(err), soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
   const generic=/^(Check failed|Needs a look)$/.test(x.kind);          // generic wording adds nothing, so it is not shown
@@ -1382,6 +1400,7 @@ function whyBox(err,f){
   return `<div class="why"><span class="kind" style="color:${col};background:${bg}">${esc(x.kind)}</span>
     <div class="wl">What went wrong</div>
     <div class="w1">${esc(x.why)}</div>
+    ${prodBox(err)}
     ${f&&f.id&&/::/.test(f.id)?`<div class="w3 tcinfo" data-tcfn="${esc(f.id.split("::")[1].split("[")[0])}" data-tcproj="${esc(active)}"></div>`:""}
     ${whereBox(f||{error:err})}
     ${!generic&&x.simple?`<div class="wrow"><span>What this means</span><div>${esc(x.simple)}</div></div>`:""}

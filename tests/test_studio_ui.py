@@ -152,6 +152,18 @@ def test_unknown_error_falls_back_gracefully(studio):
     assert "Technical error" in html
 
 
+@pytest.mark.regression
+def test_fail_card_names_the_place_in_the_product(studio):
+    page, _ = studio
+    pb = page.evaluate("(e) => whyBox(e)", "AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist")
+    for needle in ("Where in the product", "bugfix", "reproduce", "Missing skill"):
+        assert needle in pb, f"playbook failure card lacks {needle!r}"
+    api = page.evaluate("(e) => whyBox(e)", "AssertionError: GET /audit?limit=-1 returned HTTP 500 (expected 422): Internal Server Error")
+    assert "/audit?limit=-1" in api and "HTTP 500" in api, "API failure card must name the call and the answer"
+    plain = page.evaluate("(e) => whyBox(e)", "AssertionError: the heading is missing")
+    assert "Where in the product" not in plain, "no place is shown when none can be read from the error"
+
+
 def _post(url, path, headers=None):
     req = urllib.request.Request(url + path, data=b"{}", method="POST", headers=headers or {})
     try:

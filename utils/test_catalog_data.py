@@ -135,6 +135,7 @@ CATALOG = {
     "test_the_reason_of_a_skipped_test_is_kept": ("TC-DSH-017", "P2", "Dashboard"),
     "test_the_cost_switches_of_a_run_are_always_set_and_default_to_off": ("TC-DSH-018", "P1", "Security"),
     "test_a_report_delete_only_removes_listed_studio_reports": ("TC-DSH-019", "P1", "Security"),
+    "test_fail_card_names_the_place_in_the_product": ("TC-DSH-020", "P2", "Dashboard"),
  "test_small_enhancement_reaches_first_approval_gate": ("TC-AI-001", "P3", "Functional"),
 }
 

@@ -46,6 +46,19 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-005 | test_studio_ui | P3 | Dashboard | Result tabs switch | 1 |
 | TC-DSH-006 | test_studio_ui | P3 | Dashboard | Sidebar views switch | 3 |
 | TC-DSH-007 | test_studio_ui | P3 | Dashboard | Unknown error falls back gracefully | 1 |
+| TC-DSH-008 | test_studio_ui | P1 | Dashboard | A post from another website is blocked | 1 |
+| TC-DSH-009 | test_studio_ui | P1 | Dashboard | A post with a foreign host name is blocked | 1 |
+| TC-DSH-010 | test_studio_ui | P2 | Dashboard | The dashboard can still post to itself | 1 |
+| TC-DSH-011 | test_studio_dashboard_features | P2 | Dashboard | Dashboard without a password setting stays open | 1 |
+| TC-DSH-012 | test_studio_dashboard_features | P1 | Security | Dashboard asks for the password when one is set | 1 |
+| TC-DSH-013 | test_studio_dashboard_features | P2 | Dashboard | Manual case needs a title steps and an expected result | 1 |
+| TC-DSH-014 | test_studio_dashboard_features | P2 | Dashboard | Manual case full cycle create mark and delete | 1 |
+| TC-DSH-015 | test_studio_dashboard_features | P1 | Security | Every delete needs the confirmed flag | 8 |
+| TC-DSH-016 | test_studio_dashboard_features | P1 | Dashboard | Tests that can cost money are told apart from free ones | 1 |
+| TC-DSH-017 | test_studio_dashboard_features | P2 | Dashboard | The reason of a skipped test is kept | 1 |
+| TC-DSH-018 | test_studio_dashboard_features | P1 | Security | The cost switches of a run are always set and default to off | 1 |
+| TC-DSH-019 | test_studio_dashboard_features | P1 | Security | A report delete only removes listed studio reports | 4 |
+| TC-DSH-020 | test_studio_ui | P2 | Dashboard | Fail card names the place in the product | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -607,6 +620,154 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   1. Feed an unrecognised error to the explainer
 - **Expected result:** A generic readable fallback is shown, no crash.
 - **Automated as:** `test_unknown_error_falls_back_gracefully` (1 run(s))
+
+## TC-DSH-008 - A post from another website is blocked
+
+- **Priority:** P1   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** The dashboard has no login, so a page from another website must not be able to start runs or delete data.
+- **Steps:**
+  1. Send a POST with the header Origin set to a foreign site
+- **Expected result:** The dashboard answers HTTP 403 and does nothing.
+- **Automated as:** `test_a_post_from_another_website_is_blocked` (1 run(s))
+
+## TC-DSH-009 - A post with a foreign host name is blocked
+
+- **Priority:** P1   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** Stop DNS rebinding: a request that reaches the local dashboard under a foreign host name is not trusted.
+- **Steps:**
+  1. Send a POST with a foreign Host header
+- **Expected result:** The dashboard answers HTTP 403 and does nothing.
+- **Automated as:** `test_a_post_with_a_foreign_host_name_is_blocked` (1 run(s))
+
+## TC-DSH-010 - The dashboard can still post to itself
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** The protection must not break the dashboard or scripts that call it.
+- **Steps:**
+  1. Send a POST with no Origin header
+  2. Send a POST with the dashboard's own Origin
+- **Expected result:** Both get a clean 4xx validation error, never 403 and never 500.
+- **Automated as:** `test_the_dashboard_can_still_post_to_itself` (1 run(s))
+
+## TC-DSH-011 - Dashboard without a password setting stays open
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_dashboard_features
+- **What it checks:** On a personal computer the dashboard opens without a password, as before.
+- **Steps:**
+  1. Start the dashboard without DASHBOARD_PASSWORD
+  2. Open the status address
+- **Expected result:** The page answers normally and asks for no login.
+- **Automated as:** `test_dashboard_without_a_password_setting_stays_open` (1 run(s))
+
+## TC-DSH-012 - Dashboard asks for the password when one is set
+
+- **Priority:** P1   **Type:** Security
+- **Module:** test_studio_dashboard_features
+- **What it checks:** When a password is set, nobody can read or change anything without it.
+- **Steps:**
+  1. Start the dashboard with DASHBOARD_PASSWORD
+  2. Call it with no login and with a wrong password
+  3. Call it with the right password
+  4. Call the health address
+- **Expected result:** No login or a wrong one gets 401; the right one gets 200; only the health address stays open.
+- **Automated as:** `test_dashboard_asks_for_the_password_when_one_is_set` (1 run(s))
+
+## TC-DSH-013 - Manual case needs a title steps and an expected result
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_dashboard_features
+- **What it checks:** A hand-written test case must be complete before it is saved.
+- **Steps:**
+  1. Try to save a case with no title
+  2. no steps
+  3. no expected result
+  4. priority P9
+- **Expected result:** Each attempt is refused with a clear message and nothing is saved.
+- **Automated as:** `test_manual_case_needs_a_title_steps_and_an_expected_result` (1 run(s))
+
+## TC-DSH-014 - Manual case full cycle create mark and delete
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_dashboard_features
+- **What it checks:** A manual test case can be created, marked and deleted safely.
+- **Steps:**
+  1. Create a case
+  2. Mark it Failed without a note
+  3. Mark it Failed with a note
+  4. Delete it without confirming
+  5. Delete it with confirmation
+- **Expected result:** Failed needs a note; delete only works when confirmed; the case is gone afterwards.
+- **Automated as:** `test_manual_case_full_cycle_create_mark_and_delete` (1 run(s))
+
+## TC-DSH-015 - Every delete needs the confirmed flag
+
+- **Priority:** P1   **Type:** Security
+- **Module:** test_studio_dashboard_features
+- **What it checks:** No delete can happen by accident or from a script that skips the 2-step confirmation.
+- **Steps:**
+  1. Call each delete address without the confirmed flag
+- **Expected result:** Every one is refused and nothing is deleted.
+- **Automated as:** `test_every_delete_needs_the_confirmed_flag` (8 run(s))
+
+## TC-DSH-016 - Tests that can cost money are told apart from free ones
+
+- **Priority:** P1   **Type:** Dashboard
+- **Module:** test_studio_dashboard_features
+- **What it checks:** Tests that spend AI money or write data must be marked so nobody runs them by mistake.
+- **Steps:**
+  1. Feed plain, paid, real-run and write tests to the classifier
+- **Expected result:** Plain is free, AI is paid, real run is paid and told apart, write is marked as writing data.
+- **Automated as:** `test_tests_that_can_cost_money_are_told_apart_from_free_ones` (1 run(s))
+
+## TC-DSH-017 - The reason of a skipped test is kept
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_dashboard_features
+- **What it checks:** A skipped or known-issue test must say why, so the tester knows what to do.
+- **Steps:**
+  1. Give the plugin a skipped result and a known-issue result
+- **Expected result:** The reason text is kept, without the Skipped prefix.
+- **Automated as:** `test_the_reason_of_a_skipped_test_is_kept` (1 run(s))
+
+## TC-DSH-018 - The cost switches of a run are always set and default to off
+
+- **Priority:** P1   **Type:** Security
+- **Module:** test_studio_dashboard_features
+- **What it checks:** A Studio run can never spend money unless the tester switches it on for that run.
+- **Steps:**
+  1. Build the run switches with nothing on
+  2. with AI on
+  3. for the PDLC project
+- **Expected result:** All three switches are 0 by default, only the chosen one becomes 1, and PDLC is untouched.
+- **Automated as:** `test_the_cost_switches_of_a_run_are_always_set_and_default_to_off` (1 run(s))
+
+## TC-DSH-019 - A report delete only removes listed studio reports
+
+- **Priority:** P1   **Type:** Security
+- **Module:** test_studio_dashboard_features
+- **What it checks:** Deleting a written report must never reach any other file.
+- **Steps:**
+  1. Ask to delete README.md
+  2. Ask with a ../ path trick
+  3. Ask to delete a docs file that is not a Studio report
+- **Expected result:** Every request is refused with 404 and no file disappears.
+- **Automated as:** `test_a_report_delete_only_removes_listed_studio_reports` (4 run(s))
+
+## TC-DSH-020 - Fail card names the place in the product
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** A tester must see where in the product a bug is (the playbook step, the API call), not only where the test is written.
+- **Steps:**
+  1. Show the fail card for a playbook-step error
+  2. for an API error
+  3. for an error with no readable place
+- **Expected result:** The card names the playbook, step and missing skill, or the API call and its answer, and shows no place when none can be read.
+- **Automated as:** `test_fail_card_names_the_place_in_the_product` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 
