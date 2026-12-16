@@ -1398,7 +1398,9 @@ async function fillTcInfo(){
   for(const el of $$(".tcinfo:not([data-done])")){
     el.dataset.done="1";const fn=el.dataset.tcfn,k=el.dataset.tcproj+"|"+fn;let c=tcCache[k];
     if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(el.dataset.tcproj)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}
-    if(c)el.innerHTML=`${c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:""}${c.plain?`<div class="wrow"><span>This test checks</span><div>${esc(c.plain)}</div></div>`:""}${(c.steps&&c.steps.length)?`<details class="raw" style="margin-top:8px"><summary>Exact steps the test runs</summary><ol style="margin:6px 0 0 18px">${c.steps.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol></details>`:""}<div class="tcline">Test case <b>${esc(c.id||"")}</b> · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}${c.objective?`<details class="raw" style="margin-top:4px"><summary>Why this test exists</summary><div style="margin-top:4px">${esc(c.objective)}</div></details>`:""}</div>`;
+    if(c){el.innerHTML=c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:"";
+      const mo=el.closest(".why")&&el.closest(".why").querySelector(".tcmore");
+      if(mo)mo.innerHTML=`${c.plain?`<div class="wrow"><span>This test checks</span><div>${esc(c.plain)}</div></div>`:""}${(c.steps&&c.steps.length)?`<details class="raw" style="margin-top:8px"><summary>Exact steps the test runs</summary><ol style="margin:6px 0 0 18px">${c.steps.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol></details>`:""}<div class="tcline">Test case <b>${esc(c.id||"")}</b> · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}${c.objective?`<details class="raw" style="margin-top:4px"><summary>Why this test exists</summary><div style="margin-top:4px">${esc(c.objective)}</div></details>`:""}</div>`;}
   }
 }
 new MutationObserver(()=>{clearTimeout(window._tcT);window._tcT=setTimeout(fillTcInfo,150)}).observe(document.body,{childList:true,subtree:true});
@@ -1563,11 +1565,12 @@ function whyBox(err,f){
     <div class="w1">${esc(x.why)}</div>
     ${prodBox(err)}
     ${f&&f.id&&/::/.test(f.id)?`<div class="w3 tcinfo" data-tcfn="${esc(f.id.split("::")[1].split("[")[0])}" data-tcproj="${esc(active)}"></div>`:""}
-    ${whereBox(f||{error:err})}
-    ${!generic&&x.simple?`<div class="wrow"><span>What this means</span><div>${esc(x.simple)}</div></div>`:""}
-    ${!generic&&x.impact?`<div class="wrow"><span>Why it matters</span><div>${esc(x.impact)}</div></div>`:""}
     <div class="wnext"><span>👉 <b>What to do:</b> ${esc(x.fix)}</span><span class="wbtns">${reproBtn(err,f)}${copyBtn(f)}</span></div>
-    <details class="raw"><summary>Technical error and test code</summary>${codeBox(f)}<div class="err">${esc(err)}</div></details></div>`;
+    <details class="raw more"><summary>More details · Technical error and test code</summary>
+      <div class="tcmore"></div>
+      ${!generic&&x.simple?`<div class="wrow"><span>What this means</span><div>${esc(x.simple)}</div></div>`:""}
+      ${!generic&&x.impact?`<div class="wrow"><span>Why it matters</span><div>${esc(x.impact)}</div></div>`:""}
+      ${whereBox(f||{error:err})}${codeBox(f)}<div class="err">${esc(err)}</div></details></div>`;
 }
 
 // ====================== Projects, views, bug reports ======================
