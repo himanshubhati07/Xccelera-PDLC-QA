@@ -61,6 +61,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-020 | test_studio_ui | P2 | Dashboard | Fail card names the place in the product | 1 |
 | TC-DSH-021 | test_studio_ui | P2 | Dashboard | Fail card gives steps to reproduce on the real site | 1 |
 | TC-DSH-022 | test_studio_ui | P2 | Dashboard | Every fail card has a how to reproduce button | 1 |
+| TC-DSH-023 | test_studio_ui | P2 | Dashboard | The bug report text has the jira sections and no secret | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -795,6 +796,19 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   4. Open the unknown one
 - **Expected result:** All three cards have the button, the popup shows the product place, the steps and what was found, Esc closes it, and the unknown error says no steps could be built.
 - **Automated as:** `test_every_fail_card_has_a_how_to_reproduce_button` (1 run(s))
+
+## TC-DSH-023 - The bug report text has the jira sections and no secret
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** The copied bug report can be pasted into Jira as it is and never carries a secret.
+- **Steps:**
+  1. Build the bug report for a playbook failure with its test case
+  2. Check each Jira section
+  3. Check that no token is in it
+  4. Build one for an unreadable error
+- **Expected result:** Summary, type, priority, component, environment, labels, numbered steps, expected, actual, where in the product, evidence and technical details are all there, no token appears, and every report states its type.
+- **Automated as:** `test_the_bug_report_text_has_the_jira_sections_and_no_secret` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 

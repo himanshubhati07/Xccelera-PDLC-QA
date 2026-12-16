@@ -182,6 +182,23 @@ def test_fail_card_gives_steps_to_reproduce_on_the_real_site(studio):
 
 
 @pytest.mark.regression
+def test_the_bug_report_text_has_the_jira_sections_and_no_secret(studio):
+    page, _ = studio
+    c = {"id": "TC-STU-PLB-004", "priority": "P1", "type": "Functional", "suite": "Studio API", "title": "Playbook steps use real skills",
+         "expected": "Every step uses an existing skill.", "steps": ["Call GET /skills", "Open every playbook"], "file": "suites/studio-demo/test_studio_api.py"}
+    f = {"id": "suites/studio-demo/test_studio_api.py::test_x", "code": {"frames": [{"file": "suites/studio-demo/test_studio_api.py", "line": 353, "func": "test_x", "code": "assert not problems"}]}}
+    err = "AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist"
+    text = page.evaluate("(a) => jiraTxt(a[0], a[1], a[2])", [err, f, c])
+    for head in ("Summary: ", "Type: Bug", "Priority: High (P1)", "Component: Studio API", "Environment: ", "Labels: ", "Steps to Reproduce",
+                 "Expected Result", "Actual Result", "Where in the product", "Evidence", "Technical details"):
+        assert head in text, f"bug report lacks {head!r}:\n{text}"
+    assert "1. " in text and "Playbooks" in text, "numbered steps are missing"
+    assert "eyJ" not in text and "Bearer ey" not in text, "a bug report must never carry a token"
+    soft = page.evaluate("(a) => jiraTxt(a[0], null, null)", ["TimeoutError: Locator.click: Timeout 5000ms exceeded."])
+    assert "Type: Task (fix the test)" in soft or "Type: Bug" in soft, "every report states its type"
+
+
+@pytest.mark.regression
 def test_every_fail_card_has_a_how_to_reproduce_button(studio):
     page, _ = studio
     errors = ["AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist",
@@ -194,13 +211,14 @@ def test_every_fail_card_has_a_how_to_reproduce_button(studio):
     page.locator("#cardhost [data-repro]").click()
     box = page.locator("#rpm")
     expect(box).to_be_visible()
-    for needle in ("Where in the product", "Playbooks", "bugfix", "Skills", "Found"):
+    for needle in ("Steps to Reproduce", "Actual Result", "Where in the product", "Playbooks", "bugfix", "Skills", "Priority", "Environment", "Labels"):
         expect(box).to_contain_text(needle)
     page.keyboard.press("Escape")
     expect(box).to_be_hidden()
     page.evaluate("(e) => { document.querySelector('#cardhost').innerHTML = whyBox(e) }", errors[2])
     page.locator("#cardhost [data-repro]").click()
     expect(box).to_contain_text("No steps could be built")
+    expect(box).to_contain_text("Actual Result")
     page.locator("#rpclose").click()
     expect(box).to_be_hidden()
 

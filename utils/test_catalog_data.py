@@ -138,6 +138,7 @@ CATALOG = {
     "test_fail_card_names_the_place_in_the_product": ("TC-DSH-020", "P2", "Dashboard"),
     "test_fail_card_gives_steps_to_reproduce_on_the_real_site": ("TC-DSH-021", "P2", "Dashboard"),
     "test_every_fail_card_has_a_how_to_reproduce_button": ("TC-DSH-022", "P2", "Dashboard"),
+    "test_the_bug_report_text_has_the_jira_sections_and_no_secret": ("TC-DSH-023", "P2", "Dashboard"),
  "test_small_enhancement_reaches_first_approval_gate": ("TC-AI-001", "P3", "Functional"),
 }
 

@@ -590,6 +590,29 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 #rpm .rph{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 #rpm h3{margin:6px 0 4px;font-size:17px;line-height:1.35}
 #rpm .kind{font-size:11px;font-weight:800;padding:2px 9px;border-radius:99px;display:inline-block}
+#rpm .jr-top{display:flex;align-items:center;gap:9px}
+#rpm .jr-ic{width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;background:#e5493a;color:#fff}
+#rpm .jr-ic.task{background:#4bade8}
+#rpm .jr-key{font-size:13px;color:var(--muted);letter-spacing:.02em}
+#rpm .jr-st{font-size:11px;font-weight:800;letter-spacing:.06em;color:#42526e;background:#dfe1e6;border-radius:4px;padding:2px 7px}
+#rpm .jr-title{margin:10px 0 12px;font-size:19px;line-height:1.35;letter-spacing:-.2px}
+#rpm .jr-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--bg)}
+#rpm .jf{display:flex;gap:10px;align-items:baseline;min-width:0}
+#rpm .jf>span{flex:0 0 84px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+#rpm .jf>div{font-size:13px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+#rpm .jpri{font-weight:800}#rpm .jpri.hi{color:#d04437}#rpm .jpri.md{color:#d99a00}#rpm .jpri.lo{color:#2a8bd8}
+#rpm .jlab{display:inline-block;font-size:11px;font-weight:700;background:#dfe1e6;color:#42526e;border-radius:4px;padding:1px 6px;margin:1px 2px 1px 0}
+#rpm .jh{margin:16px 0 6px;font-size:13px;letter-spacing:.02em;text-transform:none;color:var(--ink)}
+#rpm .jsteps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:5px;line-height:1.5}
+#rpm .jnote{font-size:12.5px;color:var(--muted);margin-top:6px}
+#rpm .jbox{border-radius:10px;padding:9px 12px;line-height:1.5}
+#rpm .jbox.ok{background:var(--ok-soft)}#rpm .jbox.bad{background:var(--bad-soft)}
+#rpm .jwhere,#rpm .jev{display:flex;flex-direction:column;gap:5px;font-size:13px}
+#rpm .jwhere>div,#rpm .jev>div{display:flex;gap:10px;align-items:baseline}
+#rpm .jwhere span,#rpm .jev span{flex:0 0 84px;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+#rpm .jwhere code,#rpm .jev code{font:12.5px/1.5 Consolas,monospace;word-break:break-all}
+#rpm .jr-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;padding:12px 0 2px;border-top:1px solid var(--line);position:sticky;bottom:-18px;background:var(--panel)}
+@media(max-width:700px){#rpm .jr-fields{grid-template-columns:1fr}}
 @media(max-width:700px){.why .wrow{grid-template-columns:1fr;gap:2px}}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
@@ -1448,22 +1471,73 @@ function prodBox(err){
 }
 const reproStore={};let reproN=0;
 function reproBtn(err,f){const k="r"+(++reproN);reproStore[k]={err:err||"",f:f||null};return `<button class="sbtn pri" data-repro="${k}">🔁 How to reproduce</button>`}
+// ---- a bug report in the shape of a Jira ticket
+function bugReport(err,f,c){
+  const x=explain(err), steps=reproSteps(err,f), own=(c&&c.steps&&c.steps.length)?c.steps:[];
+  const soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
+  const pj=curProj(), site=(pj.url||"").replace(/\/+$/,"");
+  const br=((f&&f.id)||"").match(/\[(chromium|firefox|webkit)/);
+  const pri=(c&&c.priority)||"", prName={P1:"High",P2:"Medium",P3:"Low"}[pri]||"Medium";
+  const L=f&&f.code&&f.code.frames&&f.code.frames.length?f.code.frames[f.code.frames.length-1]:null;
+  const fnName=f&&f.id&&/::/.test(f.id)?f.id.split("::")[1].split("[")[0]:"";
+  const key=(c&&c.id)||(fnName?fnName.replace(/^test_/,"").slice(0,28):"NEW");
+  const title=("["+pj.name+"] "+x.why).replace(/\s+/g," ").slice(0,200);
+  const labels=["qa-automation",pj.id,(c&&c.type||"").toLowerCase().replace(/\s+/g,"-")].filter(Boolean);
+  const env=[pj.name,site,br?br[1]:""].filter(Boolean).join(" · ");
+  const where=prodWhere(err);
+  const how=steps.length?steps.map(t=>t.replace(/\*\*/g,"")):(own.length?own.slice():[]);
+  const howNote=steps.length?"":(own.length?"No exact steps could be read from the error. These are the test's own steps; repeat them on the real site.":"No steps could be built from this error. Run the test again and read the technical error.");
+  return {x,soft,pj,site,br:br?br[1]:"",pri,prName,key,title,labels,env,where,how,howNote,steps,own,L,fnName,
+    type:soft?"Task (fix the test)":"Bug",
+    expected:(c&&c.expected)||"",actual:x.why,comp:(c&&c.suite)||"",tc:c?`${c.id||""} ${c.title||""}`.trim():"",
+    shot:(f&&f.shot)||"",file:(c&&c.file)||(L&&L.file)||"",err:err||""};
+}
+function jiraTxt(err,f,c){
+  const r=bugReport(err,f,c), o=[];
+  o.push("Summary: "+r.title,"Type: "+r.type,"Priority: "+r.prName+(r.pri?" ("+r.pri+")":""));
+  if(r.comp)o.push("Component: "+r.comp);
+  o.push("Environment: "+r.env,"Labels: "+r.labels.join(", "),"");
+  o.push("Steps to Reproduce");
+  if(r.how.length)r.how.forEach((t,i)=>o.push((i+1)+". "+t));else o.push(r.howNote);
+  if(r.howNote&&r.how.length)o.push("("+r.howNote+")");
+  if(r.expected)o.push("","Expected Result",r.expected);
+  o.push("","Actual Result",r.actual);
+  if(r.where.length)o.push("","Where in the product",...r.where.map(w=>w[0]+": "+w[1]));
+  o.push("","Evidence");
+  if(r.tc)o.push("Test case: "+r.tc);
+  if(r.file)o.push("Test file: "+r.file+(r.L&&r.L.line?":"+r.L.line:"")+(r.L?" in "+r.L.func+"()":""));
+  if(r.shot)o.push("Screenshot: "+r.shot);
+  o.push("","Technical details",firstLine(r.err)||r.err);
+  return o.join("\n");
+}
 async function openRepro(key){
   const it=reproStore[key];if(!it)return;
-  const {err,f}=it, x=explain(err), steps=reproSteps(err,f);
+  const {err,f}=it;
   let c=null;
   if(f&&f.id&&/::/.test(f.id)){const fn=f.id.split("::")[1].split("[")[0],k=active+"|"+fn;c=tcCache[k];
     if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(active)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}}
-  const own=(c&&c.steps&&c.steps.length)?c.steps:[];
-  let how;
-  if(steps.length)how=`<div class="wrow repro"><span>Steps on the real site</span><ol>${steps.map(t=>`<li>${md(t)}</li>`).join("")}</ol></div>`;
-  else if(own.length)how=`<div class="wrow repro"><span>Steps the test follows</span><div><ol>${own.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><div class="sub" style="margin-top:6px">No exact steps could be read from this error, so these are the test's own steps. Repeat them on the real site.</div></div></div>`;
-  else how=`<div class="wrow repro"><span>Steps</span><div>No steps could be built from this error. Run the test again and open <b>Technical error and test code</b> on the card.</div></div>`;
-  $("#rpm .rpbody").innerHTML=`<div class="rph"><div><span class="kind" style="color:var(--bad);background:var(--bad-soft)">${esc(x.kind)}</span><h3>${esc(x.why)}</h3>${c?`<div class="sub">Test case ${esc(c.id||"")} · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}</div>`:""}</div><button class="sbtn" id="rpclose" title="Close (Esc)">✕</button></div>
-    <div class="why" style="border:0;padding:0;margin:8px 0 0">${prodBox(err)}${how}
-    ${c&&c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:""}
-    ${steps.length&&own.length?`<details class="raw" style="margin-top:8px"><summary>Exact steps the test runs</summary><ol style="margin:6px 0 0 18px">${own.map(t=>"<li>"+esc(t)+"</li>").join("")}</ol></details>`:""}
-    <div class="wnext"><span>Send this to the team with one click.</span><span class="wbtns">${copyBtn(f)}</span></div></div>`;
+  const r=bugReport(err,f,c);
+  const priCls={High:"hi",Medium:"md",Low:"lo"}[r.prName];
+  const field=(k,v)=>`<div class="jf"><span>${k}</span><div>${v}</div></div>`;
+  $("#rpm .rpbody").innerHTML=`<div class="jr-top"><span class="jr-ic ${r.soft?"task":"bug"}">${r.soft?"🔧":"🐞"}</span><b class="jr-key">${esc(r.key)}</b><span class="jr-st">TO DO</span><span style="flex:1"></span><button class="sbtn" id="rpclose" title="Close (Esc)">✕</button></div>
+    <h3 class="jr-title">${esc(r.title)}</h3>
+    <div class="jr-fields">
+      ${field("Type",(r.soft?"🔧 ":"🐞 ")+esc(r.type))}
+      ${field("Priority",`<span class="jpri ${priCls}">${r.prName==="High"?"▲":r.prName==="Low"?"▼":"■"} ${esc(r.prName)}${r.pri?" ("+esc(r.pri)+")":""}</span>`)}
+      ${r.comp?field("Component",esc(r.comp)):""}
+      ${field("Environment",esc(r.env))}
+      ${field("Labels",r.labels.map(l=>`<span class="jlab">${esc(l)}</span>`).join(" "))}
+    </div>
+    <h4 class="jh">Steps to Reproduce</h4>
+    ${r.how.length?`<ol class="jsteps">${(r.steps.length?r.steps:r.own).map(t=>`<li>${md(t)}</li>`).join("")}</ol>`:""}
+    ${r.howNote?`<div class="jnote">${esc(r.howNote)}</div>`:""}
+    ${r.expected?`<h4 class="jh">Expected Result</h4><div class="jbox ok">${esc(r.expected)}</div>`:""}
+    <h4 class="jh">Actual Result</h4><div class="jbox bad">${esc(r.actual)}</div>
+    ${r.where.length?`<h4 class="jh">Where in the product</h4><div class="jwhere">${r.where.map(w=>`<div><span>${esc(w[0])}</span><code>${esc(w[1])}</code></div>`).join("")}</div>`:""}
+    <h4 class="jh">Evidence</h4>
+    <div class="jev">${r.tc?`<div><span>Test case</span>${esc(r.tc)}</div>`:""}${r.file?`<div><span>Test file</span><code>${esc(r.file)}${r.L&&r.L.line?":"+r.L.line:""}${r.L?" · "+esc(r.L.func)+"()":""}</code></div>`:""}${r.shot?`<div><span>Screenshot</span><a href="${esc(r.shot)}" target="_blank" rel="noopener">Open screenshot</a></div><a href="${esc(r.shot)}" target="_blank" rel="noopener"><img src="${esc(r.shot)}" alt="screenshot" style="max-width:100%;border-radius:8px;margin-top:6px;border:1px solid var(--line)"></a>`:""}</div>
+    <details class="raw" style="margin-top:10px"><summary>Technical details</summary><div class="err">${esc(r.err)}</div></details>
+    <div class="jr-foot"><span class="sub">Paste into Jira as the description.</span><button class="sbtn pri" data-copyfail="${escA(jiraTxt(err,f,c))}">📋 Copy bug report</button></div>`;
   $("#rpm").classList.add("on");
 }
 function closeRepro(){const m=$("#rpm");if(m)m.classList.remove("on")}
