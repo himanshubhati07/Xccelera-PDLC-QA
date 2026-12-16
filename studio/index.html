@@ -553,7 +553,39 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 #cdock .tcm{position:static;inset:auto;display:block!important;background:none;backdrop-filter:none;padding:0;z-index:auto;margin-top:10px}
 #cdock .tcm .card{width:100%;max-height:calc(100vh - 120px)}
 #cdock .tcm.empty{display:none!important}
-@media(max-width:1499px){#cgrid{grid-template-columns:minmax(0,1fr)}#cdockcol{display:none}}
+@media(max-width:1799px){#cgrid{grid-template-columns:minmax(0,1fr)}#cdockcol{display:none}}
+
+/* History = runs list on the left, the chosen run on the right */
+.hsplit{display:grid;grid-template-columns:250px minmax(0,1fr);gap:14px;padding:14px 18px 18px;align-items:start}
+.hruns{max-height:62vh;overflow:auto;border-right:1px solid var(--line);padding-right:8px;display:flex;flex-direction:column;gap:4px}
+.hruns .th{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:2px 6px 6px}
+.hrow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border:0;border-left:4px solid var(--ok);border-radius:10px;background:none;cursor:pointer;font:inherit;color:inherit;transition:background .15s}
+.hrow.failed,.hrow.stopped{border-left-color:var(--bad)}.hrow.skipped{border-left-color:var(--warn)}
+.hrow:hover{background:var(--bg)}.hrow.on{background:var(--brand-soft);box-shadow:0 2px 10px rgba(91,91,240,.15)}
+.hrow .hw{display:flex;flex-direction:column;min-width:0}.hrow .hw b{font-size:12.5px}.hrow .hw small{font-size:11px;color:var(--muted)}
+.hrow em{margin-left:auto;font-style:normal;font-weight:800;font-size:13px}
+.hdet{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--panel)}
+.hdh{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+@media(max-width:1000px){.hsplit{grid-template-columns:minmax(0,1fr)}.hruns{border-right:0;max-height:220px}}
+/* Test cases: section tree (like a test-management tool) + one toolbar row */
+#csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
+#cmain{min-width:0}
+#ctree{position:sticky;top:8px;max-height:calc(100vh - 150px);overflow:auto;border-right:1px solid var(--line);padding-right:8px}
+#ctree .th{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:2px 9px 7px}
+#ctree .tn{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 9px;border-radius:9px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+#ctree .tn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ctree .tn i{font-style:normal;font-size:11px;font-weight:700;color:var(--muted);background:var(--bg);border-radius:20px;padding:1px 7px}
+#ctree .tn:hover{background:var(--brand-soft)}
+#ctree .tn.on{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;box-shadow:0 4px 12px rgba(91,91,240,.28)}
+#ctree .tn.on i{background:rgba(255,255,255,.22);color:#fff}
+.ctool{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctool select{min-width:0;max-width:150px}
+#cmod{display:none}
+.cbar2{display:flex;gap:8px;align-items:center;margin:10px 0}
+#crun{flex:none;width:auto;padding:7px 16px;font-size:13.5px;border-radius:10px}
+#clist{max-height:calc(100vh - 290px)}
+@media(max-width:1000px){#csplit{grid-template-columns:minmax(0,1fr)}#ctree{display:none}#cmod{display:inline-block}}
+
 #view-cases select{min-width:104px;padding:6px 8px;font-size:13px}
 #view-cases .sub{margin:2px 0}#casemode{margin:8px 0 0!important}
 #cq{min-width:170px}
@@ -724,14 +756,16 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
   <div id="cases-auto">
   <div class="ctiles" id="ctiles"></div>
   <div id="cgrid"><div id="clistcol"><div class="card" style="margin-top:10px"><div class="body">
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <input id="cq" placeholder="Search ID or title (e.g. TC-API, login, 404)" style="flex:1;min-width:220px">
+    <div id="csplit"><div id="ctree"></div><div id="cmain">
+    <div class="ctool">
+      <input id="cq" placeholder="Search ID or title (e.g. TC-API, login, 404)" style="flex:1;min-width:200px">
       <span id="cpri" style="display:flex;gap:6px"><button class="chip on" data-p="">All</button><button class="chip" data-p="p1">P1</button><button class="chip" data-p="p2">P2</button><button class="chip" data-p="p3">P3</button></span>
       <select id="ctype"></select><select id="cmod"></select><select id="ccost"><option value="">Any cost</option><option value="free">✔ Free (read only)</option><option value="paid">💰 Can cost money</option><option value="write">✍ Writes data</option></select><select id="cstat"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
     </div>
-    <div style="display:flex;gap:10px;align-items:center;margin:12px 0" id="cbar"><b id="cshown"></b><span style="flex:1"></span><button class="sbtn" id="caddtp">➕ Add ticked to test project</button>
+    <div class="cbar2" id="cbar"><b id="cshown"></b><span style="flex:1"></span><button class="sbtn" id="caddtp">➕ Add ticked to test project</button>
       <button class="sbtn" id="csel">Tick all shown</button><button class="sbtn" id="cclr">Clear</button><button class="run-btn" id="crun" style="padding:8px 16px">▶ Run ticked</button></div>
     <div id="clist"><table id="ctab"></table></div>
+    </div></div>
   </div></div></div>
   <div id="cdockcol"><div id="cdockhint"><b>Pick a test case</b><br>Click any row to read its steps and expected result here.</div><div id="cdock"></div></div></div>
   </div>
@@ -1896,7 +1930,7 @@ async function addTicked(){
 }
 
 // ---------- History ----------
-const histOpen=new Set();
+let histSel=null;
 async function loadHistory(){
   let h=[];try{h=(await (await fetch("/api/history")).json()).filter(r=>pidOf(r)===active&&tpOk(r))}catch(e){}
   const box=$("#pane-history");
@@ -1925,7 +1959,6 @@ async function loadHistory(){
     const failedList=r.results?r.results.filter(x=>x.outcome==="failed"):null;
     const names=[...new Set((r.failures||[]).map(fnName))];
     const sentence=`${r.passed} passed${r.failed?`, <b style="color:var(--bad)">${r.failed} failed</b>`:""}${r.other?`, ${r.other} skipped/known`:""} in ${fmt(r.duration)}.${names.length?` Failed: <b>${names.slice(0,4).join(", ")}${names.length>4?" …":""}</b>`:""}`;
-    const open=histOpen.has(r.started)||(i===0&&r.failed&&!histOpen.size);
     let body="";
     if(r.budget_hit)body+=`<div class="why"><span class="kind" style="color:var(--bad);background:var(--bad-soft)">Budget limit</span><div class="w1">Run automatically stopped because spend crossed ₹${r.budget_hit.budget} (spent ≈ ₹${r.budget_hit.spent}).</div></div>`;
     if(failedList&&failedList.length){
@@ -1940,17 +1973,22 @@ async function loadHistory(){
           return `<tr><td>${pretty(nm.split("[")[0])}${pp.length>1?` <span class="sub">· ${pp.slice(1).join("-")}</span>`:""}<div class="sub" style="font-size:11.5px">📄 ${x.id.split("::")[0]}</div></td><td><span class="br">${pp[0]||""}</span></td><td><span class="badge ${x.outcome}">${x.outcome}</span></td><td class="sub">${x.duration}s</td></tr>`}).join("")+`</tbody></table></details>`;
     }
     const cost=r.cost&&r.cost.done?`${rs(r.cost.delta)} · ${r.cost.calls} model call(s)`:"cost not measured";
-    return `<details class="hcard ${v[0]}" data-k="${r.started}" ${open?"open":""}>
-      <summary><span class="vbadge ${v[0]}">${v[1]}</span>
-        <div class="hmain"><b>${when(r)}</b><div class="hsum">${sentence}</div></div>
-        <div class="hmeta"><span class="br" style="font-weight:700">${esc(((projects.find(x=>x.id===pidOf(r))||{}).name)||(r.project&&r.project.name)||"PDLC")}</span>${r.browsers.map(b=>`<span class="br">${b}</span>`).join("")}<span class="br">${r.headed?"headed":"headless"}</span><span class="br">scope: ${r.scope}</span></div>
-        <div class="hnum">${rt===null?"–":rt+"%"}<small>${dtxt}</small></div></summary>
-      <div class="hbody"><div class="hfacts"><span>⏱ ${fmt(r.duration)}</span><span>💰 ${cost}</span><span>🧪 ${r.total} tests</span></div>${body||'<div class="sub">Everything passed. Nothing to fix. 🎉</div>'}</div></details>`}).join("");
+    const meta=`<span class="br" style="font-weight:700">${esc(((projects.find(x=>x.id===pidOf(r))||{}).name)||(r.project&&r.project.name)||"PDLC")}</span>${r.browsers.map(b=>`<span class="br">${b}</span>`).join("")}<span class="br">${r.headed?"headed":"headless"}</span><span class="br">scope: ${r.scope}</span>`;
+    const short=new Date(r.started*1000).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+    return {k:r.started,
+      row:`<button class="hrow ${v[0]}" data-k="${r.started}"><span class="hw"><b>${short}</b><small>${r.passed} passed${r.failed?" · <span style=\"color:var(--bad)\">"+r.failed+" failed</span>":""}${r.other?" · "+r.other+" skipped":""}</small></span><em>${rt===null?"–":rt+"%"}</em></button>`,
+      det:`<div class="hdet" data-k="${r.started}" hidden><div class="hdh"><span class="vbadge ${v[0]}">${v[1]}</span><div class="hmain"><b>${when(r)}</b><div class="hsum">${sentence}</div></div><div class="hnum">${rt===null?"–":rt+"%"}<small>${dtxt}</small></div></div>
+        <div class="hmeta" style="margin:10px 0 0">${meta}</div>
+        <div class="hbody" style="padding:12px 0 0"><div class="hfacts"><span>⏱ ${fmt(r.duration)}</span><span>💰 ${cost}</span><span>🧪 ${r.total} tests</span></div>${body||'<div class="sub">Everything passed. Nothing to fix. 🎉</div>'}</div></div>`};
+  });
   box.innerHTML=`<div style="padding:18px 18px 0">${tiles}
     <div class="sub" style="font-weight:700;margin:16px 0 8px;letter-spacing:.06em">PASS RATE · last ${Math.min(20,h.length)} runs <span style="font-weight:500">(green = all passed, red = failures, yellow = only skipped)</span></div>
     <div class="hbars">${bars}</div></div>
-    <div class="hlist">${cards}</div>`;
-  $$(".hcard").forEach(d=>d.addEventListener("toggle",()=>{const k=+d.dataset.k;d.open?histOpen.add(k):histOpen.delete(k)}));
+    <div class="hsplit"><div class="hruns"><div class="th">Runs</div>${cards.map(c=>c.row).join("")}</div><div class="hdetail">${cards.map(c=>c.det).join("")}</div></div>`;
+  const keys=cards.map(c=>c.k);
+  const pick=k=>{histSel=k;$$("#pane-history .hrow").forEach(x=>x.classList.toggle("on",+x.dataset.k===k));$$("#pane-history .hdet").forEach(x=>x.hidden=+x.dataset.k!==k)};
+  $$("#pane-history .hrow").forEach(x=>x.onclick=()=>pick(+x.dataset.k));
+  pick(keys.includes(histSel)?histSel:keys[0]);
 }
 $$(".filters .chip").forEach(c=>c.onclick=()=>{$$(".filters .chip").forEach(x=>x.classList.toggle("on",x===c));filter=c.dataset.f;resPage=0;if(lastRaw)render(lastRaw)});
 
@@ -2018,7 +2056,7 @@ function caseFiltered(){
 }
 
 let tcCur=null;
-function tcWide(){return matchMedia("(min-width:1500px)").matches}
+function tcWide(){return matchMedia("(min-width:1800px)").matches}
 function tcMount(){   // wide screen: the detail sits beside the list; narrow screen: it opens as a popup
   const t=$("#tcm");if(!t)return;
   const dock=!$("#view-cases").hidden&&!$("#cases-auto").hidden&&tcWide();
@@ -2059,13 +2097,24 @@ $("#tcmcopy").onclick=()=>{if(!tcCur)return;const c=tcCur.c;
   const t=[(c.id||"")+" - "+(c.title||""),"Priority: "+(c.priority||"-")+" | Type: "+(c.type||"-")+" | Suite: "+(c.suite||"-"),"",...(c.plain?["In simple words: "+c.plain,""]:[]),"Objective: "+(c.objective||""),"","Steps:",...(c.steps||[]).map((x,i)=>" "+(i+1)+". "+x),"","Expected result: "+(c.expected||""),"","File: "+(c.file||"-")].join("\n");
   navigator.clipboard&&navigator.clipboard.writeText(t);$("#tcmcopy").textContent="✔ Copied";setTimeout(()=>$("#tcmcopy").textContent="📋 Copy as text",1500)};
 $("#tcmcode").onclick=()=>{const d=$("#tcmbody details");if(d){d.open=true;d.scrollIntoView({behavior:"smooth"})}};
+const SECN={ai_e2e:"AI end-to-end",api:"API",ui:"UI pages",ui_e2e:"UI end-to-end",functional:"Real workflow",demo_pdf:"PDF demo spec",demo_gaps:"PDF vs site gaps",signup:"Sign-up and invite"};
+function secName(m){const k=m.replace(/^(studio|test)_/,"");return SECN[k]||(k.charAt(0).toUpperCase()+k.slice(1)).replace(/_/g," ")}
+function renderTree(){
+  const by={};cRows.forEach(r=>{if(!r.module)return;by[r.module]=(by[r.module]||0)+1});
+  const cur=$("#cmod").value||"";
+  $("#ctree").innerHTML='<div class="th">Sections</div>'+
+    `<div class="tn${cur===""?" on":""}" data-m=""><span>All test cases</span><i>${cRows.length}</i></div>`+
+    Object.keys(by).sort().map(m=>`<div class="tn${cur===m?" on":""}" data-m="${esc(m)}" title="${esc(secName(m))}"><span>${esc(secName(m))}</span><i>${by[m]}</i></div>`).join("");
+}
+$("#ctree").addEventListener("click",e=>{const n=e.target.closest(".tn");if(!n)return;$("#cmod").value=n.dataset.m;$("#cmod").dispatchEvent(new Event("input"))});
 function renderCases(){
+  renderTree();
   const rows=caseFiltered();
   const cnt=f=>cRows.filter(f).length, stc=k=>cnt(r=>caseStatus(r.fn)===k);
   $("#ctiles").innerHTML=[["","Total",cRows.length],["p1","P1",cnt(r=>r.pri==="P1")],["","P2",cnt(r=>r.pri==="P2")],["","P3",cnt(r=>r.pri==="P3")],["ok","Passed",stc("passed")],["bad","Failed",stc("failed")],["","Not run",stc("none")],["warn","💰 Paid",cnt(r=>r.cost==="paid")],["","✍ Writes",cnt(r=>r.cost==="write")]].map(t=>`<div class="ctile ${t[0]}" title="${t[1]}: ${t[2]} test cases"><b>${t[2]}</b><span>${t[1]}</span></div>`).join("");
   $("#cshown").textContent=rows.length+" of "+cRows.length+" test cases · "+selected.size+" ticked";
   const badge={passed:["var(--ok-soft,var(--ok-soft))","var(--ok,var(--ok))","Passed"],failed:["var(--bad-soft)","var(--bad)","Failed"],skipped:["var(--warn-soft)","var(--warn)","Skipped"],none:["var(--bg)","var(--muted)","Not run"]};
-  $("#ctab").innerHTML='<colgroup><col style="width:30px"><col style="width:136px"><col><col style="width:76px"><col style="width:90px"><col style="width:96px"></colgroup>'+
+  $("#ctab").innerHTML='<colgroup><col style="width:30px"><col style="width:158px"><col><col style="width:76px"><col style="width:90px"><col style="width:96px"></colgroup>'+
     "<thead><tr><th></th><th>ID</th><th>Title</th><th>Priority</th><th>Cost</th><th>Result</th></tr></thead><tbody>"+rows.slice(0,500).map(r=>{
     const s=badge[caseStatus(r.fn)],t=pretty(r.fn);
     return `<tr data-row="${r.fn}"${tcCur&&tcCur.fn===r.fn?' class="sel"':""}><td><input type="checkbox" data-cf="${r.fn}" ${selected.has(r.fn)?"checked":""}></td><td><b>${esc(r.tc||"-")}</b></td><td title="${esc(t)}">${esc(t)}${r.bug?' <span class="tag" style="background:var(--bad-soft);color:var(--bad)">known bug</span>':""}</td>
