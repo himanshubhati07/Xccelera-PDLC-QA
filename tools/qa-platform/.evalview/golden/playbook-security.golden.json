@@ -1,0 +1,611 @@
+{
+  "metadata": {
+    "test_name": "playbook-security",
+    "blessed_at": "2026-12-16T15:30:10.807260",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415210",
+    "start_time": "2026-12-16T15:30:10.032719",
+    "end_time": "2026-12-16T15:30:10.798256",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:vuln-scan",
+        "parameters": {
+          "id": "triage-and-score",
+          "agent": null
+        },
+        "output": "Triage and score",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "real-risk",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Real risk?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:impact-analysis",
+        "parameters": {
+          "id": "plan-remediation",
+          "agent": null
+        },
+        "output": "Plan remediation",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "fix",
+          "agent": null
+        },
+        "output": "Fix or patch",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:security-review",
+        "parameters": {
+          "id": "security-review",
+          "agent": null
+        },
+        "output": "Security review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "review-approved",
+          "roles": [
+            "sec"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Review approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:vuln-scan",
+        "parameters": {
+          "id": "rescan",
+          "agent": null
+        },
+        "output": "Retest or rescan",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "vulnerability-fixed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Vulnerability fixed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "regression-testing",
+          "agent": null
+        },
+        "output": "Regression testing",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Tests passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "deploy",
+          "agent": null
+        },
+        "output": "Deploy",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "verified-in-production",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Verified in production?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Security remediation - Fix vulnerabilities from pen tests, scans or CVEs within a severity SLA. (version 1, 12 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 765.537,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "e26d36f47bf6486c",
+      "root_span_id": "9f7c0262",
+      "spans": [
+        {
+          "span_id": "9f7c0262",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:30:10.032719",
+          "end_time": "2026-12-16T15:30:10.797257",
+          "duration_ms": 764.538,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "93367435",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:vuln-scan",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:vuln-scan",
+            "parameters": {
+              "id": "triage-and-score",
+              "agent": null
+            },
+            "result": "Triage and score"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d50f3ccd",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "real-risk",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Real risk?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "741a8d97",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:impact-analysis",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:impact-analysis",
+            "parameters": {
+              "id": "plan-remediation",
+              "agent": null
+            },
+            "result": "Plan remediation"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fe721489",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "fix",
+              "agent": null
+            },
+            "result": "Fix or patch"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "252090b9",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:security-review",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:security-review",
+            "parameters": {
+              "id": "security-review",
+              "agent": null
+            },
+            "result": "Security review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c07c1884",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "review-approved",
+              "roles": [
+                "sec"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Review approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f9b64943",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:vuln-scan",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:vuln-scan",
+            "parameters": {
+              "id": "rescan",
+              "agent": null
+            },
+            "result": "Retest or rescan"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d8c8295d",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "vulnerability-fixed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Vulnerability fixed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "ed74ab5e",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "regression-testing",
+              "agent": null
+            },
+            "result": "Regression testing"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c44ea15f",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Tests passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "cf498ac3",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "deploy",
+              "agent": null
+            },
+            "result": "Deploy"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "86477e61",
+          "parent_span_id": null,
+          "trace_id": "e26d36f47bf6486c",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:30:10.798256",
+          "end_time": "2026-12-16T15:30:10.798256",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "verified-in-production",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Verified in production?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:30:10.032719",
+      "end_time": "2026-12-16T15:30:10.798256",
+      "total_llm_calls": 0,
+      "total_tool_calls": 12,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:vuln-scan",
+    "gate:M",
+    "step:impact-analysis",
+    "step:code-change",
+    "step:security-review",
+    "gate:H",
+    "step:vuln-scan",
+    "gate:R",
+    "step:test-run",
+    "gate:R",
+    "step:deploy",
+    "gate:R"
+  ],
+  "output_hash": "72b82c42",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

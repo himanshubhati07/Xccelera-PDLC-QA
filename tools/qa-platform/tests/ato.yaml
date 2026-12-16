@@ -1,0 +1,20 @@
+name: playbook-ato
+description: Shape of Studio playbook 'ato' (phases and gates in order).
+input:
+  query: "playbook:ato"
+expected:
+  tools:
+    - "step:triage"
+    - "step:control-mapping"
+    - "step:validation-docs"
+    - "gate:H"
+  tool_sequence:
+    - "step:triage"
+    - "step:control-mapping"
+    - "step:validation-docs"
+    - "gate:H"
+    - "gate:H"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

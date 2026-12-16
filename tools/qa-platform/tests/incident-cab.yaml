@@ -1,0 +1,35 @@
+name: playbook-incident-cab
+description: Shape of Studio playbook 'incident-cab' (phases and gates in order).
+input:
+  query: "playbook:incident-cab"
+expected:
+  tools:
+    - "step:triage"
+    - "gate:R"
+    - "step:runbook"
+    - "step:root-cause"
+    - "gate:M"
+    - "step:rollback"
+    - "step:test-run"
+    - "gate:H"
+    - "step:deploy"
+    - "step:postmortem"
+    - "step:code-change"
+  tool_sequence:
+    - "step:triage"
+    - "gate:R"
+    - "step:runbook"
+    - "step:root-cause"
+    - "gate:M"
+    - "step:rollback"
+    - "step:test-run"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+    - "step:postmortem"
+    - "step:code-change"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

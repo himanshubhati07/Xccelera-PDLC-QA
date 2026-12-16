@@ -1,0 +1,243 @@
+{
+  "metadata": {
+    "test_name": "playbook-price-list-update",
+    "blessed_at": "2026-12-16T15:29:58.284381",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415188",
+    "start_time": "2026-12-16T15:29:48.197185",
+    "end_time": "2026-12-16T15:29:58.247728",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:price-list-read",
+        "parameters": {
+          "id": "read-price-list",
+          "agent": null
+        },
+        "output": "Read price list",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:price-map",
+        "parameters": {
+          "id": "map-prices-to-products",
+          "agent": null
+        },
+        "output": "Map prices to products",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "admin-review",
+          "roles": [
+            "admin"
+          ],
+          "quorum": null,
+          "on_reject": null,
+          "target": null
+        },
+        "output": "Admin review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:kb-publish",
+        "parameters": {
+          "id": "publish-prices",
+          "agent": null
+        },
+        "output": "Publish prices",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Vendor price list into the knowledge base - The Admin uploads a vendor's price list. Prices are mapped to the products already in the knowledge base so tenders are priced for real instead of indicatively. (version 1, 4 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 10050.543,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "27e19b3188fe4fcf",
+      "root_span_id": "bacc3902",
+      "spans": [
+        {
+          "span_id": "bacc3902",
+          "parent_span_id": null,
+          "trace_id": "27e19b3188fe4fcf",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:48.197185",
+          "end_time": "2026-12-16T15:29:58.247728",
+          "duration_ms": 10050.543,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "f5ca32cc",
+          "parent_span_id": null,
+          "trace_id": "27e19b3188fe4fcf",
+          "kind": "tool",
+          "name": "step:price-list-read",
+          "start_time": "2026-12-16T15:29:58.247728",
+          "end_time": "2026-12-16T15:29:58.247728",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:price-list-read",
+            "parameters": {
+              "id": "read-price-list",
+              "agent": null
+            },
+            "result": "Read price list"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3848902b",
+          "parent_span_id": null,
+          "trace_id": "27e19b3188fe4fcf",
+          "kind": "tool",
+          "name": "step:price-map",
+          "start_time": "2026-12-16T15:29:58.247728",
+          "end_time": "2026-12-16T15:29:58.247728",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:price-map",
+            "parameters": {
+              "id": "map-prices-to-products",
+              "agent": null
+            },
+            "result": "Map prices to products"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "01afa648",
+          "parent_span_id": null,
+          "trace_id": "27e19b3188fe4fcf",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:58.247728",
+          "end_time": "2026-12-16T15:29:58.247728",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "admin-review",
+              "roles": [
+                "admin"
+              ],
+              "quorum": null,
+              "on_reject": null,
+              "target": null
+            },
+            "result": "Admin review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e2ebd2bf",
+          "parent_span_id": null,
+          "trace_id": "27e19b3188fe4fcf",
+          "kind": "tool",
+          "name": "step:kb-publish",
+          "start_time": "2026-12-16T15:29:58.247728",
+          "end_time": "2026-12-16T15:29:58.247728",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:kb-publish",
+            "parameters": {
+              "id": "publish-prices",
+              "agent": null
+            },
+            "result": "Publish prices"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:48.197185",
+      "end_time": "2026-12-16T15:29:58.247728",
+      "total_llm_calls": 0,
+      "total_tool_calls": 4,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:price-list-read",
+    "step:price-map",
+    "gate:H",
+    "step:kb-publish"
+  ],
+  "output_hash": "821cea76",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

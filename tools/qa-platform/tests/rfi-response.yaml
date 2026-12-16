@@ -1,0 +1,23 @@
+name: playbook-rfi-response
+description: Shape of Studio playbook 'rfi-response' (phases and gates in order).
+input:
+  query: "playbook:rfi-response"
+expected:
+  tools:
+    - "step:tender-intake"
+    - "step:spec-extract"
+    - "step:vendor-match"
+    - "step:system-sizing"
+    - "step:price-options"
+    - "gate:H"
+  tool_sequence:
+    - "step:tender-intake"
+    - "step:spec-extract"
+    - "step:vendor-match"
+    - "step:system-sizing"
+    - "step:price-options"
+    - "gate:H"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

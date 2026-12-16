@@ -1,0 +1,19 @@
+name: playbook-price-list-update
+description: Shape of Studio playbook 'price-list-update' (phases and gates in order).
+input:
+  query: "playbook:price-list-update"
+expected:
+  tools:
+    - "step:price-list-read"
+    - "step:price-map"
+    - "gate:H"
+    - "step:kb-publish"
+  tool_sequence:
+    - "step:price-list-read"
+    - "step:price-map"
+    - "gate:H"
+    - "step:kb-publish"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

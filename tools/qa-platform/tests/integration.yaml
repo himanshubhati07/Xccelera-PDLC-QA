@@ -1,0 +1,33 @@
+name: playbook-integration
+description: Shape of Studio playbook 'integration' (phases and gates in order).
+input:
+  query: "playbook:integration"
+expected:
+  tools:
+    - "step:api-discovery"
+    - "gate:M"
+    - "step:architecture"
+    - "gate:H"
+    - "step:code-change"
+    - "step:security-review"
+    - "step:test-run"
+    - "gate:R"
+    - "step:deploy"
+  tool_sequence:
+    - "step:api-discovery"
+    - "gate:M"
+    - "step:architecture"
+    - "gate:H"
+    - "step:code-change"
+    - "step:security-review"
+    - "step:test-run"
+    - "gate:R"
+    - "step:test-run"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

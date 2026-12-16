@@ -1,0 +1,21 @@
+name: playbook-datasheet-gap-fill
+description: Shape of Studio playbook 'datasheet-gap-fill' (phases and gates in order).
+input:
+  query: "playbook:datasheet-gap-fill"
+expected:
+  tools:
+    - "step:kb-gaps"
+    - "step:catalog-extract"
+    - "step:spec-normalize"
+    - "gate:H"
+    - "step:kb-publish"
+  tool_sequence:
+    - "step:kb-gaps"
+    - "step:catalog-extract"
+    - "step:spec-normalize"
+    - "gate:H"
+    - "step:kb-publish"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

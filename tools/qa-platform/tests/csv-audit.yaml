@@ -1,0 +1,28 @@
+name: playbook-csv-audit
+description: Shape of Studio playbook 'csv-audit' (phases and gates in order).
+input:
+  query: "playbook:csv-audit"
+expected:
+  tools:
+    - "step:reg-parse"
+    - "step:traceability"
+    - "step:conflict-detect"
+    - "gate:M"
+    - "step:validation-docs"
+    - "gate:H"
+    - "step:security-review"
+    - "step:evidence-pack"
+  tool_sequence:
+    - "step:reg-parse"
+    - "step:traceability"
+    - "step:conflict-detect"
+    - "gate:M"
+    - "step:validation-docs"
+    - "gate:H"
+    - "step:security-review"
+    - "gate:H"
+    - "step:evidence-pack"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

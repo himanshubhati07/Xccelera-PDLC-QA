@@ -1,0 +1,35 @@
+name: playbook-elv-tender
+description: Shape of Studio playbook 'elv-tender' (phases and gates in order).
+input:
+  query: "playbook:elv-tender"
+expected:
+  tools:
+    - "step:tender-intake"
+    - "step:plan-takeoff"
+    - "step:boq-parse"
+    - "step:spec-extract"
+    - "step:tender-reconcile"
+    - "step:vendor-match"
+    - "step:compliance-statement"
+    - "step:system-sizing"
+    - "gate:R"
+    - "step:price-options"
+    - "step:submittal-draft"
+    - "gate:H"
+  tool_sequence:
+    - "step:tender-intake"
+    - "step:plan-takeoff"
+    - "step:boq-parse"
+    - "step:spec-extract"
+    - "step:tender-reconcile"
+    - "step:vendor-match"
+    - "step:compliance-statement"
+    - "step:system-sizing"
+    - "gate:R"
+    - "step:price-options"
+    - "step:submittal-draft"
+    - "gate:H"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

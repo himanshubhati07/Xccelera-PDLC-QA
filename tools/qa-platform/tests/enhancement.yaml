@@ -1,0 +1,39 @@
+name: playbook-enhancement
+description: Shape of Studio playbook 'enhancement' (phases and gates in order).
+input:
+  query: "playbook:enhancement"
+expected:
+  tools:
+    - "step:impact-analysis"
+    - "gate:H"
+    - "step:requirements"
+    - "step:ux-design"
+    - "step:architecture"
+    - "step:sprint-planning"
+    - "step:code-change"
+    - "step:code-review"
+    - "step:test-run"
+    - "gate:R"
+    - "step:deploy"
+  tool_sequence:
+    - "step:impact-analysis"
+    - "gate:H"
+    - "step:requirements"
+    - "gate:H"
+    - "step:ux-design"
+    - "step:architecture"
+    - "gate:H"
+    - "step:sprint-planning"
+    - "gate:H"
+    - "step:code-change"
+    - "step:code-review"
+    - "gate:H"
+    - "step:test-run"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

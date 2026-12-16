@@ -1,0 +1,32 @@
+name: playbook-hotfix
+description: Shape of Studio playbook 'hotfix' (phases and gates in order).
+input:
+  query: "playbook:hotfix"
+expected:
+  tools:
+    - "step:triage"
+    - "gate:M"
+    - "step:root-cause"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "step:backmerge"
+    - "step:postmortem"
+  tool_sequence:
+    - "step:triage"
+    - "gate:M"
+    - "step:root-cause"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+    - "step:backmerge"
+    - "step:postmortem"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

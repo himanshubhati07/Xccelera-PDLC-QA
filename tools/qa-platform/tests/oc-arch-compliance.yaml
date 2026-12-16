@@ -1,0 +1,23 @@
+name: playbook-oc-arch-compliance
+description: Shape of Studio playbook 'oc-arch-compliance' (phases and gates in order).
+input:
+  query: "playbook:oc-arch-compliance"
+expected:
+  tools:
+    - "step:oc-arch-compliance-prd"
+    - "gate:M"
+    - "step:oc-arch-compliance-architecture"
+    - "gate:H"
+    - "step:oc-arch-compliance-compliance"
+  tool_sequence:
+    - "step:oc-arch-compliance-prd"
+    - "gate:M"
+    - "step:oc-arch-compliance-architecture"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-arch-compliance-compliance"
+    - "gate:M"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

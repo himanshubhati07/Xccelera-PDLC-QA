@@ -1,0 +1,37 @@
+name: playbook-reg-change
+description: Shape of Studio playbook 'reg-change' (phases and gates in order).
+input:
+  query: "playbook:reg-change"
+expected:
+  tools:
+    - "step:reg-parse"
+    - "step:control-mapping"
+    - "step:gap-assessment"
+    - "gate:M"
+    - "step:impact-analysis"
+    - "step:requirements"
+    - "gate:H"
+    - "step:code-change"
+    - "step:evidence-collect"
+    - "gate:R"
+    - "wait:cab-meeting"
+    - "step:deploy"
+  tool_sequence:
+    - "step:reg-parse"
+    - "step:control-mapping"
+    - "step:gap-assessment"
+    - "gate:M"
+    - "step:impact-analysis"
+    - "step:requirements"
+    - "gate:H"
+    - "step:code-change"
+    - "step:evidence-collect"
+    - "gate:R"
+    - "gate:M"
+    - "wait:cab-meeting"
+    - "gate:H"
+    - "step:deploy"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

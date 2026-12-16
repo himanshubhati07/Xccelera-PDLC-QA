@@ -1,0 +1,372 @@
+{
+  "metadata": {
+    "test_name": "playbook-access-control-tender",
+    "blessed_at": "2026-12-16T15:29:58.249751",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415183",
+    "start_time": "2026-12-16T15:29:43.665421",
+    "end_time": "2026-12-16T15:29:49.815860",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:tender-intake",
+        "parameters": {
+          "id": "read-tender-documents",
+          "agent": null
+        },
+        "output": "Read tender documents",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:plan-takeoff",
+        "parameters": {
+          "id": "door-takeoff",
+          "agent": null
+        },
+        "output": "Door takeoff",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:boq-parse",
+        "parameters": {
+          "id": "parse-boq",
+          "agent": null
+        },
+        "output": "Parse BOQ",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:vendor-match",
+        "parameters": {
+          "id": "match-vendors",
+          "agent": null
+        },
+        "output": "Match vendors",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:compliance-statement",
+        "parameters": {
+          "id": "compliance-statement",
+          "agent": null
+        },
+        "output": "Compliance statement",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:price-options",
+        "parameters": {
+          "id": "price-options",
+          "agent": null
+        },
+        "output": "Price options",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "vendor-selection-approval",
+          "roles": [
+            "admin"
+          ],
+          "quorum": null,
+          "on_reject": null,
+          "target": null
+        },
+        "output": "Vendor selection approval",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Access control tender: doors + BOQ to compliant offer - Doors, readers, locks and controllers from the drawings and BOQ, matched to the knowledge base and sized per controller; the Admin approves the vendor selection. (version 1, 7 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 6150.439,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "bea995397aea4a63",
+      "root_span_id": "f5129926",
+      "spans": [
+        {
+          "span_id": "f5129926",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:43.665421",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 6150.439,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "bd1e5e9f",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "step:tender-intake",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:tender-intake",
+            "parameters": {
+              "id": "read-tender-documents",
+              "agent": null
+            },
+            "result": "Read tender documents"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "056c4828",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "step:plan-takeoff",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:plan-takeoff",
+            "parameters": {
+              "id": "door-takeoff",
+              "agent": null
+            },
+            "result": "Door takeoff"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6d10e532",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "step:boq-parse",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:boq-parse",
+            "parameters": {
+              "id": "parse-boq",
+              "agent": null
+            },
+            "result": "Parse BOQ"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fad620ac",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "step:vendor-match",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:vendor-match",
+            "parameters": {
+              "id": "match-vendors",
+              "agent": null
+            },
+            "result": "Match vendors"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4e7a5a0c",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "step:compliance-statement",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:compliance-statement",
+            "parameters": {
+              "id": "compliance-statement",
+              "agent": null
+            },
+            "result": "Compliance statement"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "808f58b1",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "step:price-options",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:price-options",
+            "parameters": {
+              "id": "price-options",
+              "agent": null
+            },
+            "result": "Price options"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "88cf21a7",
+          "parent_span_id": null,
+          "trace_id": "bea995397aea4a63",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:49.815860",
+          "end_time": "2026-12-16T15:29:49.815860",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "vendor-selection-approval",
+              "roles": [
+                "admin"
+              ],
+              "quorum": null,
+              "on_reject": null,
+              "target": null
+            },
+            "result": "Vendor selection approval"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:43.665421",
+      "end_time": "2026-12-16T15:29:49.815860",
+      "total_llm_calls": 0,
+      "total_tool_calls": 7,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:tender-intake",
+    "step:plan-takeoff",
+    "step:boq-parse",
+    "step:vendor-match",
+    "step:compliance-statement",
+    "step:price-options",
+    "gate:H"
+  ],
+  "output_hash": "6374dcb2",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

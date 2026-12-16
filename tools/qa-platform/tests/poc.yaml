@@ -1,0 +1,24 @@
+name: playbook-poc
+description: Shape of Studio playbook 'poc' (phases and gates in order).
+input:
+  query: "playbook:poc"
+expected:
+  tools:
+    - "step:requirements"
+    - "gate:H"
+    - "step:prototype"
+    - "step:test-run"
+    - "gate:M"
+    - "step:uat-support"
+  tool_sequence:
+    - "step:requirements"
+    - "gate:H"
+    - "step:prototype"
+    - "step:test-run"
+    - "gate:M"
+    - "step:uat-support"
+    - "gate:H"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

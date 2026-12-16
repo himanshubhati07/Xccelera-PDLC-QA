@@ -1,0 +1,701 @@
+{
+  "metadata": {
+    "test_name": "playbook-data-migration",
+    "blessed_at": "2026-12-16T15:29:58.258734",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415185",
+    "start_time": "2026-12-16T15:29:45.317792",
+    "end_time": "2026-12-16T15:29:52.852341",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:discovery",
+        "parameters": {
+          "id": "source-data-analysis",
+          "agent": null
+        },
+        "output": "Source data analysis",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:data-mapping",
+        "parameters": {
+          "id": "data-mapping",
+          "agent": null
+        },
+        "output": "Data mapping",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "mapping-signed-off",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "data-mapping"
+        },
+        "output": "Mapping signed off?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:data-mapping",
+        "parameters": {
+          "id": "cleansing",
+          "agent": null
+        },
+        "output": "Cleansing plan",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:etl-build",
+        "parameters": {
+          "id": "scripts",
+          "agent": null
+        },
+        "output": "Build migration scripts",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:cutover",
+        "parameters": {
+          "id": "trial-migration",
+          "agent": null
+        },
+        "output": "Trial migration",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:reconcile",
+        "parameters": {
+          "id": "reconciliation",
+          "agent": null
+        },
+        "output": "Reconciliation",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "data-reconciled",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "scripts"
+        },
+        "output": "Data reconciled?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "business-validated",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "scripts"
+        },
+        "output": "Business validated?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "step:cutover",
+        "parameters": {
+          "id": "rehearsal",
+          "agent": null
+        },
+        "output": "Mock cutover rehearsal",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "fits-cutover-window",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "scripts"
+        },
+        "output": "Fits cutover window?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "final-migration",
+          "agent": null
+        },
+        "output": "Final migration",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "go-live-validated",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "scripts"
+        },
+        "output": "Go-live validated?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-13",
+        "step_name": "Step 14",
+        "tool_name": "step:decommission",
+        "parameters": {
+          "id": "archive-legacy-data",
+          "agent": null
+        },
+        "output": "Archive legacy data",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Data migration - Old system to new with full reconciliation, rehearsed on masked copies before a timed cutover. (version 1, 14 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 7534.549,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "61cc53cd6a694cfa",
+      "root_span_id": "1a772199",
+      "spans": [
+        {
+          "span_id": "1a772199",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:45.317792",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 7534.549,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "050c9f99",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:discovery",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:discovery",
+            "parameters": {
+              "id": "source-data-analysis",
+              "agent": null
+            },
+            "result": "Source data analysis"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "63f8ffab",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:data-mapping",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:data-mapping",
+            "parameters": {
+              "id": "data-mapping",
+              "agent": null
+            },
+            "result": "Data mapping"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "83263a63",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "mapping-signed-off",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "data-mapping"
+            },
+            "result": "Mapping signed off?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "1d7ecb79",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:data-mapping",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:data-mapping",
+            "parameters": {
+              "id": "cleansing",
+              "agent": null
+            },
+            "result": "Cleansing plan"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e0a46cba",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:etl-build",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:etl-build",
+            "parameters": {
+              "id": "scripts",
+              "agent": null
+            },
+            "result": "Build migration scripts"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "ba894d95",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:cutover",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cutover",
+            "parameters": {
+              "id": "trial-migration",
+              "agent": null
+            },
+            "result": "Trial migration"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a11407f5",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:reconcile",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:reconcile",
+            "parameters": {
+              "id": "reconciliation",
+              "agent": null
+            },
+            "result": "Reconciliation"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5911c071",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "data-reconciled",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "scripts"
+            },
+            "result": "Data reconciled?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3146a3c8",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "business-validated",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "scripts"
+            },
+            "result": "Business validated?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "51206865",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:cutover",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cutover",
+            "parameters": {
+              "id": "rehearsal",
+              "agent": null
+            },
+            "result": "Mock cutover rehearsal"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0382203b",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "fits-cutover-window",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "scripts"
+            },
+            "result": "Fits cutover window?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c01df6aa",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "final-migration",
+              "agent": null
+            },
+            "result": "Final migration"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "faf3847e",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "go-live-validated",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "scripts"
+            },
+            "result": "Go-live validated?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "dcfdb385",
+          "parent_span_id": null,
+          "trace_id": "61cc53cd6a694cfa",
+          "kind": "tool",
+          "name": "step:decommission",
+          "start_time": "2026-12-16T15:29:52.852341",
+          "end_time": "2026-12-16T15:29:52.852341",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:decommission",
+            "parameters": {
+              "id": "archive-legacy-data",
+              "agent": null
+            },
+            "result": "Archive legacy data"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:45.317792",
+      "end_time": "2026-12-16T15:29:52.853421",
+      "total_llm_calls": 0,
+      "total_tool_calls": 14,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:discovery",
+    "step:data-mapping",
+    "gate:H",
+    "step:data-mapping",
+    "step:etl-build",
+    "step:cutover",
+    "step:reconcile",
+    "gate:R",
+    "gate:H",
+    "step:cutover",
+    "gate:R",
+    "step:deploy",
+    "gate:R",
+    "step:decommission"
+  ],
+  "output_hash": "ca528a18",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

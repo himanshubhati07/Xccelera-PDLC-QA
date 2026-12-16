@@ -1,0 +1,36 @@
+name: playbook-modernization
+description: Shape of Studio playbook 'modernization' (phases and gates in order).
+input:
+  query: "playbook:modernization"
+expected:
+  tools:
+    - "step:discovery"
+    - "step:migration-plan"
+    - "step:estimate"
+    - "gate:H"
+    - "step:architecture"
+    - "step:code-change"
+    - "step:reconcile"
+    - "gate:R"
+    - "step:cutover"
+    - "step:decommission"
+  tool_sequence:
+    - "step:discovery"
+    - "step:migration-plan"
+    - "step:estimate"
+    - "gate:H"
+    - "step:architecture"
+    - "gate:H"
+    - "step:code-change"
+    - "gate:H"
+    - "step:code-change"
+    - "step:reconcile"
+    - "gate:R"
+    - "gate:H"
+    - "step:cutover"
+    - "gate:R"
+    - "step:decommission"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

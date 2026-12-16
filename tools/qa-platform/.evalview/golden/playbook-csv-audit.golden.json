@@ -1,0 +1,474 @@
+{
+  "metadata": {
+    "test_name": "playbook-csv-audit",
+    "blessed_at": "2026-12-16T15:29:58.258734",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415185",
+    "start_time": "2026-12-16T15:29:45.163730",
+    "end_time": "2026-12-16T15:29:52.561440",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:reg-parse",
+        "parameters": {
+          "id": "ingest-findings",
+          "agent": null
+        },
+        "output": "Ingest findings",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:traceability",
+        "parameters": {
+          "id": "trace",
+          "agent": null
+        },
+        "output": "Rebuild traceability matrix",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:conflict-detect",
+        "parameters": {
+          "id": "detect-contradictions",
+          "agent": null
+        },
+        "output": "Detect contradictions",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "gaps-found",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Gaps found?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:validation-docs",
+        "parameters": {
+          "id": "revise",
+          "agent": null
+        },
+        "output": "Revise validation documents",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "qa-ra-e-signature",
+          "roles": [
+            "qara"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "revise"
+        },
+        "output": "QA/RA e-signature",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:security-review",
+        "parameters": {
+          "id": "independent-review",
+          "agent": null
+        },
+        "output": "Independent review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "review-passed",
+          "roles": [
+            "qa"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "trace"
+        },
+        "output": "Review passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:evidence-pack",
+        "parameters": {
+          "id": "publish-validation-package",
+          "agent": null
+        },
+        "output": "Publish validation package",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Clinical Software Validation & Audit Recovery - Start from the audit report. Rebuild the requirement, code and test traceability matrix, flag contradictions, revise validation documents with change history (21 CFR Part 11) and close findings. (version 1, 9 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 7397.71,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "7edc8d3c5bad408b",
+      "root_span_id": "331c6c47",
+      "spans": [
+        {
+          "span_id": "331c6c47",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:45.163730",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 7397.71,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "1b3f3d2e",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "step:reg-parse",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:reg-parse",
+            "parameters": {
+              "id": "ingest-findings",
+              "agent": null
+            },
+            "result": "Ingest findings"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "16b0e2d4",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "step:traceability",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:traceability",
+            "parameters": {
+              "id": "trace",
+              "agent": null
+            },
+            "result": "Rebuild traceability matrix"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c1da6821",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "step:conflict-detect",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:conflict-detect",
+            "parameters": {
+              "id": "detect-contradictions",
+              "agent": null
+            },
+            "result": "Detect contradictions"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8bf5a5c6",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "gaps-found",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Gaps found?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d0f13381",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "step:validation-docs",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:validation-docs",
+            "parameters": {
+              "id": "revise",
+              "agent": null
+            },
+            "result": "Revise validation documents"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "067a7808",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "qa-ra-e-signature",
+              "roles": [
+                "qara"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "revise"
+            },
+            "result": "QA/RA e-signature"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a9a79207",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "step:security-review",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:security-review",
+            "parameters": {
+              "id": "independent-review",
+              "agent": null
+            },
+            "result": "Independent review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5d7b0000",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "review-passed",
+              "roles": [
+                "qa"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "trace"
+            },
+            "result": "Review passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "faca6eb9",
+          "parent_span_id": null,
+          "trace_id": "7edc8d3c5bad408b",
+          "kind": "tool",
+          "name": "step:evidence-pack",
+          "start_time": "2026-12-16T15:29:52.561440",
+          "end_time": "2026-12-16T15:29:52.561440",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:evidence-pack",
+            "parameters": {
+              "id": "publish-validation-package",
+              "agent": null
+            },
+            "result": "Publish validation package"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:45.163730",
+      "end_time": "2026-12-16T15:29:52.561440",
+      "total_llm_calls": 0,
+      "total_tool_calls": 9,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:reg-parse",
+    "step:traceability",
+    "step:conflict-detect",
+    "gate:M",
+    "step:validation-docs",
+    "gate:H",
+    "step:security-review",
+    "gate:H",
+    "step:evidence-pack"
+  ],
+  "output_hash": "89a57d34",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

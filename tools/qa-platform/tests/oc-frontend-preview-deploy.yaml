@@ -1,0 +1,24 @@
+name: playbook-oc-frontend-preview-deploy
+description: Shape of Studio playbook 'oc-frontend-preview-deploy' (phases and gates in order).
+input:
+  query: "playbook:oc-frontend-preview-deploy"
+expected:
+  tools:
+    - "step:oc-web-build"
+    - "step:oc-web-test"
+    - "gate:R"
+    - "gate:H"
+    - "step:oc-vercel-deploy"
+    - "step:oc-newrelic-monitor"
+  tool_sequence:
+    - "step:oc-web-build"
+    - "step:oc-web-test"
+    - "gate:R"
+    - "gate:H"
+    - "step:oc-vercel-deploy"
+    - "step:oc-newrelic-monitor"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

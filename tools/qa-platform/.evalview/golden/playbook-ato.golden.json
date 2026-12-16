@@ -1,0 +1,296 @@
+{
+  "metadata": {
+    "test_name": "playbook-ato",
+    "blessed_at": "2026-12-16T15:29:58.250732",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415183",
+    "start_time": "2026-12-16T15:29:43.901478",
+    "end_time": "2026-12-16T15:29:50.118621",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:triage",
+        "parameters": {
+          "id": "vulnerability-triage",
+          "agent": null
+        },
+        "output": "Vulnerability triage",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:control-mapping",
+        "parameters": {
+          "id": "map-to-nist-800-53",
+          "agent": null
+        },
+        "output": "Map to NIST 800-53",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:validation-docs",
+        "parameters": {
+          "id": "generate-ssp-and-poa-m",
+          "agent": null
+        },
+        "output": "Generate SSP and POA&M",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "isso-review",
+          "roles": [
+            "isso"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "generate-ssp-and-poa-m"
+        },
+        "output": "ISSO review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "authorising-official-decision",
+          "roles": [
+            "ao"
+          ],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Authorising Official decision",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Air-Gapped Vulnerability Triage & ATO - Runs fully on-prem. Import scan results offline, triage, map to NIST 800-53, generate SSP and POA&M updates, then ISSO review and Authorising Official decision. (version 1, 5 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 6217.143,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "5f28181cf7ca4f19",
+      "root_span_id": "d2cc0fd9",
+      "spans": [
+        {
+          "span_id": "d2cc0fd9",
+          "parent_span_id": null,
+          "trace_id": "5f28181cf7ca4f19",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:43.901478",
+          "end_time": "2026-12-16T15:29:50.118621",
+          "duration_ms": 6217.143,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "7efc3281",
+          "parent_span_id": null,
+          "trace_id": "5f28181cf7ca4f19",
+          "kind": "tool",
+          "name": "step:triage",
+          "start_time": "2026-12-16T15:29:50.118621",
+          "end_time": "2026-12-16T15:29:50.118621",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:triage",
+            "parameters": {
+              "id": "vulnerability-triage",
+              "agent": null
+            },
+            "result": "Vulnerability triage"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9acd03ed",
+          "parent_span_id": null,
+          "trace_id": "5f28181cf7ca4f19",
+          "kind": "tool",
+          "name": "step:control-mapping",
+          "start_time": "2026-12-16T15:29:50.118621",
+          "end_time": "2026-12-16T15:29:50.118621",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:control-mapping",
+            "parameters": {
+              "id": "map-to-nist-800-53",
+              "agent": null
+            },
+            "result": "Map to NIST 800-53"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "06a9428f",
+          "parent_span_id": null,
+          "trace_id": "5f28181cf7ca4f19",
+          "kind": "tool",
+          "name": "step:validation-docs",
+          "start_time": "2026-12-16T15:29:50.118621",
+          "end_time": "2026-12-16T15:29:50.118621",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:validation-docs",
+            "parameters": {
+              "id": "generate-ssp-and-poa-m",
+              "agent": null
+            },
+            "result": "Generate SSP and POA&M"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "04bc02bc",
+          "parent_span_id": null,
+          "trace_id": "5f28181cf7ca4f19",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:50.118621",
+          "end_time": "2026-12-16T15:29:50.118621",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "isso-review",
+              "roles": [
+                "isso"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "generate-ssp-and-poa-m"
+            },
+            "result": "ISSO review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4102b796",
+          "parent_span_id": null,
+          "trace_id": "5f28181cf7ca4f19",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:50.118621",
+          "end_time": "2026-12-16T15:29:50.118621",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "authorising-official-decision",
+              "roles": [
+                "ao"
+              ],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Authorising Official decision"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:43.901478",
+      "end_time": "2026-12-16T15:29:50.119615",
+      "total_llm_calls": 0,
+      "total_tool_calls": 5,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:triage",
+    "step:control-mapping",
+    "step:validation-docs",
+    "gate:H",
+    "gate:H"
+  ],
+  "output_hash": "743b3c67",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

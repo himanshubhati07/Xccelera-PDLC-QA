@@ -1,0 +1,243 @@
+{
+  "metadata": {
+    "test_name": "playbook-submittal-reissue",
+    "blessed_at": "2026-12-16T15:30:23.257262",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415222",
+    "start_time": "2026-12-16T15:30:22.729709",
+    "end_time": "2026-12-16T15:30:23.247322",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:tender-intake",
+        "parameters": {
+          "id": "read-the-comments",
+          "agent": null
+        },
+        "output": "Read the comments",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:compliance-statement",
+        "parameters": {
+          "id": "update-compliance-statement",
+          "agent": null
+        },
+        "output": "Update compliance statement",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:submittal-draft",
+        "parameters": {
+          "id": "re-issue-submittal",
+          "agent": null
+        },
+        "output": "Re-issue submittal",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "admin-approval",
+          "roles": [
+            "admin"
+          ],
+          "quorum": null,
+          "on_reject": null,
+          "target": null
+        },
+        "output": "Admin approval",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Technical submittal re-issue after comments - Consultant comments on the technical submittal are answered point by point; the compliance statement and submittal are re-issued after the Admin's approval. (version 1, 4 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 517.6129999999999,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "f06fc720178e4a5c",
+      "root_span_id": "8bf49a82",
+      "spans": [
+        {
+          "span_id": "8bf49a82",
+          "parent_span_id": null,
+          "trace_id": "f06fc720178e4a5c",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:30:22.729709",
+          "end_time": "2026-12-16T15:30:23.247322",
+          "duration_ms": 517.6129999999999,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "b8ee5922",
+          "parent_span_id": null,
+          "trace_id": "f06fc720178e4a5c",
+          "kind": "tool",
+          "name": "step:tender-intake",
+          "start_time": "2026-12-16T15:30:23.247322",
+          "end_time": "2026-12-16T15:30:23.247322",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:tender-intake",
+            "parameters": {
+              "id": "read-the-comments",
+              "agent": null
+            },
+            "result": "Read the comments"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a39d5c46",
+          "parent_span_id": null,
+          "trace_id": "f06fc720178e4a5c",
+          "kind": "tool",
+          "name": "step:compliance-statement",
+          "start_time": "2026-12-16T15:30:23.247322",
+          "end_time": "2026-12-16T15:30:23.247322",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:compliance-statement",
+            "parameters": {
+              "id": "update-compliance-statement",
+              "agent": null
+            },
+            "result": "Update compliance statement"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "ca1bd6dd",
+          "parent_span_id": null,
+          "trace_id": "f06fc720178e4a5c",
+          "kind": "tool",
+          "name": "step:submittal-draft",
+          "start_time": "2026-12-16T15:30:23.247322",
+          "end_time": "2026-12-16T15:30:23.247322",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:submittal-draft",
+            "parameters": {
+              "id": "re-issue-submittal",
+              "agent": null
+            },
+            "result": "Re-issue submittal"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "445a5856",
+          "parent_span_id": null,
+          "trace_id": "f06fc720178e4a5c",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:30:23.247322",
+          "end_time": "2026-12-16T15:30:23.247322",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "admin-approval",
+              "roles": [
+                "admin"
+              ],
+              "quorum": null,
+              "on_reject": null,
+              "target": null
+            },
+            "result": "Admin approval"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:30:22.729709",
+      "end_time": "2026-12-16T15:30:23.247322",
+      "total_llm_calls": 0,
+      "total_tool_calls": 4,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:tender-intake",
+    "step:compliance-statement",
+    "step:submittal-draft",
+    "gate:H"
+  ],
+  "output_hash": "4df3f8ce",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

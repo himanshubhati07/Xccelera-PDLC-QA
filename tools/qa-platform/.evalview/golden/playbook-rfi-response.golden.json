@@ -1,0 +1,329 @@
+{
+  "metadata": {
+    "test_name": "playbook-rfi-response",
+    "blessed_at": "2026-12-16T15:30:21.955706",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415221",
+    "start_time": "2026-12-16T15:30:21.377377",
+    "end_time": "2026-12-16T15:30:21.944651",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:tender-intake",
+        "parameters": {
+          "id": "read-the-reply",
+          "agent": null
+        },
+        "output": "Read the reply",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:spec-extract",
+        "parameters": {
+          "id": "update-requirements",
+          "agent": null
+        },
+        "output": "Update requirements",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:vendor-match",
+        "parameters": {
+          "id": "re-match-affected-lines",
+          "agent": null
+        },
+        "output": "Re-match affected lines",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:system-sizing",
+        "parameters": {
+          "id": "re-size-the-system",
+          "agent": null
+        },
+        "output": "Re-size the system",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:price-options",
+        "parameters": {
+          "id": "re-price-options",
+          "agent": null
+        },
+        "output": "Re-price options",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "vendor-selection-approval",
+          "roles": [
+            "admin"
+          ],
+          "quorum": null,
+          "on_reject": null,
+          "target": null
+        },
+        "output": "Vendor selection approval",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Consultant RFI reply: re-match and re-price - The consultant answers our RFIs (screen size, retention, missing sheets). Only the affected lines are re-matched, re-sized and re-priced; the Admin approves the changed selection. (version 1, 6 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 567.274,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "f7d646ed9f1c40b1",
+      "root_span_id": "85a95127",
+      "spans": [
+        {
+          "span_id": "85a95127",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:30:21.377377",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 567.274,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "71cd9163",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "tool",
+          "name": "step:tender-intake",
+          "start_time": "2026-12-16T15:30:21.944651",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:tender-intake",
+            "parameters": {
+              "id": "read-the-reply",
+              "agent": null
+            },
+            "result": "Read the reply"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "91e569bc",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "tool",
+          "name": "step:spec-extract",
+          "start_time": "2026-12-16T15:30:21.944651",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:spec-extract",
+            "parameters": {
+              "id": "update-requirements",
+              "agent": null
+            },
+            "result": "Update requirements"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "b2d05022",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "tool",
+          "name": "step:vendor-match",
+          "start_time": "2026-12-16T15:30:21.944651",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:vendor-match",
+            "parameters": {
+              "id": "re-match-affected-lines",
+              "agent": null
+            },
+            "result": "Re-match affected lines"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9f246954",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "tool",
+          "name": "step:system-sizing",
+          "start_time": "2026-12-16T15:30:21.944651",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:system-sizing",
+            "parameters": {
+              "id": "re-size-the-system",
+              "agent": null
+            },
+            "result": "Re-size the system"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "dab449bd",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "tool",
+          "name": "step:price-options",
+          "start_time": "2026-12-16T15:30:21.944651",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:price-options",
+            "parameters": {
+              "id": "re-price-options",
+              "agent": null
+            },
+            "result": "Re-price options"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "bc657d7a",
+          "parent_span_id": null,
+          "trace_id": "f7d646ed9f1c40b1",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:30:21.944651",
+          "end_time": "2026-12-16T15:30:21.944651",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "vendor-selection-approval",
+              "roles": [
+                "admin"
+              ],
+              "quorum": null,
+              "on_reject": null,
+              "target": null
+            },
+            "result": "Vendor selection approval"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:30:21.377377",
+      "end_time": "2026-12-16T15:30:21.944651",
+      "total_llm_calls": 0,
+      "total_tool_calls": 6,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:tender-intake",
+    "step:spec-extract",
+    "step:vendor-match",
+    "step:system-sizing",
+    "step:price-options",
+    "gate:H"
+  ],
+  "output_hash": "0646ba65",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

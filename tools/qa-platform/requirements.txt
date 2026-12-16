@@ -1,0 +1,3 @@
+# Installed in its own virtual env, NOT in the main test env.
+evalview==0.9.3
+schemathesis==4.36.2

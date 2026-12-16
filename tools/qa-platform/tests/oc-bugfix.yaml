@@ -1,0 +1,33 @@
+name: playbook-oc-bugfix
+description: Shape of Studio playbook 'oc-bugfix' (phases and gates in order).
+input:
+  query: "playbook:oc-bugfix"
+expected:
+  tools:
+    - "step:oc-bugfix-triage"
+    - "gate:M"
+    - "step:oc-bugfix-build"
+    - "step:oc-bugfix-verify"
+    - "step:oc-bugfix-review"
+    - "gate:H"
+    - "step:oc-bugfix-release"
+    - "step:oc-bugfix-merge"
+  tool_sequence:
+    - "step:oc-bugfix-triage"
+    - "gate:M"
+    - "step:oc-bugfix-build"
+    - "gate:M"
+    - "step:oc-bugfix-verify"
+    - "gate:M"
+    - "step:oc-bugfix-review"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-bugfix-release"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-bugfix-merge"
+    - "gate:M"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

@@ -1,0 +1,286 @@
+{
+  "metadata": {
+    "test_name": "playbook-catalog-refresh",
+    "blessed_at": "2026-12-16T15:29:58.254733",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415184",
+    "start_time": "2026-12-16T15:29:44.528677",
+    "end_time": "2026-12-16T15:29:51.300759",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:catalog-classify",
+        "parameters": {
+          "id": "classify-catalog-pages",
+          "agent": null
+        },
+        "output": "Classify catalog pages",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:catalog-extract",
+        "parameters": {
+          "id": "extract-tables-photos",
+          "agent": null
+        },
+        "output": "Extract tables & photos",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:catalog-diff",
+        "parameters": {
+          "id": "compare-catalog-versions",
+          "agent": null
+        },
+        "output": "Compare catalog versions",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "admin-approves-the-change",
+          "roles": [
+            "admin"
+          ],
+          "quorum": null,
+          "on_reject": null,
+          "target": null
+        },
+        "output": "Admin approves the change",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:kb-publish",
+        "parameters": {
+          "id": "publish-to-knowledge-base",
+          "agent": null
+        },
+        "output": "Publish to knowledge base",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Vendor catalog refresh (new version) - A vendor issues a new product guide. Pages are re-read, new and discontinued models are found, and the Admin approves the change before it replaces the old version. (version 1, 5 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 6772.082,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "1e255bf64d7242ff",
+      "root_span_id": "45a1fae7",
+      "spans": [
+        {
+          "span_id": "45a1fae7",
+          "parent_span_id": null,
+          "trace_id": "1e255bf64d7242ff",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:44.528677",
+          "end_time": "2026-12-16T15:29:51.300759",
+          "duration_ms": 6772.082,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "8ed0cdcf",
+          "parent_span_id": null,
+          "trace_id": "1e255bf64d7242ff",
+          "kind": "tool",
+          "name": "step:catalog-classify",
+          "start_time": "2026-12-16T15:29:51.300759",
+          "end_time": "2026-12-16T15:29:51.300759",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:catalog-classify",
+            "parameters": {
+              "id": "classify-catalog-pages",
+              "agent": null
+            },
+            "result": "Classify catalog pages"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "dab10923",
+          "parent_span_id": null,
+          "trace_id": "1e255bf64d7242ff",
+          "kind": "tool",
+          "name": "step:catalog-extract",
+          "start_time": "2026-12-16T15:29:51.300759",
+          "end_time": "2026-12-16T15:29:51.300759",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:catalog-extract",
+            "parameters": {
+              "id": "extract-tables-photos",
+              "agent": null
+            },
+            "result": "Extract tables & photos"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "79848c28",
+          "parent_span_id": null,
+          "trace_id": "1e255bf64d7242ff",
+          "kind": "tool",
+          "name": "step:catalog-diff",
+          "start_time": "2026-12-16T15:29:51.300759",
+          "end_time": "2026-12-16T15:29:51.300759",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:catalog-diff",
+            "parameters": {
+              "id": "compare-catalog-versions",
+              "agent": null
+            },
+            "result": "Compare catalog versions"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "48dd795a",
+          "parent_span_id": null,
+          "trace_id": "1e255bf64d7242ff",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.300759",
+          "end_time": "2026-12-16T15:29:51.300759",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "admin-approves-the-change",
+              "roles": [
+                "admin"
+              ],
+              "quorum": null,
+              "on_reject": null,
+              "target": null
+            },
+            "result": "Admin approves the change"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "588e531a",
+          "parent_span_id": null,
+          "trace_id": "1e255bf64d7242ff",
+          "kind": "tool",
+          "name": "step:kb-publish",
+          "start_time": "2026-12-16T15:29:51.300759",
+          "end_time": "2026-12-16T15:29:51.300759",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:kb-publish",
+            "parameters": {
+              "id": "publish-to-knowledge-base",
+              "agent": null
+            },
+            "result": "Publish to knowledge base"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:44.528677",
+      "end_time": "2026-12-16T15:29:51.300759",
+      "total_llm_calls": 0,
+      "total_tool_calls": 5,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:catalog-classify",
+    "step:catalog-extract",
+    "step:catalog-diff",
+    "gate:H",
+    "step:kb-publish"
+  ],
+  "output_hash": "cce92d02",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

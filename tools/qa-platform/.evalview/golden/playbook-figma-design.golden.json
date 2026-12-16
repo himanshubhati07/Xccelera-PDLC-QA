@@ -1,0 +1,437 @@
+{
+  "metadata": {
+    "test_name": "playbook-figma-design",
+    "blessed_at": "2026-12-16T15:29:58.266804",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415186",
+    "start_time": "2026-12-16T15:29:46.099792",
+    "end_time": "2026-12-16T15:29:54.338108",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:requirements",
+        "parameters": {
+          "id": "requirement-analysis",
+          "agent": null
+        },
+        "output": "Requirement analysis",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "requirements-complete",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "requirement-analysis"
+        },
+        "output": "Requirements complete?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:ux-design",
+        "parameters": {
+          "id": "wireframes",
+          "agent": null
+        },
+        "output": "Wireframes & user flows",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "flows-approved",
+          "roles": [
+            "ux"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "wireframes"
+        },
+        "output": "Flows approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:ux-design",
+        "parameters": {
+          "id": "visual-design",
+          "agent": null
+        },
+        "output": "Visual design",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "design-qa",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "visual-design"
+        },
+        "output": "Design QA passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "design-approved",
+          "roles": [
+            "ux"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "visual-design"
+        },
+        "output": "Design approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "step:ux-design",
+        "parameters": {
+          "id": "handoff",
+          "agent": null
+        },
+        "output": "Developer handoff",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Figma design - Turn a requirement into reviewed Figma designs: requirement analysis, wireframes, visual design, design QA and developer handoff, with the UI/UX Lead approving flows and final design. (version 1, 8 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 8238.315999999999,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "610131542e9c4846",
+      "root_span_id": "a3da4230",
+      "spans": [
+        {
+          "span_id": "a3da4230",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:46.099792",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 8238.315999999999,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "29d4372c",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "step:requirements",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:requirements",
+            "parameters": {
+              "id": "requirement-analysis",
+              "agent": null
+            },
+            "result": "Requirement analysis"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "2e335496",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "requirements-complete",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "requirement-analysis"
+            },
+            "result": "Requirements complete?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "1d374a63",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "step:ux-design",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:ux-design",
+            "parameters": {
+              "id": "wireframes",
+              "agent": null
+            },
+            "result": "Wireframes & user flows"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "2f43d71e",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "flows-approved",
+              "roles": [
+                "ux"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "wireframes"
+            },
+            "result": "Flows approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6916a99b",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "step:ux-design",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:ux-design",
+            "parameters": {
+              "id": "visual-design",
+              "agent": null
+            },
+            "result": "Visual design"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "716faccd",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "design-qa",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "visual-design"
+            },
+            "result": "Design QA passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "395ad570",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "design-approved",
+              "roles": [
+                "ux"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "visual-design"
+            },
+            "result": "Design approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0fb82755",
+          "parent_span_id": null,
+          "trace_id": "610131542e9c4846",
+          "kind": "tool",
+          "name": "step:ux-design",
+          "start_time": "2026-12-16T15:29:54.338108",
+          "end_time": "2026-12-16T15:29:54.338108",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:ux-design",
+            "parameters": {
+              "id": "handoff",
+              "agent": null
+            },
+            "result": "Developer handoff"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:46.099792",
+      "end_time": "2026-12-16T15:29:54.338108",
+      "total_llm_calls": 0,
+      "total_tool_calls": 8,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:requirements",
+    "gate:M",
+    "step:ux-design",
+    "gate:H",
+    "step:ux-design",
+    "gate:M",
+    "gate:H",
+    "step:ux-design"
+  ],
+  "output_hash": "1fe08d12",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

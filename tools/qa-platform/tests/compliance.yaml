@@ -1,0 +1,33 @@
+name: playbook-compliance
+description: Shape of Studio playbook 'compliance' (phases and gates in order).
+input:
+  query: "playbook:compliance"
+expected:
+  tools:
+    - "step:reg-parse"
+    - "step:gap-assessment"
+    - "gate:M"
+    - "step:requirements"
+    - "gate:H"
+    - "step:code-change"
+    - "step:evidence-collect"
+    - "gate:R"
+    - "step:security-review"
+    - "step:deploy"
+  tool_sequence:
+    - "step:reg-parse"
+    - "step:gap-assessment"
+    - "gate:M"
+    - "step:requirements"
+    - "gate:H"
+    - "step:code-change"
+    - "step:evidence-collect"
+    - "gate:R"
+    - "step:security-review"
+    - "gate:H"
+    - "gate:M"
+    - "step:deploy"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

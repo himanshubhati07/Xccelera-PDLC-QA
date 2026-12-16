@@ -1,0 +1,29 @@
+name: playbook-oc-fullstack-neon-deploy
+description: Shape of Studio playbook 'oc-fullstack-neon-deploy' (phases and gates in order).
+input:
+  query: "playbook:oc-fullstack-neon-deploy"
+expected:
+  tools:
+    - "step:oc-stack-decision"
+    - "gate:H"
+    - "step:oc-fullstack-build"
+    - "step:oc-web-test"
+    - "gate:R"
+    - "step:oc-neon-provision"
+    - "step:oc-vercel-deploy"
+    - "step:oc-newrelic-monitor"
+  tool_sequence:
+    - "step:oc-stack-decision"
+    - "gate:H"
+    - "step:oc-fullstack-build"
+    - "step:oc-web-test"
+    - "gate:R"
+    - "gate:H"
+    - "step:oc-neon-provision"
+    - "step:oc-vercel-deploy"
+    - "step:oc-newrelic-monitor"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

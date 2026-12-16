@@ -1,0 +1,32 @@
+name: playbook-security
+description: Shape of Studio playbook 'security' (phases and gates in order).
+input:
+  query: "playbook:security"
+expected:
+  tools:
+    - "step:vuln-scan"
+    - "gate:M"
+    - "step:impact-analysis"
+    - "step:code-change"
+    - "step:security-review"
+    - "gate:H"
+    - "gate:R"
+    - "step:test-run"
+    - "step:deploy"
+  tool_sequence:
+    - "step:vuln-scan"
+    - "gate:M"
+    - "step:impact-analysis"
+    - "step:code-change"
+    - "step:security-review"
+    - "gate:H"
+    - "step:vuln-scan"
+    - "gate:R"
+    - "step:test-run"
+    - "gate:R"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

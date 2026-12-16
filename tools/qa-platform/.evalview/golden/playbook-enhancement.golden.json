@@ -1,0 +1,892 @@
+{
+  "metadata": {
+    "test_name": "playbook-enhancement",
+    "blessed_at": "2026-12-16T15:29:58.265768",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415185",
+    "start_time": "2026-12-16T15:29:45.943607",
+    "end_time": "2026-12-16T15:29:54.015078",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:impact-analysis",
+        "parameters": {
+          "id": "analyse-request",
+          "agent": null
+        },
+        "output": "Analyse request",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "prioritised",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Prioritised?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:requirements",
+        "parameters": {
+          "id": "refine-user-stories",
+          "agent": null
+        },
+        "output": "PRD & user stories",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "prd-approved",
+          "roles": [
+            "ba",
+            "pm"
+          ],
+          "quorum": {
+            "k": 2,
+            "of": [
+              "ba",
+              "pm"
+            ]
+          },
+          "on_reject": "rerun",
+          "target": "refine-user-stories"
+        },
+        "output": "PRD approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:ux-design",
+        "parameters": {
+          "id": "ux-design-update",
+          "agent": null
+        },
+        "output": "UI/UX design",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:architecture",
+        "parameters": {
+          "id": "design-update",
+          "agent": null
+        },
+        "output": "Design update",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "design-approved",
+          "roles": [
+            "arch",
+            "ux"
+          ],
+          "quorum": {
+            "k": 2,
+            "of": [
+              "arch",
+              "ux"
+            ]
+          },
+          "on_reject": "rerun",
+          "target": "design-update"
+        },
+        "output": "Design approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "step:sprint-planning",
+        "parameters": {
+          "id": "task-sprint-planning",
+          "agent": null
+        },
+        "output": "Task & sprint planning",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "plan-approved",
+          "roles": [
+            "pm"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "task-sprint-planning"
+        },
+        "output": "Plan approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "build",
+          "agent": null
+        },
+        "output": "Development",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "step:code-review",
+        "parameters": {
+          "id": "code-review",
+          "agent": null
+        },
+        "output": "Code review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "review-approved",
+          "roles": [
+            "techlead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "PRs approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "regression-and-qa",
+          "agent": null
+        },
+        "output": "Regression and QA",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-13",
+        "step_name": "Step 14",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Tests passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-14",
+        "step_name": "Step 15",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "po-accepted",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "PO accepted?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-15",
+        "step_name": "Step 16",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "release",
+          "agent": null
+        },
+        "output": "Release",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-16",
+        "step_name": "Step 17",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "release-healthy",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Release healthy?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Enhancement - Adding to or extending existing functionality: PRD, sprint plan with Jira tickets, one PR per task by a developer or the Coding Agent, merged after review. (version 1, 17 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 8071.4710000000005,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "f4e5ad7cf3ad40d5",
+      "root_span_id": "77ccd8c9",
+      "spans": [
+        {
+          "span_id": "77ccd8c9",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:45.943607",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 8071.4710000000005,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "dda17b0e",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:impact-analysis",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:impact-analysis",
+            "parameters": {
+              "id": "analyse-request",
+              "agent": null
+            },
+            "result": "Analyse request"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "40512a45",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "prioritised",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Prioritised?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "72a61038",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:requirements",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:requirements",
+            "parameters": {
+              "id": "refine-user-stories",
+              "agent": null
+            },
+            "result": "PRD & user stories"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e18c0ec2",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "prd-approved",
+              "roles": [
+                "ba",
+                "pm"
+              ],
+              "quorum": {
+                "k": 2,
+                "of": [
+                  "ba",
+                  "pm"
+                ]
+              },
+              "on_reject": "rerun",
+              "target": "refine-user-stories"
+            },
+            "result": "PRD approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "bb9ba3f9",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:ux-design",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:ux-design",
+            "parameters": {
+              "id": "ux-design-update",
+              "agent": null
+            },
+            "result": "UI/UX design"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fe8a2794",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:architecture",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:architecture",
+            "parameters": {
+              "id": "design-update",
+              "agent": null
+            },
+            "result": "Design update"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9dd6d9e7",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "design-approved",
+              "roles": [
+                "arch",
+                "ux"
+              ],
+              "quorum": {
+                "k": 2,
+                "of": [
+                  "arch",
+                  "ux"
+                ]
+              },
+              "on_reject": "rerun",
+              "target": "design-update"
+            },
+            "result": "Design approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e48fbcbd",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:sprint-planning",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:sprint-planning",
+            "parameters": {
+              "id": "task-sprint-planning",
+              "agent": null
+            },
+            "result": "Task & sprint planning"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "1875d8eb",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "plan-approved",
+              "roles": [
+                "pm"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "task-sprint-planning"
+            },
+            "result": "Plan approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0a510496",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "build",
+              "agent": null
+            },
+            "result": "Development"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8c3b803d",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:code-review",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-review",
+            "parameters": {
+              "id": "code-review",
+              "agent": null
+            },
+            "result": "Code review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "47ca669d",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "review-approved",
+              "roles": [
+                "techlead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "PRs approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e7e4fd1c",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "regression-and-qa",
+              "agent": null
+            },
+            "result": "Regression and QA"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "7a2619cc",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Tests passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a4aa3aa9",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "po-accepted",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "PO accepted?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fc241d54",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "release",
+              "agent": null
+            },
+            "result": "Release"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6290583f",
+          "parent_span_id": null,
+          "trace_id": "f4e5ad7cf3ad40d5",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:54.015078",
+          "end_time": "2026-12-16T15:29:54.015078",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "release-healthy",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Release healthy?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:45.943607",
+      "end_time": "2026-12-16T15:29:54.015078",
+      "total_llm_calls": 0,
+      "total_tool_calls": 17,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:impact-analysis",
+    "gate:H",
+    "step:requirements",
+    "gate:H",
+    "step:ux-design",
+    "step:architecture",
+    "gate:H",
+    "step:sprint-planning",
+    "gate:H",
+    "step:code-change",
+    "step:code-review",
+    "gate:H",
+    "step:test-run",
+    "gate:R",
+    "gate:H",
+    "step:deploy",
+    "gate:R"
+  ],
+  "output_hash": "b92fe10c",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

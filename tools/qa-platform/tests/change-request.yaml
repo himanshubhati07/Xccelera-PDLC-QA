@@ -1,0 +1,33 @@
+name: playbook-change-request
+description: Shape of Studio playbook 'change-request' (phases and gates in order).
+input:
+  query: "playbook:change-request"
+expected:
+  tools:
+    - "step:cr-register"
+    - "gate:M"
+    - "step:impact-analysis"
+    - "step:estimate"
+    - "gate:H"
+    - "step:requirements"
+    - "step:code-change"
+    - "gate:R"
+    - "step:deploy"
+  tool_sequence:
+    - "step:cr-register"
+    - "gate:M"
+    - "step:impact-analysis"
+    - "step:estimate"
+    - "gate:H"
+    - "step:cr-register"
+    - "step:requirements"
+    - "gate:H"
+    - "step:code-change"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

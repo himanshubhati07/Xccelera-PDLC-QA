@@ -1,0 +1,34 @@
+name: playbook-data-migration
+description: Shape of Studio playbook 'data-migration' (phases and gates in order).
+input:
+  query: "playbook:data-migration"
+expected:
+  tools:
+    - "step:discovery"
+    - "step:data-mapping"
+    - "gate:H"
+    - "step:etl-build"
+    - "step:cutover"
+    - "step:reconcile"
+    - "gate:R"
+    - "step:deploy"
+    - "step:decommission"
+  tool_sequence:
+    - "step:discovery"
+    - "step:data-mapping"
+    - "gate:H"
+    - "step:data-mapping"
+    - "step:etl-build"
+    - "step:cutover"
+    - "step:reconcile"
+    - "gate:R"
+    - "gate:H"
+    - "step:cutover"
+    - "gate:R"
+    - "step:deploy"
+    - "gate:R"
+    - "step:decommission"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

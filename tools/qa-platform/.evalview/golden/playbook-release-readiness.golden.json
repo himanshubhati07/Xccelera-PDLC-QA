@@ -1,0 +1,488 @@
+{
+  "metadata": {
+    "test_name": "playbook-release-readiness",
+    "blessed_at": "2026-12-16T15:30:20.594772",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415220",
+    "start_time": "2026-12-16T15:30:20.028586",
+    "end_time": "2026-12-16T15:30:20.588788",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:evidence-collect",
+        "parameters": {
+          "id": "collect",
+          "agent": null
+        },
+        "output": "Collect evidence",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:control-mapping",
+        "parameters": {
+          "id": "map-evidence-to-controls",
+          "agent": null
+        },
+        "output": "Map evidence to controls",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:conflict-detect",
+        "parameters": {
+          "id": "detect-conflicts-and-staleness",
+          "agent": null
+        },
+        "output": "Detect conflicts and staleness",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "evidence-complete",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "close-gaps"
+        },
+        "output": "Evidence complete?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:risk-score",
+        "parameters": {
+          "id": "risk-score-the-release",
+          "agent": null
+        },
+        "output": "Risk-score the release",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "risk-within-policy",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Risk within policy?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "go-no-go",
+          "roles": [
+            "compliance",
+            "techlead",
+            "pm"
+          ],
+          "quorum": {
+            "k": 2,
+            "of": [
+              "compliance",
+              "techlead",
+              "pm"
+            ]
+          },
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Go / no-go",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "step:evidence-pack",
+        "parameters": {
+          "id": "publish-evidence-pack",
+          "agent": null
+        },
+        "output": "Publish evidence pack",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:gap-fix",
+        "parameters": {
+          "id": "close-gaps",
+          "agent": null
+        },
+        "output": "Close gaps",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Release Readiness & Compliance-as-Code - Pull evidence from Git, CI, the tracker and the identity provider, map it to SOC 2 / ISO 27001 / EU AI Act controls, flag gaps and conflicts, and end in a go/no-go. (version 1, 9 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 560.202,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "9cb5cfbb3bbb4e8d",
+      "root_span_id": "0e57cb28",
+      "spans": [
+        {
+          "span_id": "0e57cb28",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:30:20.028586",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 560.202,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "847a770b",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "step:evidence-collect",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:evidence-collect",
+            "parameters": {
+              "id": "collect",
+              "agent": null
+            },
+            "result": "Collect evidence"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "85d710ca",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "step:control-mapping",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:control-mapping",
+            "parameters": {
+              "id": "map-evidence-to-controls",
+              "agent": null
+            },
+            "result": "Map evidence to controls"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5ad18af7",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "step:conflict-detect",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:conflict-detect",
+            "parameters": {
+              "id": "detect-conflicts-and-staleness",
+              "agent": null
+            },
+            "result": "Detect conflicts and staleness"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6a32983b",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "evidence-complete",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "close-gaps"
+            },
+            "result": "Evidence complete?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e3a96897",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "step:risk-score",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:risk-score",
+            "parameters": {
+              "id": "risk-score-the-release",
+              "agent": null
+            },
+            "result": "Risk-score the release"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "2d6743d2",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "risk-within-policy",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Risk within policy?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "020d64c1",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "go-no-go",
+              "roles": [
+                "compliance",
+                "techlead",
+                "pm"
+              ],
+              "quorum": {
+                "k": 2,
+                "of": [
+                  "compliance",
+                  "techlead",
+                  "pm"
+                ]
+              },
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Go / no-go"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "b262f2ff",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "step:evidence-pack",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:evidence-pack",
+            "parameters": {
+              "id": "publish-evidence-pack",
+              "agent": null
+            },
+            "result": "Publish evidence pack"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "1404b0e8",
+          "parent_span_id": null,
+          "trace_id": "9cb5cfbb3bbb4e8d",
+          "kind": "tool",
+          "name": "step:gap-fix",
+          "start_time": "2026-12-16T15:30:20.588788",
+          "end_time": "2026-12-16T15:30:20.588788",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:gap-fix",
+            "parameters": {
+              "id": "close-gaps",
+              "agent": null
+            },
+            "result": "Close gaps"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:30:20.028586",
+      "end_time": "2026-12-16T15:30:20.588788",
+      "total_llm_calls": 0,
+      "total_tool_calls": 9,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:evidence-collect",
+    "step:control-mapping",
+    "step:conflict-detect",
+    "gate:M",
+    "step:risk-score",
+    "gate:R",
+    "gate:H",
+    "step:evidence-pack",
+    "step:gap-fix"
+  ],
+  "output_hash": "b1062cd3",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

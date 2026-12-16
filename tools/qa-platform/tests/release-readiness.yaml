@@ -1,0 +1,29 @@
+name: playbook-release-readiness
+description: Shape of Studio playbook 'release-readiness' (phases and gates in order).
+input:
+  query: "playbook:release-readiness"
+expected:
+  tools:
+    - "step:evidence-collect"
+    - "step:control-mapping"
+    - "step:conflict-detect"
+    - "gate:M"
+    - "step:risk-score"
+    - "gate:R"
+    - "gate:H"
+    - "step:evidence-pack"
+    - "step:gap-fix"
+  tool_sequence:
+    - "step:evidence-collect"
+    - "step:control-mapping"
+    - "step:conflict-detect"
+    - "gate:M"
+    - "step:risk-score"
+    - "gate:R"
+    - "gate:H"
+    - "step:evidence-pack"
+    - "step:gap-fix"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

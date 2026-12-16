@@ -1,0 +1,754 @@
+{
+  "metadata": {
+    "test_name": "playbook-cloud-migration",
+    "blessed_at": "2026-12-16T15:29:58.256732",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415184",
+    "start_time": "2026-12-16T15:29:44.848280",
+    "end_time": "2026-12-16T15:29:51.966560",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:discovery",
+        "parameters": {
+          "id": "discovery-and-inventory",
+          "agent": null
+        },
+        "output": "Discovery and inventory",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:migration-plan",
+        "parameters": {
+          "id": "approach-per-app",
+          "agent": null
+        },
+        "output": "Approach per app",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:estimate",
+        "parameters": {
+          "id": "migration-plan-and-estimate",
+          "agent": null
+        },
+        "output": "Migration plan and estimate",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "plan-approved",
+          "roles": [
+            "pm"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "migration-plan-and-estimate"
+        },
+        "output": "Plan approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:env-setup",
+        "parameters": {
+          "id": "landing-zone-setup",
+          "agent": null
+        },
+        "output": "Landing zone setup",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "security-sign-off",
+          "roles": [
+            "sec"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "landing-zone-setup"
+        },
+        "output": "Security sign-off?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:cutover",
+        "parameters": {
+          "id": "pilot-migration",
+          "agent": null
+        },
+        "output": "Pilot migration",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "pilot-successful",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "pilot-migration"
+        },
+        "output": "Pilot successful?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:cutover",
+        "parameters": {
+          "id": "waves",
+          "agent": null
+        },
+        "output": "Migrate in waves",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "testing",
+          "agent": null
+        },
+        "output": "Testing",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "waves"
+        },
+        "output": "Tests passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "cutover-go-no-go",
+          "roles": [
+            "pm"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "waves"
+        },
+        "output": "Cutover go/no-go?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "cutover",
+          "agent": null
+        },
+        "output": "Cutover",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-13",
+        "step_name": "Step 14",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "stable-after-cutover",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "waves"
+        },
+        "output": "Stable after cutover?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-14",
+        "step_name": "Step 15",
+        "tool_name": "step:decommission",
+        "parameters": {
+          "id": "decommission-on-prem",
+          "agent": null
+        },
+        "output": "Decommission on-prem",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Cloud migration - Applications and infrastructure to the cloud app by app, on a secure landing zone, in waves. (version 1, 15 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 7118.280000000001,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "59cbc522020e4583",
+      "root_span_id": "570d210f",
+      "spans": [
+        {
+          "span_id": "570d210f",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:44.848280",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 7118.280000000001,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "da242f2a",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:discovery",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:discovery",
+            "parameters": {
+              "id": "discovery-and-inventory",
+              "agent": null
+            },
+            "result": "Discovery and inventory"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "b0ac3917",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:migration-plan",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:migration-plan",
+            "parameters": {
+              "id": "approach-per-app",
+              "agent": null
+            },
+            "result": "Approach per app"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a8c62f08",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:estimate",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:estimate",
+            "parameters": {
+              "id": "migration-plan-and-estimate",
+              "agent": null
+            },
+            "result": "Migration plan and estimate"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5f758121",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "plan-approved",
+              "roles": [
+                "pm"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "migration-plan-and-estimate"
+            },
+            "result": "Plan approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0243113c",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:env-setup",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:env-setup",
+            "parameters": {
+              "id": "landing-zone-setup",
+              "agent": null
+            },
+            "result": "Landing zone setup"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "72e867e9",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "security-sign-off",
+              "roles": [
+                "sec"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "landing-zone-setup"
+            },
+            "result": "Security sign-off?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6de22a46",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:cutover",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cutover",
+            "parameters": {
+              "id": "pilot-migration",
+              "agent": null
+            },
+            "result": "Pilot migration"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "66e32680",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "pilot-successful",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "pilot-migration"
+            },
+            "result": "Pilot successful?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4c22b683",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:cutover",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cutover",
+            "parameters": {
+              "id": "waves",
+              "agent": null
+            },
+            "result": "Migrate in waves"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8763c8e8",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "testing",
+              "agent": null
+            },
+            "result": "Testing"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5c44dd20",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "waves"
+            },
+            "result": "Tests passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "270f0d88",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "cutover-go-no-go",
+              "roles": [
+                "pm"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "waves"
+            },
+            "result": "Cutover go/no-go?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "06d1d9b8",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "cutover",
+              "agent": null
+            },
+            "result": "Cutover"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c6ed5ab3",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "stable-after-cutover",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "waves"
+            },
+            "result": "Stable after cutover?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e2eb7bee",
+          "parent_span_id": null,
+          "trace_id": "59cbc522020e4583",
+          "kind": "tool",
+          "name": "step:decommission",
+          "start_time": "2026-12-16T15:29:51.966560",
+          "end_time": "2026-12-16T15:29:51.966560",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:decommission",
+            "parameters": {
+              "id": "decommission-on-prem",
+              "agent": null
+            },
+            "result": "Decommission on-prem"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:44.848280",
+      "end_time": "2026-12-16T15:29:51.967541",
+      "total_llm_calls": 0,
+      "total_tool_calls": 15,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:discovery",
+    "step:migration-plan",
+    "step:estimate",
+    "gate:H",
+    "step:env-setup",
+    "gate:H",
+    "step:cutover",
+    "gate:R",
+    "step:cutover",
+    "step:test-run",
+    "gate:R",
+    "gate:H",
+    "step:deploy",
+    "gate:R",
+    "step:decommission"
+  ],
+  "output_hash": "d7a72d6b",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

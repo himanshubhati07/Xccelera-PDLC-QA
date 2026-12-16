@@ -1,0 +1,21 @@
+name: playbook-catalog-refresh
+description: Shape of Studio playbook 'catalog-refresh' (phases and gates in order).
+input:
+  query: "playbook:catalog-refresh"
+expected:
+  tools:
+    - "step:catalog-classify"
+    - "step:catalog-extract"
+    - "step:catalog-diff"
+    - "gate:H"
+    - "step:kb-publish"
+  tool_sequence:
+    - "step:catalog-classify"
+    - "step:catalog-extract"
+    - "step:catalog-diff"
+    - "gate:H"
+    - "step:kb-publish"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

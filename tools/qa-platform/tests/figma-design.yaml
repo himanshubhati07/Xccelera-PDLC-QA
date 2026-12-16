@@ -1,0 +1,23 @@
+name: playbook-figma-design
+description: Shape of Studio playbook 'figma-design' (phases and gates in order).
+input:
+  query: "playbook:figma-design"
+expected:
+  tools:
+    - "step:requirements"
+    - "gate:M"
+    - "step:ux-design"
+    - "gate:H"
+  tool_sequence:
+    - "step:requirements"
+    - "gate:M"
+    - "step:ux-design"
+    - "gate:H"
+    - "step:ux-design"
+    - "gate:M"
+    - "gate:H"
+    - "step:ux-design"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

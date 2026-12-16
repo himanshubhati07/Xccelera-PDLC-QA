@@ -1,0 +1,664 @@
+{
+  "metadata": {
+    "test_name": "playbook-integration",
+    "blessed_at": "2026-12-16T15:29:58.272385",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415186",
+    "start_time": "2026-12-16T15:29:46.741428",
+    "end_time": "2026-12-16T15:29:55.401093",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:api-discovery",
+        "parameters": {
+          "id": "discover-apis-contracts",
+          "agent": null
+        },
+        "output": "Discover APIs, contracts",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "feasible",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Feasible?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:architecture",
+        "parameters": {
+          "id": "interface-design",
+          "agent": null
+        },
+        "output": "Interface design",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "both-sides-agree",
+          "roles": [
+            "arch"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "interface-design"
+        },
+        "output": "Both sides agree?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "build-connectors",
+          "agent": null
+        },
+        "output": "Build connectors",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:security-review",
+        "parameters": {
+          "id": "security-review",
+          "agent": null
+        },
+        "output": "Security review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "test-in-sandbox",
+          "agent": null
+        },
+        "output": "Test in sandbox",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "sandbox-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-connectors"
+        },
+        "output": "Sandbox passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "e2e",
+          "agent": null
+        },
+        "output": "End-to-end testing",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "e2e-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-connectors"
+        },
+        "output": "E2E passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "partner-certified",
+          "roles": [
+            "pm"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-connectors"
+        },
+        "output": "Partner certified?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "go-live",
+          "agent": null
+        },
+        "output": "Go-live",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "live-traffic-healthy",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-connectors"
+        },
+        "output": "Live traffic healthy?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Integration - Connect third-party systems, partners or vendors: payments, core banking, EHR via HL7/FHIR. (version 1, 13 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 8659.665,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "535fb463bb004c96",
+      "root_span_id": "c379c6c2",
+      "spans": [
+        {
+          "span_id": "c379c6c2",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:46.741428",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 8659.665,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "da6f05ac",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:api-discovery",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:api-discovery",
+            "parameters": {
+              "id": "discover-apis-contracts",
+              "agent": null
+            },
+            "result": "Discover APIs, contracts"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "79b90f43",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "feasible",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Feasible?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0ab50206",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:architecture",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:architecture",
+            "parameters": {
+              "id": "interface-design",
+              "agent": null
+            },
+            "result": "Interface design"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f035db43",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "both-sides-agree",
+              "roles": [
+                "arch"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "interface-design"
+            },
+            "result": "Both sides agree?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8f984912",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "build-connectors",
+              "agent": null
+            },
+            "result": "Build connectors"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f2342e7b",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:security-review",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:security-review",
+            "parameters": {
+              "id": "security-review",
+              "agent": null
+            },
+            "result": "Security review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e576cc57",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "test-in-sandbox",
+              "agent": null
+            },
+            "result": "Test in sandbox"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "86c8a455",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "sandbox-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-connectors"
+            },
+            "result": "Sandbox passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3bd5fe66",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "e2e",
+              "agent": null
+            },
+            "result": "End-to-end testing"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f039c640",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "e2e-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-connectors"
+            },
+            "result": "E2E passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "db35b8d4",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "partner-certified",
+              "roles": [
+                "pm"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-connectors"
+            },
+            "result": "Partner certified?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9403ed61",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "go-live",
+              "agent": null
+            },
+            "result": "Go-live"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "04716b8e",
+          "parent_span_id": null,
+          "trace_id": "535fb463bb004c96",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:55.401093",
+          "end_time": "2026-12-16T15:29:55.401093",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "live-traffic-healthy",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-connectors"
+            },
+            "result": "Live traffic healthy?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:46.741428",
+      "end_time": "2026-12-16T15:29:55.401093",
+      "total_llm_calls": 0,
+      "total_tool_calls": 13,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:api-discovery",
+    "gate:M",
+    "step:architecture",
+    "gate:H",
+    "step:code-change",
+    "step:security-review",
+    "step:test-run",
+    "gate:R",
+    "step:test-run",
+    "gate:R",
+    "gate:H",
+    "step:deploy",
+    "gate:R"
+  ],
+  "output_hash": "8b32bdaa",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

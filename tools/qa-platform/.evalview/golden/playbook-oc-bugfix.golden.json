@@ -1,0 +1,719 @@
+{
+  "metadata": {
+    "test_name": "playbook-oc-bugfix",
+    "blessed_at": "2026-12-16T15:29:58.276382",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415187",
+    "start_time": "2026-12-16T15:29:47.238122",
+    "end_time": "2026-12-16T15:29:56.374773",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:oc-bugfix-triage",
+        "parameters": {
+          "id": "triage",
+          "agent": null
+        },
+        "output": "Triage",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "triage-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "triage"
+        },
+        "output": "Triage passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:oc-bugfix-build",
+        "parameters": {
+          "id": "build",
+          "agent": null
+        },
+        "output": "Build",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "build-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Build passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:oc-bugfix-verify",
+        "parameters": {
+          "id": "verify",
+          "agent": null
+        },
+        "output": "Verify",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "verify-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "verify"
+        },
+        "output": "Verify passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:oc-bugfix-review",
+        "parameters": {
+          "id": "review",
+          "agent": null
+        },
+        "output": "Review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "review-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "review"
+        },
+        "output": "Review passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-release",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "review"
+        },
+        "output": "Approve before release?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "step:oc-bugfix-release",
+        "parameters": {
+          "id": "release",
+          "agent": null
+        },
+        "output": "Release",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "release-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "release"
+        },
+        "output": "Release passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-merge",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "release"
+        },
+        "output": "Approve before merge?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "step:oc-bugfix-merge",
+        "parameters": {
+          "id": "merge",
+          "agent": null
+        },
+        "output": "Merge",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-13",
+        "step_name": "Step 14",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "merge-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "merge"
+        },
+        "output": "Merge passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Bugfix (opencode harness) - Bug fix from a Jira key. No PRD or design unless the fix changes the data model or an API contract; in that case return needs_human so a person can switch to the feature playbook. (version 2, 14 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 9136.651,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "71d6c458ec714bfe",
+      "root_span_id": "8b3d4aa1",
+      "spans": [
+        {
+          "span_id": "8b3d4aa1",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:47.238122",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 9136.651,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "614b8971",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "step:oc-bugfix-triage",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-bugfix-triage",
+            "parameters": {
+              "id": "triage",
+              "agent": null
+            },
+            "result": "Triage"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4fe7c580",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "triage-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "triage"
+            },
+            "result": "Triage passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0fe55077",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "step:oc-bugfix-build",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-bugfix-build",
+            "parameters": {
+              "id": "build",
+              "agent": null
+            },
+            "result": "Build"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f9efe4ed",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "build-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Build passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c59937dd",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "step:oc-bugfix-verify",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-bugfix-verify",
+            "parameters": {
+              "id": "verify",
+              "agent": null
+            },
+            "result": "Verify"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3843fde9",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "verify-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "verify"
+            },
+            "result": "Verify passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4a9dd3ed",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "step:oc-bugfix-review",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-bugfix-review",
+            "parameters": {
+              "id": "review",
+              "agent": null
+            },
+            "result": "Review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "130ce62e",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "review-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "review"
+            },
+            "result": "Review passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6c6d7436",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-release",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "review"
+            },
+            "result": "Approve before release?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c5f18edf",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "step:oc-bugfix-release",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-bugfix-release",
+            "parameters": {
+              "id": "release",
+              "agent": null
+            },
+            "result": "Release"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "aa3e9a0e",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "release-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "release"
+            },
+            "result": "Release passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "2b36a436",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-merge",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "release"
+            },
+            "result": "Approve before merge?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "1bfba4c5",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "step:oc-bugfix-merge",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-bugfix-merge",
+            "parameters": {
+              "id": "merge",
+              "agent": null
+            },
+            "result": "Merge"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "329d946d",
+          "parent_span_id": null,
+          "trace_id": "71d6c458ec714bfe",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.374773",
+          "end_time": "2026-12-16T15:29:56.374773",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "merge-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "merge"
+            },
+            "result": "Merge passed?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:47.238122",
+      "end_time": "2026-12-16T15:29:56.374773",
+      "total_llm_calls": 0,
+      "total_tool_calls": 14,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:oc-bugfix-triage",
+    "gate:M",
+    "step:oc-bugfix-build",
+    "gate:M",
+    "step:oc-bugfix-verify",
+    "gate:M",
+    "step:oc-bugfix-review",
+    "gate:M",
+    "gate:H",
+    "step:oc-bugfix-release",
+    "gate:M",
+    "gate:H",
+    "step:oc-bugfix-merge",
+    "gate:M"
+  ],
+  "output_hash": "cf2ebbcf",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

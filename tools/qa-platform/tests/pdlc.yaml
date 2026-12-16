@@ -1,0 +1,46 @@
+name: playbook-pdlc
+description: Shape of Studio playbook 'pdlc' (phases and gates in order).
+input:
+  query: "playbook:pdlc"
+expected:
+  tools:
+    - "step:discovery"
+    - "gate:H"
+    - "step:requirements"
+    - "step:architecture"
+    - "step:ux-design"
+    - "step:env-setup"
+    - "step:sprint-planning"
+    - "step:code-change"
+    - "step:code-review"
+    - "step:test-run"
+    - "step:security-review"
+    - "step:deploy"
+    - "gate:R"
+  tool_sequence:
+    - "step:discovery"
+    - "gate:H"
+    - "step:requirements"
+    - "gate:H"
+    - "step:architecture"
+    - "gate:H"
+    - "step:ux-design"
+    - "gate:H"
+    - "step:env-setup"
+    - "gate:H"
+    - "step:sprint-planning"
+    - "gate:H"
+    - "step:code-change"
+    - "step:code-review"
+    - "gate:H"
+    - "step:test-run"
+    - "gate:H"
+    - "step:security-review"
+    - "gate:H"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

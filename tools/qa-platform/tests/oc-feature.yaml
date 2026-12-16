@@ -1,0 +1,41 @@
+name: playbook-oc-feature
+description: Shape of Studio playbook 'oc-feature' (phases and gates in order).
+input:
+  query: "playbook:oc-feature"
+expected:
+  tools:
+    - "step:oc-feature-discover"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-feature-design"
+    - "step:oc-feature-build"
+    - "step:oc-feature-verify"
+    - "step:oc-feature-review"
+    - "step:oc-feature-release"
+    - "step:oc-feature-deploy"
+    - "step:oc-feature-merge"
+  tool_sequence:
+    - "step:oc-feature-discover"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-feature-design"
+    - "gate:M"
+    - "step:oc-feature-build"
+    - "gate:M"
+    - "step:oc-feature-verify"
+    - "gate:M"
+    - "step:oc-feature-review"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-feature-release"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-feature-deploy"
+    - "gate:M"
+    - "gate:H"
+    - "step:oc-feature-merge"
+    - "gate:M"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

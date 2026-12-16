@@ -1,0 +1,388 @@
+{
+  "metadata": {
+    "test_name": "playbook-poc",
+    "blessed_at": "2026-12-16T15:29:58.283381",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415188",
+    "start_time": "2026-12-16T15:29:48.030016",
+    "end_time": "2026-12-16T15:29:57.996242",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:requirements",
+        "parameters": {
+          "id": "define-success-criteria",
+          "agent": null
+        },
+        "output": "Define success criteria",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "criteria-agreed",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "define-success-criteria"
+        },
+        "output": "Criteria agreed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:prototype",
+        "parameters": {
+          "id": "build-prototype",
+          "agent": null
+        },
+        "output": "Build prototype",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "evaluate-results",
+          "agent": null
+        },
+        "output": "Evaluate results",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "criteria-met",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Criteria met?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:uat-support",
+        "parameters": {
+          "id": "demo-to-stakeholders",
+          "agent": null
+        },
+        "output": "Demo to stakeholders",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "go-ahead",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Go ahead?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "POC / spike - A short, time-boxed experiment to test feasibility. Code is usually thrown away. (version 1, 7 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 9966.226,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "5091a8fef4504ade",
+      "root_span_id": "925bc113",
+      "spans": [
+        {
+          "span_id": "925bc113",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:48.030016",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 9966.226,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "98c541c4",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "step:requirements",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:requirements",
+            "parameters": {
+              "id": "define-success-criteria",
+              "agent": null
+            },
+            "result": "Define success criteria"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "dbec9b98",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "criteria-agreed",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "define-success-criteria"
+            },
+            "result": "Criteria agreed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d15e2153",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "step:prototype",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:prototype",
+            "parameters": {
+              "id": "build-prototype",
+              "agent": null
+            },
+            "result": "Build prototype"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "70654a16",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "evaluate-results",
+              "agent": null
+            },
+            "result": "Evaluate results"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8a3cc22c",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "criteria-met",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Criteria met?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6343bdfe",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "step:uat-support",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:uat-support",
+            "parameters": {
+              "id": "demo-to-stakeholders",
+              "agent": null
+            },
+            "result": "Demo to stakeholders"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fbe15c94",
+          "parent_span_id": null,
+          "trace_id": "5091a8fef4504ade",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:57.996242",
+          "end_time": "2026-12-16T15:29:57.996242",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "go-ahead",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Go ahead?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:48.030016",
+      "end_time": "2026-12-16T15:29:57.996242",
+      "total_llm_calls": 0,
+      "total_tool_calls": 7,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:requirements",
+    "gate:H",
+    "step:prototype",
+    "step:test-run",
+    "gate:M",
+    "step:uat-support",
+    "gate:H"
+  ],
+  "output_hash": "fcd3d775",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

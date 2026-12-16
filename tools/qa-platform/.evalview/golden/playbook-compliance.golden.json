@@ -1,0 +1,615 @@
+{
+  "metadata": {
+    "test_name": "playbook-compliance",
+    "blessed_at": "2026-12-16T15:29:58.257733",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415185",
+    "start_time": "2026-12-16T15:29:45.009913",
+    "end_time": "2026-12-16T15:29:52.272051",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:reg-parse",
+        "parameters": {
+          "id": "interpret-regulation",
+          "agent": null
+        },
+        "output": "Interpret regulation",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:gap-assessment",
+        "parameters": {
+          "id": "gap-assessment",
+          "agent": null
+        },
+        "output": "Gap assessment",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "gaps-to-close",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Gaps to close?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:requirements",
+        "parameters": {
+          "id": "requirements-and-controls",
+          "agent": null
+        },
+        "output": "Requirements and controls",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "compliance-sign-off",
+          "roles": [
+            "compliance"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "requirements-and-controls"
+        },
+        "output": "Compliance sign-off?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "build-controls",
+          "agent": null
+        },
+        "output": "Build controls",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:evidence-collect",
+        "parameters": {
+          "id": "test-and-collect-evidence",
+          "agent": null
+        },
+        "output": "Test and collect evidence",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "controls-effective",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-controls"
+        },
+        "output": "Controls effective?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:security-review",
+        "parameters": {
+          "id": "independent-review",
+          "agent": null
+        },
+        "output": "Independent review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "review-passed",
+          "roles": [
+            "compliance"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-controls"
+        },
+        "output": "Review passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "on-track-for-deadline",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "On track for deadline?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "release-by-deadline",
+          "agent": null
+        },
+        "output": "Release by deadline",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Compliance / regulatory - Changes driven by a regulation or audit finding; every requirement traces to the rule. (version 1, 12 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 7262.138,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "1d80ce1ed0ff465f",
+      "root_span_id": "b5103fcb",
+      "spans": [
+        {
+          "span_id": "b5103fcb",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:45.009913",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 7262.138,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "09c016e4",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:reg-parse",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:reg-parse",
+            "parameters": {
+              "id": "interpret-regulation",
+              "agent": null
+            },
+            "result": "Interpret regulation"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "47c6eb18",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:gap-assessment",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:gap-assessment",
+            "parameters": {
+              "id": "gap-assessment",
+              "agent": null
+            },
+            "result": "Gap assessment"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fd1b1448",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "gaps-to-close",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Gaps to close?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "de3bad37",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:requirements",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:requirements",
+            "parameters": {
+              "id": "requirements-and-controls",
+              "agent": null
+            },
+            "result": "Requirements and controls"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "26147449",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "compliance-sign-off",
+              "roles": [
+                "compliance"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "requirements-and-controls"
+            },
+            "result": "Compliance sign-off?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9a91f483",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "build-controls",
+              "agent": null
+            },
+            "result": "Build controls"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9d3f33ee",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:evidence-collect",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:evidence-collect",
+            "parameters": {
+              "id": "test-and-collect-evidence",
+              "agent": null
+            },
+            "result": "Test and collect evidence"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a9eda012",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "controls-effective",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-controls"
+            },
+            "result": "Controls effective?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e22d2097",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:security-review",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:security-review",
+            "parameters": {
+              "id": "independent-review",
+              "agent": null
+            },
+            "result": "Independent review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "ad399eab",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "review-passed",
+              "roles": [
+                "compliance"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-controls"
+            },
+            "result": "Review passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9e038533",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "on-track-for-deadline",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "On track for deadline?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f9e22428",
+          "parent_span_id": null,
+          "trace_id": "1d80ce1ed0ff465f",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:52.272051",
+          "end_time": "2026-12-16T15:29:52.272051",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "release-by-deadline",
+              "agent": null
+            },
+            "result": "Release by deadline"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:45.009913",
+      "end_time": "2026-12-16T15:29:52.272051",
+      "total_llm_calls": 0,
+      "total_tool_calls": 12,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:reg-parse",
+    "step:gap-assessment",
+    "gate:M",
+    "step:requirements",
+    "gate:H",
+    "step:code-change",
+    "step:evidence-collect",
+    "gate:R",
+    "step:security-review",
+    "gate:H",
+    "gate:M",
+    "step:deploy"
+  ],
+  "output_hash": "08893f8e",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

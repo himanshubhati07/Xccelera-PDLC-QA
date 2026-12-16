@@ -1,0 +1,36 @@
+name: playbook-rearch
+description: Shape of Studio playbook 'rearch' (phases and gates in order).
+input:
+  query: "playbook:rearch"
+expected:
+  tools:
+    - "step:discovery"
+    - "step:architecture"
+    - "gate:H"
+    - "step:estimate"
+    - "step:env-setup"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "step:reconcile"
+    - "step:deploy"
+  tool_sequence:
+    - "step:discovery"
+    - "step:architecture"
+    - "gate:H"
+    - "step:estimate"
+    - "gate:H"
+    - "step:env-setup"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "step:code-change"
+    - "step:reconcile"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

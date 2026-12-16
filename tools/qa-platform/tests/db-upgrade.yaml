@@ -1,0 +1,32 @@
+name: playbook-db-upgrade
+description: Shape of Studio playbook 'db-upgrade' (phases and gates in order).
+input:
+  query: "playbook:db-upgrade"
+expected:
+  tools:
+    - "step:discovery"
+    - "step:migration-plan"
+    - "gate:H"
+    - "step:env-setup"
+    - "step:code-change"
+    - "step:perf-test"
+    - "gate:R"
+    - "step:cutover"
+    - "step:deploy"
+  tool_sequence:
+    - "step:discovery"
+    - "step:migration-plan"
+    - "gate:H"
+    - "step:env-setup"
+    - "step:code-change"
+    - "step:perf-test"
+    - "gate:R"
+    - "step:cutover"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+    - "step:perf-test"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

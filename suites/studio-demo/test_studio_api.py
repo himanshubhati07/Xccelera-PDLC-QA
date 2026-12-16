@@ -334,6 +334,25 @@ def test_playbook_detail_matches_its_summary(get):
         assert d["key"] == p["key"] and d["published"]["name"] == p["name"], f"{p['key']}: detail differs from the list"
 
 
+@pytest.mark.p1
+@pytest.mark.functional
+@pytest.mark.tc("TC-STU-PLB-004")
+def test_every_playbook_step_uses_a_real_skill_and_every_human_gate_has_roles(get):
+    skills = {s["key"] for s in get("/skills")}
+    problems = []
+    for p in get("/playbooks"):
+        pub = get(f"/playbooks/{p['key']}").get("published")
+        if not pub:
+            continue
+        flow = get(f"/playbooks/{p['key']}/versions/{pub['version']}")["flow"]
+        for n in flow["nodes"]:
+            if n["type"] == "step" and n.get("skill_key") not in skills:
+                problems.append(f"{p['key']}: step '{n['id']}' uses skill '{n.get('skill_key')}' which does not exist")
+            if n["type"] == "gate" and n.get("kind") == "H" and not n.get("roles"):
+                problems.append(f"{p['key']}: human gate '{n['id']}' has no approver role")
+    assert not problems, "; ".join(problems)
+
+
 @pytest.mark.p2
 @pytest.mark.data_consistency
 @pytest.mark.tc("TC-STU-MOD-001")
@@ -374,6 +393,15 @@ def test_audit_log_entries_are_complete_and_newest_first(get):
         actor = e.get("actor") or {}                       # "actor" can be null for system events
         assert e.get("action") and actor.get("email"), (
             f"audit entry {e.get('id')} (action: {e.get('action')}) has no actor e-mail, actor value is {e.get('actor')!r}")
+
+
+@pytest.mark.p2
+@pytest.mark.validation
+@pytest.mark.tc("TC-STU-AUD-002")
+@pytest.mark.xfail(reason="Known issue: a negative limit makes the audit log return HTTP 500 instead of a 422 validation error.", strict=False)
+def test_audit_log_rejects_a_negative_limit_with_a_validation_error(token):
+    status, body, _ = call("GET", "/audit?limit=-1", token)
+    assert status == 422, f"GET /audit?limit=-1 returned HTTP {status} (expected 422): {str(body)[:120]}"
 
 
 # ----------------------------------------------------------------------------------------------- security

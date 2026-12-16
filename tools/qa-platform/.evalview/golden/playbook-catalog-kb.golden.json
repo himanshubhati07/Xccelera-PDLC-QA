@@ -1,0 +1,286 @@
+{
+  "metadata": {
+    "test_name": "playbook-catalog-kb",
+    "blessed_at": "2026-12-16T15:29:58.253731",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415184",
+    "start_time": "2026-12-16T15:29:44.369573",
+    "end_time": "2026-12-16T15:29:50.994170",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:catalog-classify",
+        "parameters": {
+          "id": "classify",
+          "agent": null
+        },
+        "output": "Classify catalog pages",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:catalog-extract",
+        "parameters": {
+          "id": "extract",
+          "agent": null
+        },
+        "output": "Extract tables & photos",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:spec-normalize",
+        "parameters": {
+          "id": "normalize",
+          "agent": null
+        },
+        "output": "Normalize specs",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "kb-gate",
+          "roles": [
+            "admin"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "extract"
+        },
+        "output": "Catalog admin review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:kb-publish",
+        "parameters": {
+          "id": "publish",
+          "agent": null
+        },
+        "output": "Publish to knowledge base",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Vendor catalog to knowledge base - A catalog admin uploads a vendor product guide. Agents render every page, extract spec tables and product photos, normalize the values and publish them to the knowledge base the tender playbook matches against. (version 1, 5 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 6624.597,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "350d7f4264d74c9b",
+      "root_span_id": "fb29148e",
+      "spans": [
+        {
+          "span_id": "fb29148e",
+          "parent_span_id": null,
+          "trace_id": "350d7f4264d74c9b",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:44.369573",
+          "end_time": "2026-12-16T15:29:50.994170",
+          "duration_ms": 6624.597,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "6723d774",
+          "parent_span_id": null,
+          "trace_id": "350d7f4264d74c9b",
+          "kind": "tool",
+          "name": "step:catalog-classify",
+          "start_time": "2026-12-16T15:29:50.994170",
+          "end_time": "2026-12-16T15:29:50.994170",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:catalog-classify",
+            "parameters": {
+              "id": "classify",
+              "agent": null
+            },
+            "result": "Classify catalog pages"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "fceb3e8d",
+          "parent_span_id": null,
+          "trace_id": "350d7f4264d74c9b",
+          "kind": "tool",
+          "name": "step:catalog-extract",
+          "start_time": "2026-12-16T15:29:50.994170",
+          "end_time": "2026-12-16T15:29:50.994170",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:catalog-extract",
+            "parameters": {
+              "id": "extract",
+              "agent": null
+            },
+            "result": "Extract tables & photos"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "67596ff1",
+          "parent_span_id": null,
+          "trace_id": "350d7f4264d74c9b",
+          "kind": "tool",
+          "name": "step:spec-normalize",
+          "start_time": "2026-12-16T15:29:50.994170",
+          "end_time": "2026-12-16T15:29:50.994170",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:spec-normalize",
+            "parameters": {
+              "id": "normalize",
+              "agent": null
+            },
+            "result": "Normalize specs"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "7718aa39",
+          "parent_span_id": null,
+          "trace_id": "350d7f4264d74c9b",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:50.994170",
+          "end_time": "2026-12-16T15:29:50.994170",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "kb-gate",
+              "roles": [
+                "admin"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "extract"
+            },
+            "result": "Catalog admin review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c260681d",
+          "parent_span_id": null,
+          "trace_id": "350d7f4264d74c9b",
+          "kind": "tool",
+          "name": "step:kb-publish",
+          "start_time": "2026-12-16T15:29:50.994170",
+          "end_time": "2026-12-16T15:29:50.994170",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:kb-publish",
+            "parameters": {
+              "id": "publish",
+              "agent": null
+            },
+            "result": "Publish to knowledge base"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:44.369573",
+      "end_time": "2026-12-16T15:29:50.995170",
+      "total_llm_calls": 0,
+      "total_tool_calls": 5,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:catalog-classify",
+    "step:catalog-extract",
+    "step:spec-normalize",
+    "gate:H",
+    "step:kb-publish"
+  ],
+  "output_hash": "fe777e92",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

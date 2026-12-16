@@ -1,0 +1,38 @@
+name: playbook-brownfield
+description: Shape of Studio playbook 'brownfield' (phases and gates in order).
+input:
+  query: "playbook:brownfield"
+expected:
+  tools:
+    - "step:discovery"
+    - "step:impact-analysis"
+    - "gate:H"
+    - "step:requirements"
+    - "step:architecture"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "step:uat-support"
+    - "wait:cab-meeting"
+    - "step:deploy"
+  tool_sequence:
+    - "step:discovery"
+    - "step:impact-analysis"
+    - "gate:H"
+    - "step:requirements"
+    - "gate:H"
+    - "step:architecture"
+    - "gate:H"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "step:uat-support"
+    - "gate:H"
+    - "wait:cab-meeting"
+    - "gate:H"
+    - "step:deploy"
+    - "gate:R"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

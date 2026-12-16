@@ -1,0 +1,34 @@
+name: playbook-bugfix
+description: Shape of Studio playbook 'bugfix' (phases and gates in order).
+input:
+  query: "playbook:bugfix"
+expected:
+  tools:
+    - "step:triage"
+    - "gate:M"
+    - "step:reproduce"
+    - "gate:R"
+    - "step:root-cause"
+    - "step:code-change"
+    - "step:code-review"
+    - "gate:H"
+    - "step:test-run"
+    - "step:deploy"
+  tool_sequence:
+    - "step:triage"
+    - "gate:M"
+    - "step:reproduce"
+    - "gate:R"
+    - "step:root-cause"
+    - "step:code-change"
+    - "step:code-review"
+    - "gate:H"
+    - "step:test-run"
+    - "gate:H"
+    - "step:test-run"
+    - "gate:R"
+    - "step:deploy"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

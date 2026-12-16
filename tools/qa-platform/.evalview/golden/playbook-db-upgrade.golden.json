@@ -1,0 +1,609 @@
+{
+  "metadata": {
+    "test_name": "playbook-db-upgrade",
+    "blessed_at": "2026-12-16T15:29:58.263248",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415185",
+    "start_time": "2026-12-16T15:29:45.625899",
+    "end_time": "2026-12-16T15:29:53.425973",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:discovery",
+        "parameters": {
+          "id": "assess-compatibility",
+          "agent": null
+        },
+        "output": "Assess compatibility",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:migration-plan",
+        "parameters": {
+          "id": "upgrade-plan-and-estimate",
+          "agent": null
+        },
+        "output": "Upgrade plan and estimate",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "plan-approved",
+          "roles": [
+            "pm"
+          ],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Plan approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:env-setup",
+        "parameters": {
+          "id": "upgrade-test-environment",
+          "agent": null
+        },
+        "output": "Upgrade test environment",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "fix",
+          "agent": null
+        },
+        "output": "Fix incompatibilities",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:perf-test",
+        "parameters": {
+          "id": "regression-and-performance",
+          "agent": null
+        },
+        "output": "Regression and performance",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Tests passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "step:cutover",
+        "parameters": {
+          "id": "backup-and-rehearsal",
+          "agent": null
+        },
+        "output": "Backup and rehearsal",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "cab-approved",
+          "roles": [
+            "cab"
+          ],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "CAB approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "production-upgrade",
+          "agent": null
+        },
+        "output": "Production upgrade",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "health-checks-pass",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Health checks pass?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "step:perf-test",
+        "parameters": {
+          "id": "tuning",
+          "agent": null
+        },
+        "output": "Post-upgrade tuning",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Database upgrade or migration - Version upgrade or engine move forced by end of support, rehearsed before a maintenance window. (version 1, 12 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 7800.0740000000005,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "1a8c322fefbc45c5",
+      "root_span_id": "870b654a",
+      "spans": [
+        {
+          "span_id": "870b654a",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:45.625899",
+          "end_time": "2026-12-16T15:29:53.424971",
+          "duration_ms": 7799.072,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "6039028d",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:discovery",
+          "start_time": "2026-12-16T15:29:53.424971",
+          "end_time": "2026-12-16T15:29:53.424971",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:discovery",
+            "parameters": {
+              "id": "assess-compatibility",
+              "agent": null
+            },
+            "result": "Assess compatibility"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5ee433e8",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:migration-plan",
+          "start_time": "2026-12-16T15:29:53.424971",
+          "end_time": "2026-12-16T15:29:53.424971",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:migration-plan",
+            "parameters": {
+              "id": "upgrade-plan-and-estimate",
+              "agent": null
+            },
+            "result": "Upgrade plan and estimate"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0b26adf8",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:53.424971",
+          "end_time": "2026-12-16T15:29:53.424971",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "plan-approved",
+              "roles": [
+                "pm"
+              ],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Plan approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "326b830e",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:env-setup",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:env-setup",
+            "parameters": {
+              "id": "upgrade-test-environment",
+              "agent": null
+            },
+            "result": "Upgrade test environment"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "ed3b608e",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "fix",
+              "agent": null
+            },
+            "result": "Fix incompatibilities"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "da009623",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:perf-test",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:perf-test",
+            "parameters": {
+              "id": "regression-and-performance",
+              "agent": null
+            },
+            "result": "Regression and performance"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d17b246c",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Tests passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a8ffb174",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:cutover",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cutover",
+            "parameters": {
+              "id": "backup-and-rehearsal",
+              "agent": null
+            },
+            "result": "Backup and rehearsal"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3ca5da81",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "cab-approved",
+              "roles": [
+                "cab"
+              ],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "CAB approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3aad42aa",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "production-upgrade",
+              "agent": null
+            },
+            "result": "Production upgrade"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "40ef2ad4",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "health-checks-pass",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Health checks pass?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a2e72ded",
+          "parent_span_id": null,
+          "trace_id": "1a8c322fefbc45c5",
+          "kind": "tool",
+          "name": "step:perf-test",
+          "start_time": "2026-12-16T15:29:53.425973",
+          "end_time": "2026-12-16T15:29:53.425973",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:perf-test",
+            "parameters": {
+              "id": "tuning",
+              "agent": null
+            },
+            "result": "Post-upgrade tuning"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:45.625899",
+      "end_time": "2026-12-16T15:29:53.425973",
+      "total_llm_calls": 0,
+      "total_tool_calls": 12,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:discovery",
+    "step:migration-plan",
+    "gate:H",
+    "step:env-setup",
+    "step:code-change",
+    "step:perf-test",
+    "gate:R",
+    "step:cutover",
+    "gate:H",
+    "step:deploy",
+    "gate:R",
+    "step:perf-test"
+  ],
+  "output_hash": "d9dfcdf1",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

@@ -1,0 +1,1009 @@
+{
+  "metadata": {
+    "test_name": "playbook-oc-feature",
+    "blessed_at": "2026-12-16T15:29:58.278382",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415187",
+    "start_time": "2026-12-16T15:29:47.392559",
+    "end_time": "2026-12-16T15:29:56.780643",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:oc-feature-discover",
+        "parameters": {
+          "id": "discover",
+          "agent": null
+        },
+        "output": "Discover",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "discover-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "discover"
+        },
+        "output": "Discover passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-design",
+          "roles": [
+            "product_owner"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "discover"
+        },
+        "output": "Approve before design?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:oc-feature-design",
+        "parameters": {
+          "id": "design",
+          "agent": null
+        },
+        "output": "Design",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "design-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "design"
+        },
+        "output": "Design passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:oc-feature-build",
+        "parameters": {
+          "id": "build",
+          "agent": null
+        },
+        "output": "Build",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "build-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Build passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "step:oc-feature-verify",
+        "parameters": {
+          "id": "verify",
+          "agent": null
+        },
+        "output": "Verify",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "verify-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "verify"
+        },
+        "output": "Verify passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "step:oc-feature-review",
+        "parameters": {
+          "id": "review",
+          "agent": null
+        },
+        "output": "Review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "review-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "review"
+        },
+        "output": "Review passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-release",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "review"
+        },
+        "output": "Approve before release?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "step:oc-feature-release",
+        "parameters": {
+          "id": "release",
+          "agent": null
+        },
+        "output": "Release",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-13",
+        "step_name": "Step 14",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "release-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "release"
+        },
+        "output": "Release passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-14",
+        "step_name": "Step 15",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-deploy",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "release"
+        },
+        "output": "Approve before deploy?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-15",
+        "step_name": "Step 16",
+        "tool_name": "step:oc-feature-deploy",
+        "parameters": {
+          "id": "deploy",
+          "agent": null
+        },
+        "output": "Deploy",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-16",
+        "step_name": "Step 17",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "deploy-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "deploy"
+        },
+        "output": "Deploy passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-17",
+        "step_name": "Step 18",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-merge",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "deploy"
+        },
+        "output": "Approve before merge?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-18",
+        "step_name": "Step 19",
+        "tool_name": "step:oc-feature-merge",
+        "parameters": {
+          "id": "merge",
+          "agent": null
+        },
+        "output": "Merge",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-19",
+        "step_name": "Step 20",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "merge-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "merge"
+        },
+        "output": "Merge passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Feature (opencode harness) - New feature from a Jira key or idea. (version 2, 20 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 9388.083999999999,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "7434d0456f5f4a4a",
+      "root_span_id": "462904f7",
+      "spans": [
+        {
+          "span_id": "462904f7",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:47.392559",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 9388.083999999999,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "e978715f",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-discover",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-discover",
+            "parameters": {
+              "id": "discover",
+              "agent": null
+            },
+            "result": "Discover"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4fcce6f6",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "discover-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "discover"
+            },
+            "result": "Discover passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "dd03a5d1",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-design",
+              "roles": [
+                "product_owner"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "discover"
+            },
+            "result": "Approve before design?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f70dd2cd",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-design",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-design",
+            "parameters": {
+              "id": "design",
+              "agent": null
+            },
+            "result": "Design"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f02a7cad",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "design-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "design"
+            },
+            "result": "Design passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9415f97d",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-build",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-build",
+            "parameters": {
+              "id": "build",
+              "agent": null
+            },
+            "result": "Build"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "b93d569b",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "build-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Build passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3820776d",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-verify",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-verify",
+            "parameters": {
+              "id": "verify",
+              "agent": null
+            },
+            "result": "Verify"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a3d4b888",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "verify-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "verify"
+            },
+            "result": "Verify passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "79fffdae",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-review",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-review",
+            "parameters": {
+              "id": "review",
+              "agent": null
+            },
+            "result": "Review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "48b5e581",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "review-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "review"
+            },
+            "result": "Review passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "11c69312",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-release",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "review"
+            },
+            "result": "Approve before release?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "20e4505d",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-release",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-release",
+            "parameters": {
+              "id": "release",
+              "agent": null
+            },
+            "result": "Release"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a40b65e0",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "release-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "release"
+            },
+            "result": "Release passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "57b5373d",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-deploy",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "release"
+            },
+            "result": "Approve before deploy?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e0ab2a0a",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-deploy",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-deploy",
+            "parameters": {
+              "id": "deploy",
+              "agent": null
+            },
+            "result": "Deploy"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5df809a5",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "deploy-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "deploy"
+            },
+            "result": "Deploy passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "5c14cf3e",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-merge",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "deploy"
+            },
+            "result": "Approve before merge?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c8408595",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "step:oc-feature-merge",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-feature-merge",
+            "parameters": {
+              "id": "merge",
+              "agent": null
+            },
+            "result": "Merge"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8a6c4b25",
+          "parent_span_id": null,
+          "trace_id": "7434d0456f5f4a4a",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.780643",
+          "end_time": "2026-12-16T15:29:56.780643",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "merge-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "merge"
+            },
+            "result": "Merge passed?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:47.392559",
+      "end_time": "2026-12-16T15:29:56.780643",
+      "total_llm_calls": 0,
+      "total_tool_calls": 20,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:oc-feature-discover",
+    "gate:M",
+    "gate:H",
+    "step:oc-feature-design",
+    "gate:M",
+    "step:oc-feature-build",
+    "gate:M",
+    "step:oc-feature-verify",
+    "gate:M",
+    "step:oc-feature-review",
+    "gate:M",
+    "gate:H",
+    "step:oc-feature-release",
+    "gate:M",
+    "gate:H",
+    "step:oc-feature-deploy",
+    "gate:M",
+    "gate:H",
+    "step:oc-feature-merge",
+    "gate:M"
+  ],
+  "output_hash": "4203e6ff",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

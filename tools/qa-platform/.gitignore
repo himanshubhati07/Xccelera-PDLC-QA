@@ -1,0 +1,5 @@
+.evalview/history.jsonl
+.evalview/state.json
+.evalview/*.html
+reports/
+shim*.out

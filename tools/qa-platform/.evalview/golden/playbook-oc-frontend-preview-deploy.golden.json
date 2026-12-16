@@ -1,0 +1,384 @@
+{
+  "metadata": {
+    "test_name": "playbook-oc-frontend-preview-deploy",
+    "blessed_at": "2026-12-16T15:29:58.279383",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415187",
+    "start_time": "2026-12-16T15:29:47.547491",
+    "end_time": "2026-12-16T15:29:57.042018",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:oc-web-build",
+        "parameters": {
+          "id": "build",
+          "agent": null
+        },
+        "output": "Build",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "step:oc-web-test",
+        "parameters": {
+          "id": "test",
+          "agent": null
+        },
+        "output": "Test",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-pass",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Tests pass",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "approve-deploy",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Approve deploy",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:oc-vercel-deploy",
+        "parameters": {
+          "id": "deploy",
+          "agent": null
+        },
+        "output": "Deploy",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:oc-newrelic-monitor",
+        "parameters": {
+          "id": "monitor",
+          "agent": null
+        },
+        "output": "Monitor",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "site-up",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build"
+        },
+        "output": "Site up",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Frontend change + Vercel deploy - Build a small frontend app or change, test it, get approval, deploy it to Vercel with a live URL, and monitor it in New Relic. (version 2, 7 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 9494.527,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "3117a2eb4f4b436c",
+      "root_span_id": "d87a5075",
+      "spans": [
+        {
+          "span_id": "d87a5075",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:47.547491",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 9494.527,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "479700dc",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "step:oc-web-build",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-web-build",
+            "parameters": {
+              "id": "build",
+              "agent": null
+            },
+            "result": "Build"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "df8cd078",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "step:oc-web-test",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-web-test",
+            "parameters": {
+              "id": "test",
+              "agent": null
+            },
+            "result": "Test"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a3ba96ae",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-pass",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Tests pass"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f2f65a2b",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "approve-deploy",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Approve deploy"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "aa285ec2",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "step:oc-vercel-deploy",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-vercel-deploy",
+            "parameters": {
+              "id": "deploy",
+              "agent": null
+            },
+            "result": "Deploy"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "1e84e1ca",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "step:oc-newrelic-monitor",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-newrelic-monitor",
+            "parameters": {
+              "id": "monitor",
+              "agent": null
+            },
+            "result": "Monitor"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "948d511f",
+          "parent_span_id": null,
+          "trace_id": "3117a2eb4f4b436c",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:57.042018",
+          "end_time": "2026-12-16T15:29:57.042018",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "site-up",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build"
+            },
+            "result": "Site up"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:47.547491",
+      "end_time": "2026-12-16T15:29:57.042018",
+      "total_llm_calls": 0,
+      "total_tool_calls": 7,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:oc-web-build",
+    "step:oc-web-test",
+    "gate:R",
+    "gate:H",
+    "step:oc-vercel-deploy",
+    "step:oc-newrelic-monitor",
+    "gate:R"
+  ],
+  "output_hash": "29d9b7d9",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

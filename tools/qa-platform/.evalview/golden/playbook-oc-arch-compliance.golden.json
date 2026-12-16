@@ -1,0 +1,390 @@
+{
+  "metadata": {
+    "test_name": "playbook-oc-arch-compliance",
+    "blessed_at": "2026-12-16T15:29:58.275382",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415187",
+    "start_time": "2026-12-16T15:29:47.086934",
+    "end_time": "2026-12-16T15:29:56.031132",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:oc-arch-compliance-prd",
+        "parameters": {
+          "id": "prd",
+          "agent": null
+        },
+        "output": "PRD",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "prd-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "prd"
+        },
+        "output": "PRD passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:oc-arch-compliance-architecture",
+        "parameters": {
+          "id": "architecture",
+          "agent": null
+        },
+        "output": "Architecture",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "architecture-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "architecture"
+        },
+        "output": "Architecture passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "review-architecture",
+          "roles": [
+            "tech_lead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "architecture"
+        },
+        "output": "Review the architecture output",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:oc-arch-compliance-compliance",
+        "parameters": {
+          "id": "compliance",
+          "agent": null
+        },
+        "output": "Compliance",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "compliance-gate",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "compliance"
+        },
+        "output": "Compliance passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Arch Compliance (opencode harness) - Document-only workflow: a PRD, an architecture document built from it, then a compliance check of the architecture. (version 2, 7 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 8944.198,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "77375ce2fb2840cd",
+      "root_span_id": "34d7eb8c",
+      "spans": [
+        {
+          "span_id": "34d7eb8c",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:47.086934",
+          "end_time": "2026-12-16T15:29:56.030159",
+          "duration_ms": 8943.225,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "927a3c68",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "step:oc-arch-compliance-prd",
+          "start_time": "2026-12-16T15:29:56.030159",
+          "end_time": "2026-12-16T15:29:56.030159",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-arch-compliance-prd",
+            "parameters": {
+              "id": "prd",
+              "agent": null
+            },
+            "result": "PRD"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8c18796e",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.031132",
+          "end_time": "2026-12-16T15:29:56.031132",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "prd-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "prd"
+            },
+            "result": "PRD passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4c325b1b",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "step:oc-arch-compliance-architecture",
+          "start_time": "2026-12-16T15:29:56.031132",
+          "end_time": "2026-12-16T15:29:56.031132",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-arch-compliance-architecture",
+            "parameters": {
+              "id": "architecture",
+              "agent": null
+            },
+            "result": "Architecture"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "18c8aca1",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.031132",
+          "end_time": "2026-12-16T15:29:56.031132",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "architecture-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "architecture"
+            },
+            "result": "Architecture passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d98d08f3",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:56.031132",
+          "end_time": "2026-12-16T15:29:56.031132",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "review-architecture",
+              "roles": [
+                "tech_lead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "architecture"
+            },
+            "result": "Review the architecture output"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "0787367c",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "step:oc-arch-compliance-compliance",
+          "start_time": "2026-12-16T15:29:56.031132",
+          "end_time": "2026-12-16T15:29:56.031132",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:oc-arch-compliance-compliance",
+            "parameters": {
+              "id": "compliance",
+              "agent": null
+            },
+            "result": "Compliance"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "2a2327fb",
+          "parent_span_id": null,
+          "trace_id": "77375ce2fb2840cd",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:56.031132",
+          "end_time": "2026-12-16T15:29:56.031132",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "compliance-gate",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "compliance"
+            },
+            "result": "Compliance passed?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:47.086934",
+      "end_time": "2026-12-16T15:29:56.031132",
+      "total_llm_calls": 0,
+      "total_tool_calls": 7,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:oc-arch-compliance-prd",
+    "gate:M",
+    "step:oc-arch-compliance-architecture",
+    "gate:M",
+    "gate:H",
+    "step:oc-arch-compliance-compliance",
+    "gate:M"
+  ],
+  "output_hash": "e31a4e7a",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

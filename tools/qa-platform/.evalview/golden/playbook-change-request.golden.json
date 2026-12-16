@@ -1,0 +1,668 @@
+{
+  "metadata": {
+    "test_name": "playbook-change-request",
+    "blessed_at": "2026-12-16T15:29:58.255732",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415184",
+    "start_time": "2026-12-16T15:29:44.689689",
+    "end_time": "2026-12-16T15:29:51.617416",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:cr-register",
+        "parameters": {
+          "id": "log-and-assess",
+          "agent": null
+        },
+        "output": "Log and assess",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "out-of-agreed-scope",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Out of agreed scope?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:impact-analysis",
+        "parameters": {
+          "id": "impact-analysis",
+          "agent": null
+        },
+        "output": "Impact analysis",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "step:estimate",
+        "parameters": {
+          "id": "estimate-and-quote",
+          "agent": null
+        },
+        "output": "Estimate and quote",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "client-approves-cr",
+          "roles": [
+            "pm"
+          ],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Client approves CR?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:cr-register",
+        "parameters": {
+          "id": "baseline",
+          "agent": null
+        },
+        "output": "Update baseline",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:requirements",
+        "parameters": {
+          "id": "requirements-and-design",
+          "agent": null
+        },
+        "output": "Requirements and design",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "design-signed-off",
+          "roles": [
+            "arch"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "requirements-and-design"
+        },
+        "output": "Design signed off?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "build-and-test",
+          "agent": null
+        },
+        "output": "Build and test",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-and-test"
+        },
+        "output": "Tests passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "uat-approved",
+          "roles": [
+            "product"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-and-test"
+        },
+        "output": "UAT approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "release",
+          "agent": null
+        },
+        "output": "Release",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "release-healthy",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "build-and-test"
+        },
+        "output": "Release healthy?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Change request - A formal change to agreed scope: how scope changes get approved and billed on SOW work. (version 1, 13 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 6927.727,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "cd2cc2df2eda43cb",
+      "root_span_id": "1a3b3b2e",
+      "spans": [
+        {
+          "span_id": "1a3b3b2e",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:44.689689",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 6927.727,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "7a6156f6",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:cr-register",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cr-register",
+            "parameters": {
+              "id": "log-and-assess",
+              "agent": null
+            },
+            "result": "Log and assess"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "36107b1b",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "out-of-agreed-scope",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Out of agreed scope?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "a2114479",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:impact-analysis",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:impact-analysis",
+            "parameters": {
+              "id": "impact-analysis",
+              "agent": null
+            },
+            "result": "Impact analysis"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "d56e5160",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:estimate",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:estimate",
+            "parameters": {
+              "id": "estimate-and-quote",
+              "agent": null
+            },
+            "result": "Estimate and quote"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "8673172f",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "client-approves-cr",
+              "roles": [
+                "pm"
+              ],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Client approves CR?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "08df0ced",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:cr-register",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:cr-register",
+            "parameters": {
+              "id": "baseline",
+              "agent": null
+            },
+            "result": "Update baseline"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "2dfcb239",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:requirements",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:requirements",
+            "parameters": {
+              "id": "requirements-and-design",
+              "agent": null
+            },
+            "result": "Requirements and design"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "75c4d494",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "design-signed-off",
+              "roles": [
+                "arch"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "requirements-and-design"
+            },
+            "result": "Design signed off?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f2687308",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "build-and-test",
+              "agent": null
+            },
+            "result": "Build and test"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c139ca64",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-and-test"
+            },
+            "result": "Tests passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "426d0031",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "uat-approved",
+              "roles": [
+                "product"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-and-test"
+            },
+            "result": "UAT approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "bcf62a40",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "release",
+              "agent": null
+            },
+            "result": "Release"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "05a2dd4e",
+          "parent_span_id": null,
+          "trace_id": "cd2cc2df2eda43cb",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:51.617416",
+          "end_time": "2026-12-16T15:29:51.617416",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "release-healthy",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "build-and-test"
+            },
+            "result": "Release healthy?"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:44.689689",
+      "end_time": "2026-12-16T15:29:51.617416",
+      "total_llm_calls": 0,
+      "total_tool_calls": 13,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:cr-register",
+    "gate:M",
+    "step:impact-analysis",
+    "step:estimate",
+    "gate:H",
+    "step:cr-register",
+    "step:requirements",
+    "gate:H",
+    "step:code-change",
+    "gate:R",
+    "gate:H",
+    "step:deploy",
+    "gate:R"
+  ],
+  "output_hash": "ba2e3dd6",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}

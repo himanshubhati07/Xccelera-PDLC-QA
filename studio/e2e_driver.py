@@ -89,7 +89,7 @@ def main():
         r = retry(call, "GET", f"/runs/{rid}", T())[1]
         save(run_status=r["status"], node=r.get("current_node_id"), approvals=approvals, answers=answers,
              steps={s["node_id"]: s["status"] for s in r["steps"]})
-        if r["status"] in ("succeeded", "failed", "cancelled"):
+        if r["status"] in ("succeeded", "failed", "cancelled", "exited"):   # "exited" = the playbook left on purpose (gate on_reject: exit)
             return save(state=r["status"], message=r.get("error") or "Run finished")
         for q in retry(call, "GET", f"/runs/{rid}/questions", T())[1] or []:
             if q.get("status") != "open" or q["id"] in done_q:

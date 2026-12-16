@@ -1,0 +1,34 @@
+name: playbook-uiux
+description: Shape of Studio playbook 'uiux' (phases and gates in order).
+input:
+  query: "playbook:uiux"
+expected:
+  tools:
+    - "step:discovery"
+    - "step:estimate"
+    - "gate:H"
+    - "step:ux-design"
+    - "step:usability"
+    - "gate:M"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "step:deploy"
+  tool_sequence:
+    - "step:discovery"
+    - "step:estimate"
+    - "gate:H"
+    - "step:ux-design"
+    - "gate:H"
+    - "step:ux-design"
+    - "step:usability"
+    - "gate:M"
+    - "step:code-change"
+    - "step:test-run"
+    - "gate:R"
+    - "gate:H"
+    - "step:deploy"
+thresholds:
+  min_score: 0
+  max_cost: 0.01
+  max_latency: 60000

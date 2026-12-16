@@ -1,0 +1,658 @@
+{
+  "metadata": {
+    "test_name": "playbook-bugfix",
+    "blessed_at": "2026-12-16T15:29:58.252730",
+    "blessed_by": "user",
+    "source_result_file": null,
+    "score": 87.5,
+    "notes": null,
+    "version": 1,
+    "model_id": null,
+    "model_provider": null
+  },
+  "trace": {
+    "session_id": "session-1797415184",
+    "start_time": "2026-12-16T15:29:44.213933",
+    "end_time": "2026-12-16T15:29:50.703329",
+    "steps": [
+      {
+        "step_id": "step-0",
+        "step_name": "Step 1",
+        "tool_name": "step:triage",
+        "parameters": {
+          "id": "triage-and-prioritise",
+          "agent": null
+        },
+        "output": "Triage and prioritise",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-1",
+        "step_name": "Step 2",
+        "tool_name": "gate:M",
+        "parameters": {
+          "id": "valid-bug",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Valid bug?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-2",
+        "step_name": "Step 3",
+        "tool_name": "step:reproduce",
+        "parameters": {
+          "id": "reproduce",
+          "agent": null
+        },
+        "output": "Reproduce",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-3",
+        "step_name": "Step 4",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "reproducible",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "exit",
+          "target": null
+        },
+        "output": "Reproducible?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-4",
+        "step_name": "Step 5",
+        "tool_name": "step:root-cause",
+        "parameters": {
+          "id": "root-cause",
+          "agent": null
+        },
+        "output": "Root cause",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-5",
+        "step_name": "Step 6",
+        "tool_name": "step:code-change",
+        "parameters": {
+          "id": "fix",
+          "agent": null
+        },
+        "output": "Fix on bugfix branch",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-6",
+        "step_name": "Step 7",
+        "tool_name": "step:code-review",
+        "parameters": {
+          "id": "code-review",
+          "agent": null
+        },
+        "output": "Code review",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-7",
+        "step_name": "Step 8",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "review-approved",
+          "roles": [
+            "techlead"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Review approved?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-8",
+        "step_name": "Step 9",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "qa-verify",
+          "agent": null
+        },
+        "output": "QA verification",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-9",
+        "step_name": "Step 10",
+        "tool_name": "gate:H",
+        "parameters": {
+          "id": "qa-verified",
+          "roles": [
+            "qa"
+          ],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "QA verified?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-10",
+        "step_name": "Step 11",
+        "tool_name": "step:test-run",
+        "parameters": {
+          "id": "regression-testing",
+          "agent": null
+        },
+        "output": "Regression testing",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-11",
+        "step_name": "Step 12",
+        "tool_name": "gate:R",
+        "parameters": {
+          "id": "tests-passed",
+          "roles": [],
+          "quorum": null,
+          "on_reject": "rerun",
+          "target": "fix"
+        },
+        "output": "Tests passed?",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      },
+      {
+        "step_id": "step-12",
+        "step_name": "Step 13",
+        "tool_name": "step:deploy",
+        "parameters": {
+          "id": "regular-release",
+          "agent": null
+        },
+        "output": "Regular release",
+        "success": true,
+        "error": null,
+        "metrics": {
+          "latency": 0.0,
+          "cost": 0.0,
+          "tokens": null
+        },
+        "turn_index": null,
+        "turn_query": null,
+        "tool_argument_validation": null
+      }
+    ],
+    "final_output": "Bug fix - A normal-priority defect through the regular sprint and release cycle. (version 1, 13 phases/gates)",
+    "metrics": {
+      "total_cost": 0.0,
+      "total_latency": 6489.396,
+      "total_tokens": null
+    },
+    "trace_context": {
+      "trace_id": "f7e6df4625c64335",
+      "root_span_id": "e96a05ba",
+      "spans": [
+        {
+          "span_id": "e96a05ba",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "agent",
+          "name": "HTTP Agent",
+          "start_time": "2026-12-16T15:29:44.213933",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 6489.396,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": null,
+          "cost": 0.0
+        },
+        {
+          "span_id": "02ba6f31",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:triage",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:triage",
+            "parameters": {
+              "id": "triage-and-prioritise",
+              "agent": null
+            },
+            "result": "Triage and prioritise"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "05c62783",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "gate:M",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:M",
+            "parameters": {
+              "id": "valid-bug",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Valid bug?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "7f3d5536",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:reproduce",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:reproduce",
+            "parameters": {
+              "id": "reproduce",
+              "agent": null
+            },
+            "result": "Reproduce"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "e8af9437",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "reproducible",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "exit",
+              "target": null
+            },
+            "result": "Reproducible?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "4b5df61c",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:root-cause",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:root-cause",
+            "parameters": {
+              "id": "root-cause",
+              "agent": null
+            },
+            "result": "Root cause"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "bea7f50c",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:code-change",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-change",
+            "parameters": {
+              "id": "fix",
+              "agent": null
+            },
+            "result": "Fix on bugfix branch"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "6edc208d",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:code-review",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:code-review",
+            "parameters": {
+              "id": "code-review",
+              "agent": null
+            },
+            "result": "Code review"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "f2a03091",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "review-approved",
+              "roles": [
+                "techlead"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Review approved?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "7eca35ec",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "qa-verify",
+              "agent": null
+            },
+            "result": "QA verification"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "c585009b",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "gate:H",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:H",
+            "parameters": {
+              "id": "qa-verified",
+              "roles": [
+                "qa"
+              ],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "QA verified?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "b81c0171",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:test-run",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:test-run",
+            "parameters": {
+              "id": "regression-testing",
+              "agent": null
+            },
+            "result": "Regression testing"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "9a6b9930",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "gate:R",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "gate:R",
+            "parameters": {
+              "id": "tests-passed",
+              "roles": [],
+              "quorum": null,
+              "on_reject": "rerun",
+              "target": "fix"
+            },
+            "result": "Tests passed?"
+          },
+          "cost": 0.0
+        },
+        {
+          "span_id": "3099e2fe",
+          "parent_span_id": null,
+          "trace_id": "f7e6df4625c64335",
+          "kind": "tool",
+          "name": "step:deploy",
+          "start_time": "2026-12-16T15:29:50.703329",
+          "end_time": "2026-12-16T15:29:50.703329",
+          "duration_ms": 0.0,
+          "status": "ok",
+          "error_message": null,
+          "llm": null,
+          "tool": {
+            "tool_name": "step:deploy",
+            "parameters": {
+              "id": "regular-release",
+              "agent": null
+            },
+            "result": "Regular release"
+          },
+          "cost": 0.0
+        }
+      ],
+      "start_time": "2026-12-16T15:29:44.213933",
+      "end_time": "2026-12-16T15:29:50.703329",
+      "total_llm_calls": 0,
+      "total_tool_calls": 13,
+      "total_cost": 0.0
+    },
+    "model_id": null,
+    "model_provider": null,
+    "turns": null,
+    "rationale_events": []
+  },
+  "tool_sequence": [
+    "step:triage",
+    "gate:M",
+    "step:reproduce",
+    "gate:R",
+    "step:root-cause",
+    "step:code-change",
+    "step:code-review",
+    "gate:H",
+    "step:test-run",
+    "gate:H",
+    "step:test-run",
+    "gate:R",
+    "step:deploy"
+  ],
+  "output_hash": "25cd025f",
+  "per_turn_tool_sequences": null,
+  "per_turn_outputs": null
+}
