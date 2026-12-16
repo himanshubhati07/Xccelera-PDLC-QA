@@ -181,6 +181,30 @@ def test_fail_card_gives_steps_to_reproduce_on_the_real_site(studio):
     assert page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: something vague", site]) == [], "no invented steps"
 
 
+@pytest.mark.regression
+def test_every_fail_card_has_a_how_to_reproduce_button(studio):
+    page, _ = studio
+    errors = ["AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist",
+              "AssertionError: GET /audit?limit=-1 returned HTTP 500 (expected 422): x",
+              "SomeNewError: nothing we know about"]
+    for e in errors:
+        html = page.evaluate("(e) => whyBox(e)", e)
+        assert 'data-repro="' in html, f"no reproduce button on the card for: {e}"
+    page.evaluate("(e) => { const d = document.createElement('div'); d.id = 'cardhost'; d.innerHTML = whyBox(e); document.body.appendChild(d) }", errors[0])
+    page.locator("#cardhost [data-repro]").click()
+    box = page.locator("#rpm")
+    expect(box).to_be_visible()
+    for needle in ("Where in the product", "Playbooks", "bugfix", "Skills", "Found"):
+        expect(box).to_contain_text(needle)
+    page.keyboard.press("Escape")
+    expect(box).to_be_hidden()
+    page.evaluate("(e) => { document.querySelector('#cardhost').innerHTML = whyBox(e) }", errors[2])
+    page.locator("#cardhost [data-repro]").click()
+    expect(box).to_contain_text("No steps could be built")
+    page.locator("#rpclose").click()
+    expect(box).to_be_hidden()
+
+
 def _post(url, path, headers=None):
     req = urllib.request.Request(url + path, data=b"{}", method="POST", headers=headers or {})
     try:

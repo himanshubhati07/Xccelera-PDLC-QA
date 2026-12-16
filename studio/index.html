@@ -583,6 +583,13 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 .why .wrow.where code{font:12.5px/1.5 Consolas,monospace;background:rgba(255,255,255,.6);padding:1px 6px;border-radius:5px;word-break:break-all}
 .why .wrow.repro{background:var(--brand-soft);padding:9px 12px}.why .wrow.repro>span{color:var(--brand)}
 .why .wrow.repro ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.why .wbtns{display:flex;gap:8px;flex-wrap:wrap}
+#rpm{position:fixed;inset:0;background:rgba(15,15,40,.55);backdrop-filter:blur(3px);z-index:95;display:none;align-items:center;justify-content:center;padding:20px}
+#rpm.on{display:flex}
+#rpm .rpbox{background:var(--panel);border-radius:18px;max-width:780px;width:100%;max-height:88vh;overflow:auto;padding:18px 22px;box-shadow:0 24px 60px rgba(15,15,60,.45)}
+#rpm .rph{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+#rpm h3{margin:6px 0 4px;font-size:17px;line-height:1.35}
+#rpm .kind{font-size:11px;font-weight:800;padding:2px 9px;border-radius:99px;display:inline-block}
 @media(max-width:700px){.why .wrow{grid-template-columns:1fr;gap:2px}}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
@@ -1439,6 +1446,32 @@ function prodBox(err){
   const rows=prodWhere(err);if(!rows.length)return"";
   return `<div class="wrow where"><span>Where in the product</span><div>${rows.map(r=>`<div><b>${esc(r[0])}:</b> <code>${esc(r[1])}</code></div>`).join("")}</div></div>`;
 }
+const reproStore={};let reproN=0;
+function reproBtn(err,f){const k="r"+(++reproN);reproStore[k]={err:err||"",f:f||null};return `<button class="sbtn pri" data-repro="${k}">🔁 How to reproduce</button>`}
+async function openRepro(key){
+  const it=reproStore[key];if(!it)return;
+  const {err,f}=it, x=explain(err), steps=reproSteps(err,f);
+  let c=null;
+  if(f&&f.id&&/::/.test(f.id)){const fn=f.id.split("::")[1].split("[")[0],k=active+"|"+fn;c=tcCache[k];
+    if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(active)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}}
+  const own=(c&&c.steps&&c.steps.length)?c.steps:[];
+  let how;
+  if(steps.length)how=`<div class="wrow repro"><span>Steps on the real site</span><ol>${steps.map(t=>`<li>${md(t)}</li>`).join("")}</ol></div>`;
+  else if(own.length)how=`<div class="wrow repro"><span>Steps the test follows</span><div><ol>${own.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><div class="sub" style="margin-top:6px">No exact steps could be read from this error, so these are the test's own steps. Repeat them on the real site.</div></div></div>`;
+  else how=`<div class="wrow repro"><span>Steps</span><div>No steps could be built from this error. Run the test again and open <b>Technical error and test code</b> on the card.</div></div>`;
+  $("#rpm .rpbody").innerHTML=`<div class="rph"><div><span class="kind" style="color:var(--bad);background:var(--bad-soft)">${esc(x.kind)}</span><h3>${esc(x.why)}</h3>${c?`<div class="sub">Test case ${esc(c.id||"")} · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}</div>`:""}</div><button class="sbtn" id="rpclose" title="Close (Esc)">✕</button></div>
+    <div class="why" style="border:0;padding:0;margin:8px 0 0">${prodBox(err)}${how}
+    ${c&&c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:""}
+    ${steps.length&&own.length?`<details class="raw" style="margin-top:8px"><summary>Exact steps the test runs</summary><ol style="margin:6px 0 0 18px">${own.map(t=>"<li>"+esc(t)+"</li>").join("")}</ol></details>`:""}
+    <div class="wnext"><span>Send this to the team with one click.</span><span class="wbtns">${copyBtn(f)}</span></div></div>`;
+  $("#rpm").classList.add("on");
+}
+function closeRepro(){const m=$("#rpm");if(m)m.classList.remove("on")}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-repro]");if(b){e.preventDefault();openRepro(b.dataset.repro);return}
+  if(e.target.id==="rpm"||e.target.closest("#rpclose"))closeRepro();
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeRepro()});
 function whyBox(err,f){
   const x=explain(err), soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
   const generic=/^(Check failed|Needs a look)$/.test(x.kind);          // generic wording adds nothing, so it is not shown
@@ -1447,12 +1480,11 @@ function whyBox(err,f){
     <div class="wl">What went wrong</div>
     <div class="w1">${esc(x.why)}</div>
     ${prodBox(err)}
-    ${reproBox(err,f)}
     ${f&&f.id&&/::/.test(f.id)?`<div class="w3 tcinfo" data-tcfn="${esc(f.id.split("::")[1].split("[")[0])}" data-tcproj="${esc(active)}"></div>`:""}
     ${whereBox(f||{error:err})}
     ${!generic&&x.simple?`<div class="wrow"><span>What this means</span><div>${esc(x.simple)}</div></div>`:""}
     ${!generic&&x.impact?`<div class="wrow"><span>Why it matters</span><div>${esc(x.impact)}</div></div>`:""}
-    <div class="wnext"><span>👉 <b>What to do:</b> ${esc(x.fix)}</span>${copyBtn(f)}</div>
+    <div class="wnext"><span>👉 <b>What to do:</b> ${esc(x.fix)}</span><span class="wbtns">${reproBtn(err,f)}${copyBtn(f)}</span></div>
     <details class="raw"><summary>Technical error and test code</summary>${codeBox(f)}<div class="err">${esc(err)}</div></details></div>`;
 }
 
@@ -2737,5 +2769,6 @@ async function poll(){
 }
 initApp();
 </script>
+<div id="rpm"><div class="rpbox"><div class="rpbody"></div></div></div>
 </body>
 </html>

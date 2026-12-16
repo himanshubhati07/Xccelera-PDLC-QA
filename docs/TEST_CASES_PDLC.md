@@ -60,6 +60,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-019 | test_studio_dashboard_features | P1 | Security | A report delete only removes listed studio reports | 4 |
 | TC-DSH-020 | test_studio_ui | P2 | Dashboard | Fail card names the place in the product | 1 |
 | TC-DSH-021 | test_studio_ui | P2 | Dashboard | Fail card gives steps to reproduce on the real site | 1 |
+| TC-DSH-022 | test_studio_ui | P2 | Dashboard | Every fail card has a how to reproduce button | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -781,6 +782,19 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   3. for a vague error
 - **Expected result:** Playbook errors give menu steps with expected and found, API errors give the call, a curl example with a placeholder token and the expected and found status, and a vague error gives no invented steps.
 - **Automated as:** `test_fail_card_gives_steps_to_reproduce_on_the_real_site` (1 run(s))
+
+## TC-DSH-022 - Every fail card has a how to reproduce button
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** Every failure can be repeated by hand: each fail card has a button that opens the steps, whether or not the error could be read.
+- **Steps:**
+  1. Build the card for a playbook error, an API error and an unknown error
+  2. Press the button on the first
+  3. Close it with Esc
+  4. Open the unknown one
+- **Expected result:** All three cards have the button, the popup shows the product place, the steps and what was found, Esc closes it, and the unknown error says no steps could be built.
+- **Automated as:** `test_every_fail_card_has_a_how_to_reproduce_button` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 
