@@ -567,6 +567,8 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 .hdet{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--panel)}
 .hdh{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 @media(max-width:1000px){.hsplit{grid-template-columns:minmax(0,1fr)}.hruns{border-right:0;max-height:220px}}
+.ctiles .ctile.warn b{color:var(--warn)}
+.ctiles .ctile.warn{border-top-color:var(--warn)}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
 #cmain{min-width:0}
@@ -2283,11 +2285,11 @@ async function loadSummary(){
   const meta={};tests.forEach(t=>{meta[fnOf(t.id)]={pri:(t.markers.find(x=>/^p[123]$/.test(x))||"").toUpperCase()||"-",type:t.type||"other"}});
   const rate=x=>(x.passed+x.failed)?Math.round(x.passed/(x.passed+x.failed)*100):null;
   const rc=q=>q===null?"var(--line)":q>=90?"var(--ok)":q>=70?"var(--warn)":"var(--bad)";   // green 90+, amber 70-89, red below
-  const rt=rate(r), verdict=r.failed?["bad","NOT READY",r.failed+" test(s) failed"]:["ok","READY","All executed tests passed"];
+  const rt=rate(r), verdict=r.failed?["bad","NOT READY",r.failed+" test(s) failed"]:!r.passed?["warn","NO RESULT","Only skipped, nothing was verified"]:["ok","READY","All executed tests passed"+(r.other?" ("+r.other+" skipped)":"")];
   const group=key=>{const g={};res.forEach(x=>{const k=key(meta[fnOf(x.id)]||{pri:"-",type:"other"});const o=g[k]??={passed:0,failed:0,other:0};x.outcome==="passed"?o.passed++:x.outcome==="failed"?o.failed++:o.other++});return g};
   const table=(g,order)=>`<table><thead><tr><th></th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Pass rate</th></tr></thead><tbody>`+(order||Object.keys(g).sort()).filter(k=>g[k]).map(k=>{const o=g[k],pr=(o.passed+o.failed)?Math.round(o.passed/(o.passed+o.failed)*100):null;
     return `<tr><td><b>${esc(k==="other"?"Other":TYPENAME(k)===k?k:TYPENAME(k))}</b></td><td style="color:var(--ok)">${o.passed}</td><td style="color:var(--bad)">${o.failed}</td><td>${o.other}</td><td><div style="background:var(--line);border-radius:99px;height:8px;min-width:60px"><div style="width:${pr||0}%;height:8px;border-radius:99px;background:${rc(pr)}"></div></div> <b style="color:${rc(pr)}">${pr===null?"-":pr+"%"}</b></td></tr>`}).join("")+"</tbody></table>";
-  const bars=runs.slice(0,20).reverse().map(x=>{const q=rate(x),d=new Date(x.started*1000);return `<div title="${d.toLocaleString()} - ${q===null?"-":q+"%"}" style="flex:1;min-width:34px;max-width:78px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:150px"><b style="font-size:13px;color:${rc(q)}">${q===null?"-":q+"%"}</b><div style="width:100%;height:${Math.max(6,(q||0)*0.95)}px;border-radius:6px 6px 0 0;background:${rc(q)}"></div><small class="sub" style="font-size:10.5px">${d.toLocaleDateString([],{day:"numeric",month:"short"})}</small></div>`}).join("");
+  const bars=runs.slice(0,20).reverse().map(x=>{const q=rate(x),d=new Date(x.started*1000);return `<div title="${d.toLocaleString()} - ${q===null?"-":q+"%"}" style="flex:1;min-width:34px;max-width:78px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;height:100px"><b style="font-size:13px;color:${rc(q)}">${q===null?"-":q+"%"}</b><div style="width:100%;height:${Math.max(6,(q||0)*0.95)}px;border-radius:6px 6px 0 0;background:${rc(q)}"></div><small class="sub" style="font-size:10.5px">${d.toLocaleDateString([],{day:"numeric",month:"short"})}</small></div>`}).join("");
   const fails=res.filter(x=>x.outcome==="failed"), fc={};fails.forEach(x=>{const f=fnOf(x.id);(fc[f]??=[]).push(x)});
   const failRows=Object.entries(fc).map(([f,a])=>`<tr><td><b>${esc(pretty(f))}</b> <small style="color:var(--muted)">×${a.length}</small></td><td>${(meta[f]||{}).pri||"-"}</td><td class="sub">${esc((a[0].error||"").split("\n")[0].slice(0,160))}</td></tr>`).join("");
   box.innerHTML=`<div class="ctiles">
@@ -2298,7 +2300,7 @@ async function loadSummary(){
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;margin-top:14px">
      <div class="card"><h2>By priority</h2><div class="body">${table(group(m=>m.pri),["P1","P2","P3","-"])}</div></div>
      <div class="card"><h2>By type of testing</h2><div class="body">${table(group(m=>m.type))}</div></div>
-     <div class="card"><h2>Trend · last ${Math.min(20,runs.length)} runs</h2><div class="body"><div style="display:flex;align-items:flex-end;gap:6px;height:180px">${bars}</div></div></div>
+     <div class="card"><h2>Trend · last ${Math.min(20,runs.length)} runs</h2><div class="body"><div style="display:flex;align-items:flex-end;gap:6px;height:124px">${bars}</div></div></div>
      <div class="card" id="sumprompt"><h2>Prompt test cases</h2><div class="body"><div class="sub">Loading…</div></div></div>
      ${manSummaryCard()}<div class="card"><h2>What failed (${fails.length})</h2><div class="body">${fails.length?`<table><thead><tr><th>Test</th><th>Priority</th><th>Reason</th></tr></thead><tbody>${failRows}</tbody></table>`:'<div class="sub">Nothing failed in the latest run. 🎉</div>'}</div></div></div>
     <div class="sub" style="margin-top:10px" id="sumfoot">Latest run: ${new Date(r.started*1000).toLocaleString()} · scope: ${esc(r.scope||"")} · ${r.total} test executions</div>`;
