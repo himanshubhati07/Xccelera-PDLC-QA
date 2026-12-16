@@ -570,6 +570,16 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 @media(max-width:1000px){.hsplit{grid-template-columns:minmax(0,1fr)}.hruns{border-right:0;max-height:220px}}
 .ctiles .ctile.warn b{color:var(--warn)}
 .ctiles .ctile.warn{border-top-color:var(--warn)}
+
+/* Fail card: what went wrong -> what it should be -> what to do */
+.why .wl{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:2px 0 3px}
+.why .wrow{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;margin-top:8px;line-height:1.5;border-radius:9px}
+.why .wrow>span{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:3px}
+.why .wrow.ok{background:var(--ok-soft);padding:8px 11px}.why .wrow.ok>span{color:var(--ok)}
+.why .wnext{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;background:var(--brand-soft);border-radius:10px;padding:10px 13px;line-height:1.5}
+.why .tcline{margin-top:9px;font-size:12px;color:var(--muted)}
+.why .raw summary{font-size:12.5px}
+@media(max-width:700px){.why .wrow{grid-template-columns:1fr;gap:2px}}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
 #cmain{min-width:0}
@@ -1315,7 +1325,7 @@ function explain(err){
     return {kind:"Check failed",why:found,
       simple:"The test looked at the product and found something different from what it expects.",
       impact:"The feature or data may not behave the way it was agreed.",
-      fix:"Reproduce it on the product using 'Where it broke'. If the behaviour is wrong, send it to the developer with 'Copy for developers'. If it is intended, the expectation in the test must change."};
+      fix:"Try it on the product. If it behaves wrongly, press Copy for developers and send it to the team. If the product is right, the test's expectation needs updating."};
   }
   return {kind:"Needs a look",why:firstLine(e)||"The test failed without a message.",
     simple:"The test stopped with the error above. It is not one of the known cases.",impact:"",
@@ -1342,36 +1352,42 @@ async function fillTcInfo(){
   for(const el of $$(".tcinfo:not([data-done])")){
     el.dataset.done="1";const fn=el.dataset.tcfn,k=el.dataset.tcproj+"|"+fn;let c=tcCache[k];
     if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(el.dataset.tcproj)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}
-    if(c)el.innerHTML=`<div><b>Test case:</b> ${esc(c.id||"")} ${esc(c.title||"")} <span class="sub">· ${esc(c.priority||"")} ${esc(c.type||"")}</span></div>${c.plain?`<div class="plainline"><b>In simple words:</b> ${esc(c.plain)}</div>`:""}${c.objective?`<div><b>What it checks:</b> ${esc(c.objective)}</div>`:""}${c.expected?`<div><b>Expected:</b> ${esc(c.expected)}</div>`:""}`;
+    if(c)el.innerHTML=`${c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:""}${c.plain?`<div class="wrow"><span>This test checks</span><div>${esc(c.plain)}</div></div>`:""}<div class="tcline">Test case <b>${esc(c.id||"")}</b> · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}${c.objective?`<details class="raw" style="margin-top:4px"><summary>Why this test exists</summary><div style="margin-top:4px">${esc(c.objective)}</div></details>`:""}</div>`;
   }
 }
 new MutationObserver(()=>{clearTimeout(window._tcT);window._tcT=setTimeout(fillTcInfo,150)}).observe(document.body,{childList:true,subtree:true});
+function failTxt(f){
+  const c=f&&f.code;let fr=(c&&c.frames)||[];
+  if(!fr.length&&f&&/::/.test(f.id||"")){const p=f.id.split("::");fr=[{file:p[0],line:"",func:p[1].split("[")[0],code:"",old:1}]}
+  if(!fr.length)return"";const L=fr[fr.length-1];
+  return `Test: ${f.id||""}\nError: ${firstLine(f.error)||""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
+}
+function copyBtn(f){const t=failTxt(f);return t?`<button class="sbtn pri" data-copyfail="${escA(t)}">📋 Copy for developers</button>`:""}
 function codeBox(f){
   const c=f&&f.code;let fr=(c&&c.frames)||[];
   if(!fr.length&&f&&/::/.test(f.id||"")){           // older run: the line was not recorded, but the test and file are known
     const p=f.id.split("::");fr=[{file:p[0],line:"",func:p[1].split("[")[0],code:"",old:1}];
   }
   if(!fr.length)return"";const L=fr[fr.length-1];
-  const txt=`Test: ${f.id||""}\nError: ${firstLine(f.error)||""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
-  return `<div class="w3 codeloc"><b>📍 Where it broke</b>
+  return `<div class="w3 codeloc"><b>Where the check is written (test code)</b>
     <div class="cl"><span>Function</span><code>${esc(L.func)}()</code></div>
     <div class="cl"><span>File</span><code>${esc(L.file)}${L.line?" · line "+L.line:""}</code></div>
     ${L.code?`<div class="cl"><span>Code</span><code>${esc(L.code)}</code></div>`:`<div class="cl"><span>Line</span><span class="sub" style="text-transform:none;letter-spacing:0;font-weight:400">not saved for this older run. Search the function name in the file, or run the test again.</span></div>`}
-    ${fr.length>1?`<details><summary>How it got there (${fr.length} steps)</summary>${fr.map((x,i)=>`<div class="cl"><span>${i+1}</span><code>${esc(x.file)}:${x.line} · ${esc(x.func)}()</code></div>`).join("")}</details>`:""}
-    <button class="sbtn" data-copyfail="${escA(txt)}">📋 Copy for developers</button></div>`;
+    ${fr.length>1?`<details><summary>How it got there (${fr.length} steps)</summary>${fr.map((x,i)=>`<div class="cl"><span>${i+1}</span><code>${esc(x.file)}:${x.line} · ${esc(x.func)}()</code></div>`).join("")}</details>`:""}</div>`;
 }
 function whyBox(err,f){
   const x=explain(err), soft=/Tool issue|test issue|Setup issue|Test crashed|Needs a look/.test(x.kind);
+  const generic=/^(Check failed|Needs a look)$/.test(x.kind);          // generic wording adds nothing, so it is not shown
   const col=soft?"var(--warn)":"var(--bad)", bg=soft?"var(--warn-soft)":"var(--bad-soft)";
   return `<div class="why"><span class="kind" style="color:${col};background:${bg}">${esc(x.kind)}</span>
+    <div class="wl">What went wrong</div>
     <div class="w1">${esc(x.why)}</div>
     ${f&&f.id&&/::/.test(f.id)?`<div class="w3 tcinfo" data-tcfn="${esc(f.id.split("::")[1].split("[")[0])}" data-tcproj="${esc(active)}"></div>`:""}
     ${whereBox(f||{error:err})}
-    ${codeBox(f)}
-    ${x.simple?`<div class="w3"><b>In simple words:</b> ${esc(x.simple)}</div>`:""}
-    ${x.impact?`<div class="w3"><b>Why it matters:</b> ${esc(x.impact)}</div>`:""}
-    <div class="w2">👉 <b>Next step:</b> ${esc(x.fix)}</div>
-    <details class="raw"><summary>Technical error</summary><div class="err">${esc(err)}</div></details></div>`;
+    ${!generic&&x.simple?`<div class="wrow"><span>What this means</span><div>${esc(x.simple)}</div></div>`:""}
+    ${!generic&&x.impact?`<div class="wrow"><span>Why it matters</span><div>${esc(x.impact)}</div></div>`:""}
+    <div class="wnext"><span>👉 <b>What to do:</b> ${esc(x.fix)}</span>${copyBtn(f)}</div>
+    <details class="raw"><summary>Technical error and test code</summary>${codeBox(f)}<div class="err">${esc(err)}</div></details></div>`;
 }
 
 // ====================== Projects, views, bug reports ======================
