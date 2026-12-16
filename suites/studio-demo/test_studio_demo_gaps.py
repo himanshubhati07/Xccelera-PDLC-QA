@@ -317,11 +317,11 @@ def test_user_can_switch_between_organisations_in_the_ui(page: Page):
     if not os.getenv("STUDIO_ORGB_EMAIL"):
         pytest.skip("Org B is not configured in .env")
     need_credentials()
-    from studio_helpers import EMAIL, PASSWORD
-    page.goto(BASE + "/", wait_until="networkidle")
+    from studio_helpers import EMAIL, LOGIN_BUTTON, LOGIN_URL, PASSWORD
+    page.goto(LOGIN_URL, wait_until="networkidle")
     page.locator('input[type="email"]').fill(EMAIL)
     page.locator('input[type="password"]').fill(PASSWORD)
-    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("button", name=LOGIN_BUTTON).click()
     page.wait_for_url(lambda u: "/login" not in u, timeout=20000)
     switcher = page.get_by_role("button", name=re.compile(r"organi[sz]ation|org\b|workspace|tenant", re.I))
     expect(switcher.first, "no organisation switcher in the header or sidebar").to_be_visible(timeout=8000)

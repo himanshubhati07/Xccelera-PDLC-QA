@@ -50,6 +50,10 @@ def dashboard(tmp_path):
     proc, url = _start(tmp_path)
     yield url
     proc.terminate()
+    try:
+        proc.wait(timeout=10)      # let the port go before the next test module picks one
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 @pytest.fixture
@@ -57,6 +61,10 @@ def locked_dashboard(tmp_path):
     proc, url = _start(tmp_path, DASHBOARD_PASSWORD="s3cret-for-tests")
     yield url
     proc.terminate()
+    try:
+        proc.wait(timeout=10)      # let the port go before the next test module picks one
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 def _call(url, path, body=None, headers=None):

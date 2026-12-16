@@ -300,7 +300,7 @@ def how_to_check(kind: str, f: dict) -> str:
         return "Open the page and scroll to the box named in the technical details. A visitor using a screen reader hears only 'edit text', with no idea what to type."
     if "image" in err and "did not load" in err:
         return "Open the page and scroll down. Pictures that should be there show as empty boxes or a broken-picture icon."
-    if "canonical" in err or "meta description" in err or "og:" in err:
+    if "canonical" in err or "meta description" in err or re.search(r"\bog:", err):
         return "Nothing looks wrong on screen. It is a hidden setting that search engines (Google) read, so you can only see it by viewing the page source."
     if w.get("page"):
         return "Open the page address above in a browser and look for what the 'What happened' line says."

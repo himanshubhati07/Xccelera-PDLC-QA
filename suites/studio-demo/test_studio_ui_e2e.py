@@ -8,15 +8,15 @@ import re
 import pytest
 from playwright.sync_api import Page, expect, TimeoutError as PlaywrightTimeoutError
 
-from studio_helpers import BASE, EMAIL, PASSWORD, call, need_credentials, tokens, token, get, projects, roles  # noqa: F401
+from studio_helpers import BASE, EMAIL, LOGIN_BUTTON, LOGIN_URL, PASSWORD, call, need_credentials, tokens, token, get, projects, roles  # noqa: F401
 
 
 def sign_in(page: Page):
     need_credentials()
-    page.goto(BASE + "/", wait_until="networkidle")
+    page.goto(LOGIN_URL, wait_until="networkidle")
     page.locator('input[type="email"]').fill(EMAIL)
     page.locator('input[type="password"]').fill(PASSWORD)
-    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("button", name=LOGIN_BUTTON).click()
     page.wait_for_url(lambda u: "/login" not in u, timeout=20000)
     page.wait_for_load_state("networkidle")
 
@@ -41,8 +41,9 @@ def low(s):
 
 
 def missing_names(names, body):
+    """A name counts as shown if the page has it in full, or without a trailing "(...)" tag (the page shortens e.g. "Bugfix (opencode harness)" to "Bugfix")."""
     b = low(body)
-    return [n for n in names if low(n) not in b]
+    return [n for n in names if low(n) not in b and low(re.sub(r"\s*\([^)]*\)\s*$", "", n)) not in b]
 
 
 def project_by_key(projects, key):
@@ -64,7 +65,10 @@ def test_inbox_badge_and_list_match_the_pending_approvals(page: Page, get):
     pills = len(re.findall(r"Needs you", body))
     assert pills == len(api), f"the Inbox shows {pills} item(s) that need a decision, the API has {len(api)}"
     badge = re.search(r"Inbox\s*\n?\s*(\d+)", body)
-    assert badge and int(badge.group(1)) == len(api), f"the sidebar badge says {badge.group(1) if badge else 'nothing'}, the API has {len(api)}"
+    if api:
+        assert badge and int(badge.group(1)) == len(api), f"the sidebar badge says {badge.group(1) if badge else 'nothing'}, the API has {len(api)}"
+    else:  # nothing is waiting, so the sidebar must not show a count
+        assert not badge or int(badge.group(1)) == 0, f"the sidebar badge says {badge.group(1)} but the API has no pending approval"
     for a in api[:5]:
         assert low(a["question"]) in low(body), f"the gate question '{a['question']}' is not listed in the Inbox"
 
@@ -216,7 +220,7 @@ def test_every_sidebar_page_opens_without_errors(page: Page, label):
 @pytest.mark.tc("TC-STU-UIE-011")
 def test_signing_out_ends_the_session(page: Page):
     sign_in(page)
-    page.get_by_role("button", name="A", exact=True).click()          # the round avatar at the top right opens the account menu
+    page.get_by_role("button", name=re.compile(r"^[A-Z]$")).last.click()          # the round avatar (one initial) at the top right opens the account menu
     expect(page.get_by_text("Sign out")).to_be_visible()
     page.get_by_text("Sign out").click()
     page.wait_for_url(re.compile(r"/login"), timeout=15000)

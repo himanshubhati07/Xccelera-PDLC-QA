@@ -46,6 +46,10 @@ def studio_url():
         pytest.fail("QA Studio server did not start")
     yield url
     proc.terminate()
+    try:
+        proc.wait(timeout=10)      # let the port go before the next test module picks one
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 @pytest.fixture

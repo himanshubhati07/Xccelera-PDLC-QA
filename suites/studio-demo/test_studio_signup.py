@@ -106,8 +106,9 @@ def test_the_password_fields_hide_what_is_typed(page: Page):
 @pytest.mark.tc("TC-STU-SGN-008")
 def test_the_invite_page_refuses_an_unknown_invitation(page: Page):
     page.goto(BASE + f"/invite?token={FAKE_TOKEN}", wait_until="networkidle")
+    # the heading draws first and the invitation is checked a moment later, so wait for the answer
+    expect(page.locator("body")).to_contain_text(re.compile(r"invalid|expired", re.I), timeout=15000)
     body = page.inner_text("body")
-    assert re.search(r"invalid|expired", body, re.I), f"an unknown invitation was not refused: {body[:200]!r}"
     assert page.locator('input[type="password"]').count() == 0, "a password box is offered for an invitation that does not exist"
 
 

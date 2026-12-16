@@ -5,6 +5,7 @@ but never change business data. Credentials come from .env (STUDIO_ADMIN_EMAIL /
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,6 +19,10 @@ BASE = os.getenv("STUDIO_BASE_URL", "https://studio.xccelera.ai").rstrip("/")
 API = BASE + "/api/v1"
 EMAIL = os.getenv("STUDIO_ADMIN_EMAIL", "")
 PASSWORD = os.getenv("STUDIO_ADMIN_PASSWORD", "")
+# The site root now opens the sign-up page, so tests that need the login form open /login directly.
+# The submit button reads "Log in" today and "Sign in" before, so accept both.
+LOGIN_URL = BASE + "/login"
+LOGIN_BUTTON = re.compile(r"^(log|sign) ?in$", re.I)
 
 
 def call(method, path, token=None, body=None, raw_body=None):
