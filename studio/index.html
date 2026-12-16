@@ -3103,6 +3103,8 @@ function render(d0){
 function skipHow(why,known){
   const R=[
     [/AI_E2E_CONFIRM|PAID \+ creates a ticket/i,"Run it from the <b>Prompt runs</b> tab (<b>▶ Run on website</b>). That tab switches this safety lock on for you and stops at the first approval. Use a dedicated test project the first time. The <b>Dry run (free)</b> button only types the prompt and costs nothing."],
+    [/TENDER_E2E_WRITE/,"Set <code>TENDER_E2E_WRITE=1</code> in <code>.env</code> and use a test tender (<code>TENDER_TEST_ID</code>), then run again. It uploads files and signs approvals on the site, and that stays there."],
+    [/TENDER_(ADMIN|SALES)_/,"Add the test login of the ELV Tender AI site to <code>.env</code>: <code>TENDER_ADMIN_EMAIL</code> and <code>TENDER_ADMIN_PASSWORD</code> (and <code>TENDER_SALES_EMAIL</code> and <code>TENDER_SALES_PASSWORD</code> for the role checks). Keep passwords only in <code>.env</code>. Then run again."],
     [/STUDIO_E2E_FULL/,"Turn on <b>🚀 Real full runs</b> in Run options. It also needs <code>STUDIO_E2E_PROJECT_KEY</code> and one account per role in <code>.env</code>. It starts a real workflow and costs about $8 to $9."],
     [/STUDIO_E2E_AI/,"Turn on <b>💰 AI intake tests</b> in Run options (left side), then run again. It costs about $0.01 per test."],
     [/STUDIO_E2E_WRITE/,"Turn on <b>✍ Tests that write data</b> in Run options, then run again. It creates data on the site that stays there."],
