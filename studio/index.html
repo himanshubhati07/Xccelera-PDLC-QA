@@ -1237,7 +1237,7 @@ async function projAction(a,id){
   if(a==="open"){setActive(id);return showView("overview")}
   if(a==="upd")return startUpdateCheck(id);
   if(a==="regen"){const r=await fetch("/api/projects/regenerate",{method:"POST",body:JSON.stringify({id})});const d=await r.json();if(!r.ok)alert(d.message);await loadProjects();return}
-  if(a==="del"&&await confirmDelete({title:"Delete project “"+((projects.find(x=>x.id===id)||{}).name||id)+"”?",what:"project "+((projects.find(x=>x.id===id)||{}).name||id),word:"DELETE",lines:["Its generated Playwright test files","Its test projects and saved settings","Past run history stays in Test runs"]})){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id})});if(active===id)setActive("pdlc",false);await loadProjects();showView("projects");loadTests();return}
+  if(a==="del"&&await confirmDelete({title:"Delete project “"+((projects.find(x=>x.id===id)||{}).name||id)+"”?",what:"project "+((projects.find(x=>x.id===id)||{}).name||id),word:"DELETE",lines:["Its generated Playwright test files","Its test projects and saved settings","Past run history stays in Test runs"]})){await fetch("/api/projects/delete",{method:"POST",body:JSON.stringify({id,confirmed:true})});if(active===id)setActive("pdlc",false);await loadProjects();showView("projects");loadTests();return}
   if(a==="cases"){const t=await (await fetch("/api/project-file?id="+id+"&name=TEST_CASES.md")).text();$("#ftitle").textContent="Test case catalogue · "+id;$("#fcode").textContent=t;$("#fmodal").style.display="grid";return}
   if(a==="file"){const t=await (await fetch("/api/project-file?id="+id+"&name=test_auto.py")).text();$("#ftitle").textContent="generated/"+id+"/test_auto.py";$("#fcode").textContent=t;$("#fmodal").style.display="grid"}
 }
@@ -1364,7 +1364,7 @@ $("#rshort").onclick=async()=>{
 };
 async function deleteReport(started){
   if(!await confirmDelete({title:"Delete this bug report?",what:"this bug report",word:"DELETE",lines:["The report and its failure screenshots","This run's entry in the history"]}))return false;
-  const r=await fetch("/api/report-delete",{method:"POST",body:JSON.stringify({started})});const d=await r.json();
+  const r=await fetch("/api/report-delete",{method:"POST",body:JSON.stringify({started,confirmed:true})});const d=await r.json();
   if(!d.ok){alert(d.message||"Could not delete.");return false}
   loadReports();refreshRcnt();if(typeof loadHistory==="function")loadHistory();return true;
 }
@@ -1403,7 +1403,15 @@ async function loadDocs(){
     <div class="pgrid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin:8px 0">${ds.map(d=>`<div class="card pcard" style="gap:6px"><span class="vbadge" style="width:max-content">${tag(d.name)}</span>
       <b style="font-size:13.5px;line-height:1.3">${esc(d.title)}</b><div class="sub">${d.kind.toUpperCase()} · ${new Date(d.modified*1000).toLocaleDateString([], {dateStyle:"medium"})}</div>
       <div style="display:flex;gap:6px">${d.kind==="md"?`<button class="sbtn pri" data-doc="${esc(d.name)}">👁 Read</button>`:`<a class="sbtn pri" style="text-decoration:none" target="_blank" href="/api/doc?name=${encodeURIComponent(d.name)}">👁 Open PDF</a>`}
-      <a class="sbtn" style="text-decoration:none" download="${esc(d.name)}" href="/api/doc?name=${encodeURIComponent(d.name)}">⬇ Download</a></div></div>`).join("")}</div><div id="docview"></div>`;
+      <a class="sbtn" style="text-decoration:none" download="${esc(d.name)}" href="/api/doc?name=${encodeURIComponent(d.name)}">⬇ Download</a>
+      <button class="sbtn" data-docdel="${esc(d.name)}" style="color:var(--bad)">🗑 Delete</button></div></div>`).join("")}</div><div id="docview"></div>`;
+  if(!ds.length)box.innerHTML=`<h3 style="margin:14px 0 6px">📚 Studio test reports</h3><div class="card empty"><b>No written reports</b>Reports from real runs are saved here when someone adds them.</div>`;
+  box.querySelectorAll("[data-docdel]").forEach(b=>b.onclick=async()=>{
+    const n=b.dataset.docdel;
+    if(!await confirmDelete({title:"Delete this report?",what:"the report "+n,word:"DELETE",lines:["The report file "+n+" is removed from the docs folder","It disappears from this list and from downloads","Git still has older copies if it was committed"]}))return;
+    const r=await (await fetch("/api/docs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:n,confirmed:true})})).json();
+    if(!r.ok){alert(r.message||"Could not delete");return}
+    loadDocs()});
   box.querySelectorAll("[data-doc]").forEach(b=>b.onclick=async()=>{const v=$("#docview");v.innerHTML='<div class="sub">Loading…</div>';
     const t=await (await fetch("/api/doc?name="+encodeURIComponent(b.dataset.doc))).text();
     v.innerHTML=`<div class="card" style="padding:16px 20px;max-height:70vh;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(b.dataset.doc)}</b><button class="sbtn" id="docx">✕ Close</button></div>${mdHtml(t)}</div>`;
@@ -1728,7 +1736,7 @@ $("#ovbody").onclick=async e=>{
   const o=e.target.closest("[data-tpopen]");if(o){setTP(o.dataset.tpopen);return}
   const r=e.target.closest("[data-tprun]");if(r){setTP(r.dataset.tprun);showView("run");return}
   const d=e.target.closest("[data-tpdel]");
-  if(d&&await confirmDelete({title:"Delete this test project?",what:"test project "+((tps.find(x=>x.id===d.dataset.tpdel)||{}).name||""),word:"DELETE",lines:["Only the grouping goes away","Its runs stay in the history"]})){await fetch("/api/test-projects/delete",{method:"POST",body:JSON.stringify({project:active,id:d.dataset.tpdel})});if(activeTP===d.dataset.tpdel)activeTP="";await loadOverview();return}
+  if(d&&await confirmDelete({title:"Delete this test project?",what:"test project "+((tps.find(x=>x.id===d.dataset.tpdel)||{}).name||""),word:"DELETE",lines:["Only the grouping goes away","Its runs stay in the history"]})){await fetch("/api/test-projects/delete",{method:"POST",body:JSON.stringify({project:active,id:d.dataset.tpdel,confirmed:true})});if(activeTP===d.dataset.tpdel)activeTP="";await loadOverview();return}
   if(e.target.id==="tpmake"){
     const res=await fetch("/api/test-projects",{method:"POST",body:JSON.stringify({project:active,name:$("#tpname").value,goal:$("#tpgoal").value})});const j=await res.json();
     if(!res.ok){$("#tpmsg").textContent=j.message;$("#tpmsg").style.color="var(--bad)";return}
@@ -2123,7 +2131,7 @@ function caseFill(c){
 $("#labcases").onclick=async e=>{
   const b=e.target.closest("[data-c]");if(!b)return;const c=labCases.find(x=>x.id===b.dataset.id);if(!c)return;
   if(b.dataset.c==="edit")return caseFill(c);
-  if(b.dataset.c==="del"){if(await confirmDelete({title:"Delete saved test case "+c.id+"?",what:"test case "+c.id,word:"DELETE",lines:["The saved prompt and its checks","Past runs stay in the history"]}))await fetch("/api/prompt-cases/delete",{method:"POST",body:JSON.stringify({id:c.id})});return casesLoad()}
+  if(b.dataset.c==="del"){if(await confirmDelete({title:"Delete saved test case "+c.id+"?",what:"test case "+c.id,word:"DELETE",lines:["The saved prompt and its checks","Past runs stay in the history"]}))await fetch("/api/prompt-cases/delete",{method:"POST",body:JSON.stringify({id:c.id,confirmed:true})});return casesLoad()}
   const dry=b.dataset.c==="dry";
   if(!dry&&!confirm("Run "+c.id+" on the live PDLC website now?\n\nIt creates a ticket and the site will count AI usage/cost. This tool never approves a gate."))return;
   const r=await fetch("/api/prompt-lab/run",{method:"POST",body:JSON.stringify({case_id:c.id,dry,confirm:!dry,headed:$("#labheaded").checked})});const d=await r.json();

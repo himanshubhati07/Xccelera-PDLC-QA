@@ -159,6 +159,14 @@ def delete_project(pid):
     return True
 
 
+def cost_switches(pid: str, cfg: dict) -> dict:
+    """The three cost switches of a Studio run. Always set explicitly (0 or 1), so .env can never turn one on silently."""
+    if pid == "pdlc":
+        return {}
+    return {"STUDIO_E2E_AI": "1" if cfg.get("st_ai") else "0", "STUDIO_E2E_WRITE": "1" if cfg.get("st_write") else "0",
+            "STUDIO_E2E_FULL": "1" if cfg.get("st_full") else "0"}
+
+
 def project_paths(pid):
     """pytest ke liye extra args + env + artifacts dir (default project = purane tests/)."""
     if pid == "pdlc":
@@ -396,7 +404,7 @@ def tp_list(pid: str) -> list:
 
 
 # ---------------------------------------------------------------- manual test cases (written by a tester, results marked by hand)
-MAN_FILE = ROOT / "test_data" / "manual_cases.json"
+MAN_FILE = Path(os.getenv("MANUAL_CASES_FILE") or ROOT / "test_data" / "manual_cases.json")
 MAN_PRI = ("P1", "P2", "P3")
 MAN_TYPES = ("functional", "ui", "api", "security", "performance", "accessibility", "data", "regression", "other")
 MAN_STATUS = ("passed", "failed", "blocked", "skipped")
@@ -574,8 +582,7 @@ def start_run(cfg: dict):
         logf.flush()
         # Studio Demo: the three cost switches of the Run options decide this run only. They override .env, so a forgotten
         # "=1" in .env can never spend money silently.
-        sw = ({"STUDIO_E2E_AI": "1" if cfg.get("st_ai") else "0", "STUDIO_E2E_WRITE": "1" if cfg.get("st_write") else "0",
-               "STUDIO_E2E_FULL": "1" if cfg.get("st_full") else "0"} if pid != "pdlc" else {})
+        sw = cost_switches(pid, cfg)
         env = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "RUN_AI_E2E": "1" if ai else "0", "STUDIO_RUN": "1", **sw, **penv}
         state["proc"] = subprocess.Popen(args, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT,
                                          env={**os.environ, **env})
@@ -708,6 +715,9 @@ def case_info(pid, fn):
         d = DETAILS.get(fn)
         if d:
             info["objective"], info["steps"], info["expected"] = d[0], [x.strip() for x in d[1].split("|")], d[2]
+        from utils.test_catalog_plain import PLAIN as _PDLC_PLAIN
+        if _PDLC_PLAIN.get(fn):
+            info["plain"] = _PDLC_PLAIN[fn]
     else:
         import autogen
         files = sorted(tdir(pid).glob("test_*.py"))
@@ -1445,6 +1455,37 @@ def studio_workflows(h):
         return h.js({"error": f"{type(e).__name__}: {e}"}, 200)
 
 
+def _needs_login(handler, path: str) -> bool:
+    """True when DASHBOARD_PASSWORD is set and this request does not carry it (HTTP Basic: any user name, that password).
+    Off by default, so the dashboard on your own computer is unchanged. /api/info stays open for the host's health check."""
+    pw = os.getenv("DASHBOARD_PASSWORD") or ""
+    if not pw or path == "/api/info":
+        return False
+    import base64
+    import hmac
+    head = handler.headers.get("Authorization") or ""
+    if head.startswith("Basic "):
+        try:
+            given = base64.b64decode(head[6:]).decode("utf-8", "replace").partition(":")[2]
+        except ValueError:
+            given = ""
+        if hmac.compare_digest(given.encode(), pw.encode()):
+            return False
+    return True
+
+
+
+def _cross_site(handler) -> bool:
+    """True when a POST comes from another website (CSRF) or from a rebound host name (DNS rebinding).
+    The dashboard has no login, so a page in the user's browser must not be able to start real runs or delete things."""
+    host = (handler.headers.get("Host") or "").split(":")[0].lower()
+    origin = handler.headers.get("Origin")
+    if origin and urlparse(origin).netloc.lower() != (handler.headers.get("Host") or "").lower():
+        return True
+    return os.getenv("HOST", "127.0.0.1") in ("127.0.0.1", "localhost") and host not in ("127.0.0.1", "localhost", "[::1]")
+
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1463,6 +1504,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         path, q = unquote(u.path), {k: v[0] for k, v in parse_qs(u.query).items()}
+        if _needs_login(self, path):
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="QA Testing"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path in ("/", "/index.html"):
             return self.send(200, (STUDIO / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/info":
@@ -1674,6 +1721,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if _needs_login(self, path):
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="QA Testing"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if _cross_site(self):
+            return self.js({"ok": False, "message": "Blocked: this request did not come from the dashboard itself."}, 403)
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
         if path == "/api/run":
@@ -1723,6 +1778,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js({"ok": False, "message": "Not confirmed."}, 400)
             return self.js({"ok": man_delete(str(body.get("project") or ""), str(body.get("id") or ""))})
         if path == "/api/test-projects/delete":
+            if not body.get("confirmed"):
+                return self.js({"ok": False, "message": "Not confirmed."}, 400)
             return self.js({"ok": tp_delete(str(body.get("project") or ""), str(body.get("id") or ""))})
         if path == "/api/stop":
             p = state["proc"]
@@ -1777,6 +1834,8 @@ class Handler(BaseHTTPRequestHandler):
             cases_save(rows)
             return self.js({"ok": True, "case": cur})
         if path == "/api/prompt-cases/delete":
+            if not body.get("confirmed"):
+                return self.js({"ok": False, "message": "Not confirmed."}, 400)
             cases_save([c for c in cases_load() if c["id"] != body.get("id")])
             return self.js({"ok": True})
         if path == "/api/prompt-lab/run":
@@ -1794,8 +1853,21 @@ class Handler(BaseHTTPRequestHandler):
                 lab_job["proc"].terminate()
             return self.js({"ok": True})
         if path == "/api/projects/delete":
+            if not body.get("confirmed"):
+                return self.js({"ok": False, "message": "Not confirmed."}, 400)
             return self.js({"ok": delete_project(body.get("id"))})
+        if path == "/api/docs/delete":
+            if not body.get("confirmed"):
+                return self.js({"ok": False, "message": "Not confirmed."}, 400)
+            name = str(body.get("name") or "")
+            f = DOCS_DIR / name
+            if name not in {d["name"] for d in docs_list()} or not f.is_file():      # only the listed Studio reports can be deleted
+                return self.js({"ok": False, "message": "No such report."}, 404)
+            f.unlink()
+            return self.js({"ok": True})
         if path == "/api/report-delete":
+            if not body.get("confirmed"):
+                return self.js({"ok": False, "message": "Not confirmed."}, 400)
             try:
                 started = float(body.get("started", 0))
             except (TypeError, ValueError):

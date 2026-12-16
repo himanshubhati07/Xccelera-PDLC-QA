@@ -123,6 +123,18 @@ CATALOG = {
     "test_result_tabs_switch": ("TC-DSH-005", "P3", "Dashboard"),
     "test_sidebar_views_switch": ("TC-DSH-006", "P3", "Dashboard"),
     "test_unknown_error_falls_back_gracefully": ("TC-DSH-007", "P3", "Dashboard"),
+    "test_a_post_from_another_website_is_blocked": ("TC-DSH-008", "P1", "Dashboard"),
+    "test_a_post_with_a_foreign_host_name_is_blocked": ("TC-DSH-009", "P1", "Dashboard"),
+    "test_the_dashboard_can_still_post_to_itself": ("TC-DSH-010", "P2", "Dashboard"),
+    "test_dashboard_without_a_password_setting_stays_open": ("TC-DSH-011", "P2", "Dashboard"),
+    "test_dashboard_asks_for_the_password_when_one_is_set": ("TC-DSH-012", "P1", "Security"),
+    "test_manual_case_needs_a_title_steps_and_an_expected_result": ("TC-DSH-013", "P2", "Dashboard"),
+    "test_manual_case_full_cycle_create_mark_and_delete": ("TC-DSH-014", "P2", "Dashboard"),
+    "test_every_delete_needs_the_confirmed_flag": ("TC-DSH-015", "P1", "Security"),
+    "test_tests_that_can_cost_money_are_told_apart_from_free_ones": ("TC-DSH-016", "P1", "Dashboard"),
+    "test_the_reason_of_a_skipped_test_is_kept": ("TC-DSH-017", "P2", "Dashboard"),
+    "test_the_cost_switches_of_a_run_are_always_set_and_default_to_off": ("TC-DSH-018", "P1", "Security"),
+    "test_a_report_delete_only_removes_listed_studio_reports": ("TC-DSH-019", "P1", "Security"),
  "test_small_enhancement_reaches_first_approval_gate": ("TC-AI-001", "P3", "Functional"),
 }
 

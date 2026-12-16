@@ -1,5 +1,7 @@
 # Render Blueprint for the QA Studio demo.
-# DEMO ONLY: this deployment has NO login. Anyone with the URL can use it.
+# Login: set DASHBOARD_PASSWORD in the Render dashboard (Environment tab, value never in this file).
+# With it set, every page and API asks for that password (any user name). Without it the site is OPEN to anyone with the URL.
+# Never put Studio credentials (STUDIO_ADMIN_*) on Render unless DASHBOARD_PASSWORD is set.
 # Do not set SMTP_* secrets here, so nobody can send mail through it.
 services:
   - type: web
@@ -27,6 +29,8 @@ services:
         value: "2400"  # the free CPU is slow; the crawl visits every page it can reach
       - key: AUTOGEN_LIGHT_TEMPLATES
         value: "1"   # free CPU: big templates (blog articles) get the lighter set; locally every page gets the full set
+      - key: DASHBOARD_PASSWORD
+        sync: false   # you type the value in the Render dashboard
       - key: SEED_PROJECTS
         value: "1"   # re-adds the projects in studio/seed_projects.json after every restart
     # History/projects/reports live on the container's disk and reset on every deploy/restart.

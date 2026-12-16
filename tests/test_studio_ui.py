@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -145,3 +146,30 @@ def test_unknown_error_falls_back_gracefully(studio):
     assert x["fix"]
     html = page.evaluate("(e) => whyBox(e)", "SomeNewError: nothing we know about")
     assert "Technical error" in html
+
+
+def _post(url, path, headers=None):
+    req = urllib.request.Request(url + path, data=b"{}", method="POST", headers=headers or {})
+    try:
+        return urllib.request.urlopen(req, timeout=10).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_a_post_from_another_website_is_blocked(studio_url):
+    """The dashboard has no login. A page open in the same browser must not be able to start runs or delete data."""
+    status = _post(studio_url, "/api/manual-cases/result", {"Origin": "http://evil.example"})
+    assert status == 403, f"A cross-site POST was not blocked (HTTP {status})"
+
+
+def test_a_post_with_a_foreign_host_name_is_blocked(studio_url):
+    """DNS rebinding: the server is on 127.0.0.1, so any other Host name is not the dashboard."""
+    status = _post(studio_url, "/api/manual-cases/result", {"Host": "evil.example"})
+    assert status == 403, f"A POST with a foreign Host header was not blocked (HTTP {status})"
+
+
+def test_the_dashboard_can_still_post_to_itself(studio_url):
+    """Same-origin and script calls (no Origin header) still work; bad input is a clean 4xx, never a 403 or 500."""
+    for headers in ({}, {"Origin": studio_url}):
+        status = _post(studio_url, "/api/manual-cases/result", headers)
+        assert 400 <= status < 500 and status != 403, f"Expected a clean validation error, got HTTP {status} with {headers}"

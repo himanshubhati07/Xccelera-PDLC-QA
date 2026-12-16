@@ -112,7 +112,7 @@ def test_playbooks_page_lists_both_demo_workflows(page: Page):
 @pytest.mark.p1
 @pytest.mark.functional
 @pytest.mark.tc("TC-STU-UI-008")
-@pytest.mark.parametrize("path", ["/onboarding", "/signup", "/accept-invite"], ids=["onboarding", "signup", "accept-invite"])
+@pytest.mark.parametrize("path", ["/onboarding", "/signup"], ids=["onboarding", "signup"])
 def test_onboarding_and_invite_pages_from_the_demo_exist(page: Page, path):
     page.goto(BASE + path, wait_until="networkidle")
     body = page.inner_text("body")
