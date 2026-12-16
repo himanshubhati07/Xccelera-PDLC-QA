@@ -581,6 +581,8 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--brand);box-
 .why .raw summary{font-size:12.5px}
 .why .wrow.where{background:var(--bad-soft);padding:8px 11px}.why .wrow.where>span{color:var(--bad)}
 .why .wrow.where code{font:12.5px/1.5 Consolas,monospace;background:rgba(255,255,255,.6);padding:1px 6px;border-radius:5px;word-break:break-all}
+.why .wrow.repro{background:var(--brand-soft);padding:9px 12px}.why .wrow.repro>span{color:var(--brand)}
+.why .wrow.repro ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 @media(max-width:700px){.why .wrow{grid-template-columns:1fr;gap:2px}}
 /* Test cases: section tree (like a test-management tool) + one toolbar row */
 #csplit{display:grid;grid-template-columns:158px minmax(0,1fr);gap:12px;align-items:start}
@@ -1320,6 +1322,14 @@ function pyExplain(err){
 const firstLine=t=>String(t||"").split("\n").map(x=>x.trim()).filter(Boolean)[0]||"";
 function explain(err){
   const e=err||"";
+  const api=e.match(/^AssertionError: (GET|POST|PUT|PATCH|DELETE) (\/\S+) returned HTTP (\d{3})(?: \(expected (\d{3})\))?/);
+  if(api){      // an API call answered badly: this is not a broken website link, so the link-checker wording must not be used
+    const crash=+api[3]>=500, was=`${api[1]} ${api[2]} answered HTTP ${api[3]}${api[4]?" instead of HTTP "+api[4]:""}.`;
+    return {kind:crash?"Product bug":"Check failed",why:was,
+      simple:crash?"The server crashed on this request instead of answering properly.":"The server answered differently from what the test expects.",
+      impact:crash?"One bad request can break the service instead of getting a clear error message.":"",
+      fix:crash?"Repeat the request with the steps above. A crash (HTTP 5xx) is always a bug, so press Copy for developers and send it to the team.":"Repeat the request with the steps above. If the answer is wrong, press Copy for developers and send it to the team."};
+  }
   const py=pyExplain(e);if(py)return py;
   for(const r of RULES_DATA) if(new RegExp(r.rx,"i").test(e)) return r;
   if(/^AssertionError\b/.test(e)){          // a check of the test did not hold: what the test says it FOUND
@@ -1354,16 +1364,52 @@ async function fillTcInfo(){
   for(const el of $$(".tcinfo:not([data-done])")){
     el.dataset.done="1";const fn=el.dataset.tcfn,k=el.dataset.tcproj+"|"+fn;let c=tcCache[k];
     if(c===undefined){try{const r=await fetch("/api/test-case?project="+encodeURIComponent(el.dataset.tcproj)+"&fn="+encodeURIComponent(fn));c=r.ok?await r.json():null}catch(e){c=null}tcCache[k]=c}
-    if(c)el.innerHTML=`${c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:""}${c.plain?`<div class="wrow"><span>This test checks</span><div>${esc(c.plain)}</div></div>`:""}<div class="tcline">Test case <b>${esc(c.id||"")}</b> · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}${c.objective?`<details class="raw" style="margin-top:4px"><summary>Why this test exists</summary><div style="margin-top:4px">${esc(c.objective)}</div></details>`:""}</div>`;
+    if(c)el.innerHTML=`${c.expected?`<div class="wrow ok"><span>Should be</span><div>${esc(c.expected)}</div></div>`:""}${c.plain?`<div class="wrow"><span>This test checks</span><div>${esc(c.plain)}</div></div>`:""}${(c.steps&&c.steps.length)?`<details class="raw" style="margin-top:8px"><summary>Exact steps the test runs</summary><ol style="margin:6px 0 0 18px">${c.steps.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol></details>`:""}<div class="tcline">Test case <b>${esc(c.id||"")}</b> · ${esc(c.priority||"")} ${esc(c.type||"")} · ${esc(c.title||"")}${c.objective?`<details class="raw" style="margin-top:4px"><summary>Why this test exists</summary><div style="margin-top:4px">${esc(c.objective)}</div></details>`:""}</div>`;
   }
 }
 new MutationObserver(()=>{clearTimeout(window._tcT);window._tcT=setTimeout(fillTcInfo,150)}).observe(document.body,{childList:true,subtree:true});
+function reproSteps(err,f,base){
+  const e=err||"", site=(base===undefined?(curProj().url||""):base).replace(/\/+$/,""), st=[];
+  const pb=e.match(/(^|[\s;])([a-z0-9][a-z0-9_-]*): (step|human gate|gate) '([^']+)'/i);
+  const ep=e.match(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s'")]+)/);
+  const page=f&&f.where&&f.where.page;
+  if(pb){
+    const sk=e.match(/uses skill '([^']+)' which does not exist/);
+    st.push(`Open ${site||"the site"} and sign in as an admin.`);
+    st.push(`In the left menu click **Playbooks** and open the playbook **${pb[2]}**.`);
+    if(sk){
+      st.push(`Find the ${pb[3]} **${pb[4]}**. Note the skill it uses: **${sk[1]}**.`);
+      st.push(`In the left menu click **Skills** and search for **${sk[1]}**.`);
+      st.push(`Expected: the skill is listed. Found: it is missing, so the ${pb[2]} workflow cannot run this step.`);
+    }else if(/has no approver role/.test(e)){
+      st.push(`Find the gate **${pb[4]}** and look at who is allowed to approve it.`);
+      st.push(`Expected: at least one approver role. Found: none, so nobody can approve it and a run would wait forever.`);
+    }else st.push(`Find the ${pb[3]} **${pb[4]}** and compare it with what the test expects.`);
+  }else if(ep){
+    const path=ep[2].startsWith("/api/")?ep[2]:"/api/v1"+ep[2];
+    const want=e.match(/\(expected (\d{3})\)/), got=e.match(/returned HTTP (\d{3})/);
+    st.push(`Sign in to ${site||"the site"} with your own admin account and get an access token (the login call is **POST ${site}/api/v1/auth/login**).`);
+    st.push(`Send this request with that token: **${ep[1]} ${site}${path}**`);
+    st.push(`Example: **curl -H "Authorization: Bearer YOUR_TOKEN" "${site}${path}"**`);
+    if(want||got)st.push(`Expected: HTTP ${want?want[1]:"a normal answer"}. Found: HTTP ${got?got[1]:"something else"}.`);
+  }else if(page){
+    st.push(`Open ${page} in a browser.`);
+    st.push(`Look for what the "What went wrong" line says.`);
+  }
+  return st;
+}
+function md(t){return esc(t).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>")}
+function reproBox(err,f){
+  const st=reproSteps(err,f);if(!st.length)return"";
+  return `<div class="wrow repro"><span>How to reproduce on the real site</span><ol>${st.map(x=>`<li>${md(x)}</li>`).join("")}</ol></div>`;
+}
 function failTxt(f){
   const c=f&&f.code;let fr=(c&&c.frames)||[];
   if(!fr.length&&f&&/::/.test(f.id||"")){const p=f.id.split("::");fr=[{file:p[0],line:"",func:p[1].split("[")[0],code:"",old:1}]}
   if(!fr.length)return"";const L=fr[fr.length-1];
   const pw=prodWhere(f.error).map(r=>r[0]+": "+r[1]).join(" | ");
-  return `Test: ${f.id||""}\nError: ${firstLine(f.error)||""}${pw?"\nWhere in the product: "+pw:""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
+  const rs=reproSteps(f.error,f).map((x,i)=>(i+1)+". "+x.replace(/\*\*/g,"")).join("\n");
+  return `Test: ${f.id||""}\nError: ${firstLine(f.error)||""}${pw?"\nWhere in the product: "+pw:""}${rs?"\nHow to reproduce:\n"+rs:""}\nWhere: ${L.file}${L.line?":"+L.line:""} in ${L.func}()${L.code?"\nCode: "+L.code:""}`;
 }
 function copyBtn(f){const t=failTxt(f);return t?`<button class="sbtn pri" data-copyfail="${escA(t)}">📋 Copy for developers</button>`:""}
 function codeBox(f){
@@ -1401,6 +1447,7 @@ function whyBox(err,f){
     <div class="wl">What went wrong</div>
     <div class="w1">${esc(x.why)}</div>
     ${prodBox(err)}
+    ${reproBox(err,f)}
     ${f&&f.id&&/::/.test(f.id)?`<div class="w3 tcinfo" data-tcfn="${esc(f.id.split("::")[1].split("[")[0])}" data-tcproj="${esc(active)}"></div>`:""}
     ${whereBox(f||{error:err})}
     ${!generic&&x.simple?`<div class="wrow"><span>What this means</span><div>${esc(x.simple)}</div></div>`:""}

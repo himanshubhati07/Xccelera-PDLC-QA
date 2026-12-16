@@ -160,8 +160,25 @@ def test_fail_card_names_the_place_in_the_product(studio):
         assert needle in pb, f"playbook failure card lacks {needle!r}"
     api = page.evaluate("(e) => whyBox(e)", "AssertionError: GET /audit?limit=-1 returned HTTP 500 (expected 422): Internal Server Error")
     assert "/audit?limit=-1" in api and "HTTP 500" in api, "API failure card must name the call and the answer"
+    assert "broken link" not in api.lower() and "does not exist" not in api, "an API error must not use the broken-link wording"
+    assert "crashed" in api, "a 5xx answer must say the server crashed"
     plain = page.evaluate("(e) => whyBox(e)", "AssertionError: the heading is missing")
     assert "Where in the product" not in plain, "no place is shown when none can be read from the error"
+
+
+@pytest.mark.regression
+def test_fail_card_gives_steps_to_reproduce_on_the_real_site(studio):
+    page, _ = studio
+    site = "https://studio.example.test"
+    pb = page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: bugfix: step 'reproduce' uses skill 'reproduce' which does not exist", site])
+    text = " ".join(pb)
+    for needle in (site, "Playbooks", "bugfix", "Skills", "reproduce", "Expected"):
+        assert needle in text, f"playbook steps lack {needle!r}: {pb}"
+    api = page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: GET /audit?limit=-1 returned HTTP 500 (expected 422): x", site])
+    text = " ".join(api)
+    assert f"{site}/api/v1/audit?limit=-1" in text and "HTTP 422" in text and "HTTP 500" in text, api
+    assert "YOUR_TOKEN" in text and "eyJ" not in text, "the example must use a placeholder, never a real token"
+    assert page.evaluate("(a) => reproSteps(a[0], null, a[1])", ["AssertionError: something vague", site]) == [], "no invented steps"
 
 
 def _post(url, path, headers=None):

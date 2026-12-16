@@ -59,6 +59,7 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
 | TC-DSH-018 | test_studio_dashboard_features | P1 | Security | The cost switches of a run are always set and default to off | 1 |
 | TC-DSH-019 | test_studio_dashboard_features | P1 | Security | A report delete only removes listed studio reports | 4 |
 | TC-DSH-020 | test_studio_ui | P2 | Dashboard | Fail card names the place in the product | 1 |
+| TC-DSH-021 | test_studio_ui | P2 | Dashboard | Fail card gives steps to reproduce on the real site | 1 |
 | TC-FLW-001 | test_flows | P2 | Functional | Add skill form validation unlocks only when filled | 1 |
 | TC-FLW-002 | test_flows | P2 | Functional | Connectors project scope buttons | 1 |
 | TC-FLW-003 | test_flows | P3 | Functional | Connectors sort and group keep all | 7 |
@@ -768,6 +769,18 @@ Priority: **P1** critical (must always pass), **P2** high, **P3** medium. Run on
   3. for an error with no readable place
 - **Expected result:** The card names the playbook, step and missing skill, or the API call and its answer, and shows no place when none can be read.
 - **Automated as:** `test_fail_card_names_the_place_in_the_product` (1 run(s))
+
+## TC-DSH-021 - Fail card gives steps to reproduce on the real site
+
+- **Priority:** P2   **Type:** Dashboard
+- **Module:** test_studio_ui
+- **What it checks:** A tester can repeat a failure by hand on the real website, without reading code.
+- **Steps:**
+  1. Build the reproduce steps for a playbook-step error
+  2. for an API error
+  3. for a vague error
+- **Expected result:** Playbook errors give menu steps with expected and found, API errors give the call, a curl example with a placeholder token and the expected and found status, and a vague error gives no invented steps.
+- **Automated as:** `test_fail_card_gives_steps_to_reproduce_on_the_real_site` (1 run(s))
 
 ## TC-FLW-001 - Add skill form validation unlocks only when filled
 
