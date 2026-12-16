@@ -89,11 +89,13 @@ def need_write():
 
 
 def sign_in(page, role="admin"):
-    email, password = (ADMIN_EMAIL, ADMIN_PASSWORD) if role == "admin" else (SALES_EMAIL, SALES_PASSWORD)
-    if not (email and password):
-        pytest.skip(f"TENDER_{role.upper()}_EMAIL / TENDER_{role.upper()}_PASSWORD are not set in .env")
-    page.goto(BASE + "/login", wait_until="domcontentloaded", timeout=60000)
-    page.locator('input[type="email"]').fill(email)
-    page.locator('input[type="password"]').fill(password)
-    page.get_by_role("button", name=SIGN_IN).click()
+    """Signs the browser in WITHOUT typing the form again: the cookies of one API login per role are reused by every test,
+    so a whole run logs in once (a login per test could trip the site's rate limit)."""
+    session_for(role)                       # skips with a clear reason when the login is not in .env
+    host = BASE.split("//", 1)[1].split("/")[0]
+    cookies = [{"name": c.name, "value": c.value, "domain": host, "path": c.path or "/", "secure": c.secure, "httpOnly": False}
+               for c in _SESSIONS[role].jar]
+    assert cookies, "the login did not return a session cookie"
+    page.context.add_cookies(cookies)
+    page.goto(BASE + "/dashboard", wait_until="domcontentloaded", timeout=60000)
     page.wait_for_url(lambda u: "/login" not in u, timeout=30000)

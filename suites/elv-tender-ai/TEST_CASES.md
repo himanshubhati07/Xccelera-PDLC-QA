@@ -1,6 +1,6 @@
 # ELV Tender AI - test cases
 
-55 test cases, written from the ELV Tender AI Documentation (16 Dec 2026).
+56 test cases, written from the ELV Tender AI Documentation (16 Dec 2026).
 
 ## Access and sign-in
 
@@ -130,14 +130,15 @@
   3. Read the sidebar
 - **Expected result:** The sections Work, Knowledge and Admin are shown.
 
-### TC-TND-SCR-003 - Top bar has search, inbox, theme and sign out
-- **Priority:** P2 | **Type:** Functional | **Test:** `test_top_bar_has_search_inbox_theme_and_sign_out`
-- **Objective:** Documentation 3: top bar controls and the / shortcut.
+### TC-TND-SCR-003 - Top bar has search, inbox, theme and the account menu
+- **Priority:** P2 | **Type:** Functional | **Test:** `test_top_bar_has_search_inbox_theme_and_account_menu`
+- **Objective:** Documentation 3: top bar controls (the app now shows a Search button with Ctrl K, and Sign out inside the Account menu).
 - **Steps:**
   1. Sign in as the Admin (credentials from .env)
   2. Open the Dashboard
-  3. Press the / key
-- **Expected result:** The Search everything box is visible and gets the focus, and a Sign out control is visible.
+  3. Read the top bar
+  4. Open the Account menu
+- **Expected result:** Search, Inbox and the theme switch are visible, and the Account menu offers Sign out.
 
 ### TC-TND-SCR-004 - Tenders list shows the status chips, filters and New tender
 - **Priority:** P1 | **Type:** Functional | **Test:** `test_tenders_list_shows_the_status_chips_filters_and_new_tender`
@@ -259,7 +260,7 @@
   2. Open the test tender (TENDER_TEST_ID)
   3. Open CAD extraction
   4. Read the page
-- **Expected result:** Devices and unknown symbols are counted and a Re-run extraction control exists.
+- **Expected result:** Devices counted, symbols to map and the Compare legend with BOQ control are shown.
 
 ### TC-TND-PIP-006 - BOQ reconciliation uses the documented statuses and choices
 - **Priority:** P1 | **Type:** Functional | **Test:** `test_boq_reconciliation_uses_the_documented_statuses_and_choices`
@@ -328,6 +329,16 @@
   2. Open the test tender (TENDER_TEST_ID)
   3. Look for the chat entry
 - **Expected result:** Ask about this tender is shown.
+
+### TC-TND-PIP-013 - CAD extraction offers Re-run extraction
+- **Priority:** P3 | **Type:** Functional | **Test:** `test_cad_extraction_offers_rerun_extraction`
+- **Objective:** Documentation 2 step 2 lists a Re-run extraction control.
+- **Steps:**
+  1. Sign in as the Admin (credentials from .env)
+  2. Open the test tender (TENDER_TEST_ID)
+  3. Open CAD extraction
+  4. Look for Re-run extraction
+- **Expected result:** The control is shown. Today it is not shown on a tender whose Gate 1 is approved (known issue).
 
 ## Rules and standards
 

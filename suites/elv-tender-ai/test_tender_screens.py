@@ -48,19 +48,22 @@ def page_has_content(page: Page) -> bool:
 @pytest.mark.ui
 def test_sidebar_has_the_work_knowledge_and_admin_sections(admin: Page):
     open_screen(admin, "/dashboard")
-    body = text_of(admin)
-    for section in ("Work", "Knowledge", "Admin"):
-        assert re.search(rf"\b{section}\b", body, re.I), f"sidebar section {section} is missing"
+    side = admin.locator("aside, nav").first.inner_text()
+    for section, pattern in (("Work", r"\bwork\b"), ("Knowledge", r"\bknowledge\b"), ("Admin (called Organization in the app)", r"\b(organi[sz]ation|admin(istration)?)\b")):
+        assert re.search(pattern, side, re.I), f"sidebar section {section} is missing: {side[:160]!r}"
 
 
 @pytest.mark.p2
 @pytest.mark.ui
-def test_top_bar_has_search_inbox_theme_and_sign_out(admin: Page):
+def test_top_bar_has_search_inbox_theme_and_account_menu(admin: Page):
     open_screen(admin, "/dashboard")
-    expect(admin.get_by_placeholder(re.compile("Search everything", re.I)).first).to_be_visible()
-    admin.keyboard.press("/")
-    assert admin.evaluate("document.activeElement && document.activeElement.tagName") in ("INPUT", "TEXTAREA"), "the / shortcut must focus the search box"
-    expect(admin.get_by_role("button", name=re.compile("sign out", re.I)).first).to_be_visible()
+    expect(admin.get_by_role("button", name=re.compile(r"^search", re.I)).first).to_be_visible()
+    expect(admin.get_by_role("button", name=re.compile(r"inbox", re.I)).first).to_be_visible()
+    expect(admin.get_by_role("button", name=re.compile(r"switch to the (dark|light) theme", re.I)).first).to_be_visible()
+    menu = admin.get_by_role("button", name=re.compile(r"account menu", re.I)).first
+    expect(menu).to_be_visible()
+    menu.click()
+    expect(admin.get_by_text(re.compile(r"sign out", re.I)).first).to_be_visible()
 
 
 @pytest.mark.p1
@@ -68,8 +71,8 @@ def test_top_bar_has_search_inbox_theme_and_sign_out(admin: Page):
 def test_tenders_list_shows_the_status_chips_filters_and_new_tender(admin: Page):
     open_screen(admin, "/tenders")
     body = text_of(admin)
-    for chip in ("Waiting for inputs", "At Gate 1", "At Gate 2", "Due within 7 days"):
-        assert chip.lower() in body.lower(), f"KPI chip {chip!r} is missing"
+    for chip in (r"waiting for inputs", r"at gate 1", r"at gate 2", r"due (within|in) 7 days"):
+        assert re.search(chip, body, re.I), f"KPI chip {chip!r} is missing"
     expect(admin.get_by_role("button", name=re.compile("new tender", re.I)).or_(admin.get_by_role("link", name=re.compile("new tender", re.I))).first).to_be_visible()
 
 
@@ -78,8 +81,8 @@ def test_tenders_list_shows_the_status_chips_filters_and_new_tender(admin: Page)
 def test_activity_page_offers_the_documented_filters(admin: Page):
     open_screen(admin, "/history")
     body = text_of(admin).lower()
-    for f in ("gates & approvals", "status changes"):
-        assert f in body, f"activity filter {f!r} is missing"
+    for f in (r"gates (&|and) approvals", r"status changes"):
+        assert re.search(f, body), f"activity filter {f!r} is missing"
 
 
 @pytest.mark.p2
@@ -134,12 +137,13 @@ def test_engineering_rule_values_match_the_documentation(admin: Page):
 @pytest.mark.regression
 def test_eleven_countries_and_nine_standards_are_listed(admin: Page):
     open_screen(admin, "/knowledge/rules")
-    admin.get_by_text(re.compile("standards by country", re.I)).first.click()
+    admin.get_by_role("tab", name=re.compile("standards by country", re.I)).or_(admin.get_by_role("button", name=re.compile("standards by country", re.I))).first.click()
+    admin.wait_for_timeout(800)
     body = text_of(admin)
     for s in ("EN 62676-4", "IEEE 802.3bt", "BS 5839-1", "EN 54-14", "EN 54-4", "IS 2189", "NFPA 72", "SBC 801", "UAE FLSC"):
         assert s in body, f"standard {s} is missing"
-    for c in ("Bahrain", "France", "Germany", "India", "Kuwait", "Oman", "Qatar", "Saudi Arabia", "UAE", "United Kingdom", "United States"):
-        assert c in body, f"country {c} is missing"
+    for c in ("Bahrain", "France", "Germany", "India", "Kuwait", "Oman", "Qatar", "Saudi Arabia", r"UAE|United Arab Emirates", "United Kingdom", "United States"):
+        assert re.search(c, body), f"country {c} is missing"
 
 
 @pytest.mark.p2
@@ -164,16 +168,15 @@ def test_ai_usage_offers_7_30_and_90_day_periods(admin: Page):
 @pytest.mark.regression
 def test_model_page_states_that_quote_numbers_never_depend_on_the_ai(admin: Page):
     open_screen(admin, "/admin/models")
-    assert "never depend on the ai model" in text_of(admin).lower()
+    assert re.search(r"never depend on the (ai )?model", text_of(admin).lower()), "the sentence that quote numbers never depend on the model is missing"
 
 
 @pytest.mark.p1
 @pytest.mark.regression
 def test_exactly_one_ai_provider_is_used_for_generation(admin: Page):
     open_screen(admin, "/admin/models")
-    n = len(re.findall(r"used for generation", text_of(admin), re.I))
-    assert n >= 1, "no provider is marked 'Used for generation'"
-    assert n == 1 or admin.get_by_role("radio", checked=True).count() == 1, f"{n} providers are marked as used for generation"
+    n = len(re.findall(r"in use now", text_of(admin), re.I))
+    assert n == 1, f"{n} providers are marked 'In use now' (exactly one expected)"
 
 
 @pytest.mark.p1

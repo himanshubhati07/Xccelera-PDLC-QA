@@ -23,6 +23,7 @@ def text_at(page: Page, path: str, click: str = "") -> str:
     if click:
         page.get_by_role("tab", name=re.compile(click, re.I)).or_(page.get_by_role("button", name=re.compile(click, re.I))).first.click()
         page.wait_for_load_state("networkidle", timeout=30000)
+        page.wait_for_timeout(1000)
     return page.locator("body").inner_text()
 
 
