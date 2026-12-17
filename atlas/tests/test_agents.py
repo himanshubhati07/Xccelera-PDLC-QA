@@ -157,3 +157,57 @@ def test_inputs_atlas_cannot_make_must_be_asked(found, tmp_path):
     finally:
         import shutil
         shutil.rmtree(server.cdir("pytest-resolve"), ignore_errors=True)
+
+
+def _workflow_inputs(entry, tmp_path, target="/flow/1", stop_after="", overwrite="no"):
+    ins = []
+    for i in agents.plan(entry)["inputs"]:
+        it = dict(i)
+        if i["kind"] == "file":
+            if i["mode"] == "auto" and i.get("format"):
+                name, data, mime = agents.sample_file(i["format"], i["label"])
+                (tmp_path / name).write_bytes(data)
+                it["paths"], it["mime"] = [str(tmp_path / name)], mime
+            else:
+                continue                                           # not makeable (dwg) -> left empty
+        elif i["name"] == "target":
+            it["value"] = target
+        elif i["name"] == "stop_after":
+            it["value"] = stop_after
+        elif i["name"] == "overwrite":
+            it["value"] = overwrite
+        ins.append(it)
+    return ins
+
+
+def test_staged_workflow_is_detected_and_planned(found):
+    wf = [e for e in found["entries"] if e["kind"] == "workflow"]
+    assert wf and wf[0]["path"].startswith("/flow/"), [e["kind"] for e in found["entries"]]
+    assert "BOQ reconciliation" in wf[0]["label"] and wf[0]["trigger"]["text"] == "Continue to CAD extraction"
+    assert not any(e["kind"] in ("upload", "action") and e["path"] == wf[0]["path"] for e in found["entries"]), "the stages must not also show as a plain upload"
+    pl = agents.plan(wf[0])
+    names = {i["name"]: i for i in pl["inputs"]}
+    assert names["target"]["required"] and {"stop_after", "overwrite"} <= set(names)
+
+
+def test_staged_workflow_runs_stage_by_stage_and_stops_at_the_gate(site, found, tmp_path):
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    stages = [s["name"] for s in wf["stages"]]
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, stop_after="BOQ reconciliation"),
+                            [], 40, ["/api/usage"], True, lambda m: None, "t")
+    labels = [r["label"] for r in bt["runs"]]
+    assert labels[0].endswith(stages[0]) and any("CAD extraction" in l for l in labels), labels
+    syms = {f["symptom"] for r in bt["runs"] for f in r["findings"]}
+    assert "agent_mismatch" in syms, "the planted '5 rows' for a 3-row BOQ must be caught"
+    assert any(r["tokens"]["total"] == 900 for r in bt["runs"]), "tokens of the CAD stage must be counted"
+    assert any("human gate" in n or "never approves" in n for n in bt["notes"]), bt["notes"]
+    assert not any(c["path"].endswith("/approve") or "approve" in c["path"] for r in bt["runs"] for c in r["calls"]), "Atlas must never press an approval"
+    # the same page now has its inputs done: Atlas refuses to replace them
+    with pytest.raises(RuntimeError, match="already done"):
+        agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path), [], 20, [], True, lambda m: None, "t")
+
+
+def test_workflow_needs_a_target_page(site, found, tmp_path):
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    with pytest.raises(RuntimeError, match="test page"):
+        agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target=""), [], 20, [], True, lambda m: None, "t")

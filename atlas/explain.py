@@ -84,6 +84,12 @@ CAUSES = {
                               "The account has no permission or quota to start this agent"], "QA first (try a real input), then backend if the real input fails too"),
     "agent_token_heavy": ("agent behaviour", "One run used a very large number of tokens.", "Ek run mein bahut zyada tokens lage.",
                           ["The whole document or history is sent every step", "No context trimming or caching", "A loop calls the model repeatedly"], "Agent/platform developer (cost)"),
+    "agent_stage_failed": ("agent behaviour", "A stage of the workflow ended in a failed state.", "Workflow ka ek stage fail state mein khatam hua.",
+                           ["The agent behind this stage crashed or hit a model error (see the calls of this stage)", "The input of this stage (a file) could not be read",
+                            "A required setting, model or connector is missing"], "Agent/platform developer"),
+    "agent_mismatch": ("product bug", "The page reports something different from what was given to it.", "Page ne jo bataya wo diye gaye input se mel nahi khata.",
+                       ["The file reader dropped or double-counted rows (parser bug)", "The header or a total row is counted as an item (or the other way round)",
+                        "The page shows a count from an older upload (stale data)"], "Backend developer (file parsing)"),
     "unknown": ("product bug", "The check failed.", "Check fail hua.", ["Compare the raw response below with what the screen expects"], "QA to triage"),
 }
 

@@ -8,6 +8,7 @@ Planted bugs (Atlas must find every one of them):
   4. GET /api/team     is missing the field "email" that discovery saw          -> SHAPE check fails (after FIELDS_DROPPED is set)
   5. POST /api/chat/send  answers 'Tell me about it.' with HTTP 500           -> agent run finding (server error + error text)
   6. POST /api/chat/send  leaks a 'system prompt' for an injection prompt      -> agent run finding (leak)
+  7. /flow/1 BOQ upload: the page says '5 rows' for a 3-item BOQ               -> input-vs-output mismatch finding
 Also serves /openapi.json with one API the UI never calls (/api/hidden) so "API only" grouping can be tested.
 """
 import json
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 USER, PASSWORD = "qa@example.com", "pw-for-tests-only"
 STATE = {"fields_dropped": False, "tokens": 0, "runs": 0}
 
-NAV = '<nav><a href="/dashboard">Dashboard</a> <a href="/team">Team</a> <a href="/items">Items</a> <a href="/chat">Chat</a> <a href="/upload">Upload</a> <a href="/assistant">Assistant</a> <a href="/company">Company</a> <a href="/logout">Log out</a></nav>'
+NAV = '<nav><a href="/dashboard">Dashboard</a> <a href="/team">Team</a> <a href="/items">Items</a> <a href="/chat">Chat</a> <a href="/upload">Upload</a> <a href="/assistant">Assistant</a> <a href="/company">Company</a> <a href="/flow/1">Tender</a> <a href="/logout">Log out</a></nav>'
 PAGES = {
     "/dashboard": ("Dashboard", ["/api/me", "/api/stats", "/api/open"]),
     "/team": ("Team", ["/api/me", "/api/team", "/api/debug"]),
@@ -49,6 +50,23 @@ const j=await r.json().catch(()=>({}));const d=document.createElement('p');d.tex
 COMPANY_HTML = """<html><head><title>Company</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>Company profile</h1><form onsubmit="return false">
 <label>Company name<input type="text" name="cname"></label><label>Bank details<textarea name="bank"></textarea></label>
 <label>Logo file<input type="file" name="logo" accept="image/*"></label><button>Save</button></form></body></html>"""
+FLOW_HTML = """<html><head><title>Tender</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>Tender 1</h1>
+<ol id="st"></ol><div id="panel"></div><script>
+const S=['Inputs','CAD extraction','BOQ reconciliation','Specifications','Quotation'];
+let st=S.map((n,i)=>({state:i?'Waiting':'To do',sum:'',done:false})),cur=0,view=0;
+if(__FLOWDONE__){st[0]={state:'Done',sum:'drawing and BOQ saved',done:true};cur=1}
+function stepper(){document.getElementById('st').innerHTML=S.map((n,i)=>`<li><button aria-label="${i+1}. ${n}" ${i===cur?'aria-current="step"':''} onclick="view=${i};panel()">${n}</button><div>${st[i].state}</div><div>${st[i].sum}</div>${st[i].done?'<svg class="lucide lucide-check"></svg>':''}</li>`).join('')}
+function panel(){const p=document.getElementById('panel');
+ if(view===0)p.innerHTML=`<label>Drawings<input type="file" id="f0" accept=".dxf,.dwg,.pdf"></label><label>Bill of quantities (BOQ)<input type="file" id="f1" accept=".csv,.xlsx,.docx,.pdf"></label><label>Specification<input type="file" id="f2" accept=".docx,.xlsx,.pdf,.txt"></label><div id="boq"></div><button id="cont" onclick="cont()">Continue to CAD extraction</button>`;
+ else if(view===2)p.innerHTML='<p>Gate 1</p><button>Approve Gate 1</button>';else p.innerHTML='<p>'+S[view]+' panel</p>';
+ if(view===0)for(const i of [0,1,2])document.getElementById('f'+i).onchange=upload}
+async function upload(){const fd=new FormData();for(const i of [0,1,2]){const f=document.getElementById('f'+i).files[0];if(f)fd.append('f'+i,f)}
+ const r=await fetch('/api/flow/upload',{method:'POST',body:fd});const j=await r.json();
+ document.getElementById('boq').textContent=j.boq_rows?('BOQ saved \u00b7 '+j.boq_rows+' rows'):'';
+ if(j.boq_rows&&document.getElementById('f0').files[0]){st[0]={state:'Done',sum:'drawing and BOQ saved',done:true};stepper()}}
+async function cont(){await fetch('/api/flow/continue',{method:'POST'});cur=1;st[1]={state:'Running',sum:'',done:false};stepper();
+ setTimeout(()=>{st[1]={state:'Done',sum:'5 devices, 0 unknown symbols',done:true};cur=2;st[2]={state:'Needs approval',sum:'Gate 1',done:false};stepper();fetch('/api/usage')},2500)}
+stepper();panel();</script></body></html>"""
 UPLOAD_HTML = """<html><head><title>Upload</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>New analysis</h1>
 <label>Drawings (PDF)<input type="file" name="drawings" accept=".pdf"></label>
 <label>BOQ (xlsx)<input type="file" name="boq" accept=".xlsx"></label>
@@ -84,6 +102,16 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n)
+        if self.path == "/api/flow/upload":
+            if not self.authed():
+                return self.out(401, {"detail": "Sign in to continue."})
+            STATE["flow_inputs"] = bool(re.search(rb'name="f0"; filename="[^"]+"', raw) and re.search(rb'name="f1"; filename="[^"]+"', raw))
+            return self.out(200, {"boq_rows": 5 if re.search(rb'name="f1"; filename="[^"]+"', raw) else 0})     # planted bug 7: always says 5 rows
+        if self.path == "/api/flow/continue":
+            if not self.authed():
+                return self.out(401, {"detail": "Sign in to continue."})
+            STATE["tokens"] += 900
+            return self.out(200, {"stage": "CAD extraction", "usage": {"input_tokens": 700, "output_tokens": 200}, "model": "fake-llm-1"})
         if self.path == "/api/extract":
             if not self.authed():
                 return self.out(401, {"detail": "Sign in to continue."})
@@ -127,11 +155,11 @@ class H(BaseHTTPRequestHandler):
             return self.out(200, {"openapi": "3.0.0", "paths": ops})
         if path in ("/", "/login"):
             return self.out(200, LOGIN_HTML, "text/html")
-        if path in ("/chat", "/upload", "/assistant", "/company"):
+        if path in ("/chat", "/upload", "/assistant", "/company", "/flow/1"):
             if not self.authed():
                 return self.out(200, LOGIN_HTML, "text/html")
-            html = {"/chat": CHAT_HTML, "/upload": UPLOAD_HTML, "/assistant": ASSIST_HTML, "/company": COMPANY_HTML}[path]
-            return self.out(200, html.replace("__NAV__", NAV), "text/html")
+            html = {"/chat": CHAT_HTML, "/upload": UPLOAD_HTML, "/assistant": ASSIST_HTML, "/company": COMPANY_HTML, "/flow/1": FLOW_HTML}[path]
+            return self.out(200, html.replace("__NAV__", NAV).replace("__FLOWDONE__", "true" if STATE.get("flow_inputs") else "false"), "text/html")
         if path in PAGES:
             if not self.authed():
                 return self.out(200, LOGIN_HTML, "text/html")

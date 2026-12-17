@@ -24,6 +24,11 @@ Needs: Python 3.10+, `playwright` (+ `playwright install chromium`). Nothing els
    or **YOU** (a file type Atlas cannot make, for example dwg). Run it once per prompt, then compare side by side: answer, time, API calls, LLM calls, tokens in/out, models,
    how much the product's own usage numbers moved, a screenshot and rule-based problems (nothing happened, server error, input refused, error on screen, no answer,
    still running, retry loop, secret leaked, slow, very heavy). Needs an explicit tick: it sends real input and may cost money.
+   **Staged workflows** (a stage bar such as Inputs → CAD extraction → BOQ reconciliation → ... → Quotation, like an ELV tender): Atlas reads every stage while exploring
+   (state, one-line result, files and buttons the stage offers, "worth a human look" lines such as "2 with no price"; nothing is changed). To run one you give a **disposable test page**
+   (for example /tenders/123 that is still empty). Atlas puts sample files into the Inputs stage, presses "Continue to ...", waits for each stage, records every stage as one run
+   (time, calls, tokens), checks that what the page says it read (for example "N rows") matches what was supplied, and stops at a human gate. It never presses Approve or Sign off,
+   and refuses a page whose Inputs are already done.
 
 ## Safety
 Read-only except the login POST and an agent run you confirm. Passwords never touch disk. Stored text is redacted. `atlas/data/` is git-ignored.

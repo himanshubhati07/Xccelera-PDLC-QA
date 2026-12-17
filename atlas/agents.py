@@ -32,7 +32,7 @@ API_SKIP = re.compile(r"(auth|login|logout|password|token|session|invite|signup|
 PROMPT_KEYS = {"prompt", "message", "query", "question", "input", "text", "content", "instruction", "messages"}
 CHAT_LAUNCH = re.compile(r"(start|begin|open)( a| new| the)? (conversation|chat)|new (chat|conversation)|ask (the )?(assistant|ai|agent|copilot)", re.I)
 NOT_AGENT_FILE = re.compile(r"logo|avatar|photo|picture|icon|favicon|profile|signature|banner", re.I)
-RANK = {"chat": 0, "upload": 1, "form": 2, "action": 3, "api": 4}
+RANK = {"workflow": -1, "chat": 0, "upload": 1, "form": 2, "action": 3, "api": 4}
 
 
 def _short(lbl, fallback="file"):
@@ -99,6 +99,19 @@ def detect(screens, endpoints):
                         "files": d["files"], "fields": [b for b in d["boxes"] if not SEARCH_HINT.search(b["placeholder"] + b["label"])][:8], "via": d["via"],
                         "trigger": {"mode": "button", "text": trig["text"]} if trig else {"mode": "none", "text": ""}, "box": {},
                         "evidence": f"opens after clicking '{d['via']}': {len(d['files'])} file input(s), {len(d['boxes'])} field(s)", "confidence": "high"})
+    # --- staged workflows (a stepper of numbered stages, each with its own agent button)
+    for sc in screens:
+        stages = sc.get("stages")
+        if sc.get("error") or not stages:
+            continue
+        inp = next((st for st in stages if st["files"]), None)
+        cont = next((a for a in (inp["actions"] if inp else []) if a.lower().startswith("continue to")), "")
+        names = [st["name"] for st in stages]
+        out = [x for x in out if not (x["path"] == sc["path"] and x["kind"] in ("upload", "action"))]       # they are parts of this workflow
+        out.append({"kind": "workflow", "tab": sc["name"], "path": sc["path"], "label": f"{len(stages)}-stage workflow: " + " → ".join(names), "stages": stages,
+                    "files": inp["files"] if inp else [], "fields": [], "box": {}, "via": "", "trigger": {"mode": "button", "text": cont},
+                    "inputs_stage": stages.index(inp) if inp else 0, "confidence": "high",
+                    "evidence": f"stepper with {len(stages)} stages; file slots at '{inp['name'] if inp else 'none'}'" + (f"; next button '{cont}'" if cont else "")})
     # --- API entry points
     for e in endpoints:
         if e["method"] == "GET" and not e.get("stream"):
@@ -162,7 +175,9 @@ def _generic_variants(entry):
 
 
 # ------------------------------------------------------------------ input plan
-MAKEABLE = ["pdf", "xlsx", "docx", "csv", "txt", "md", "json", "png", "jpg"]
+SAMPLE_BOQ_ROWS = 3          # item rows in the auto-made BOQ sample (plus one header row)
+GATE = re.compile(r"approv|sign.?off|gate|confirm|submit|send|publish", re.I)
+MAKEABLE = ["pdf", "dxf", "xlsx", "docx", "csv", "txt", "md", "json", "png", "jpg"]
 
 
 def _ext_list(accept):
@@ -221,6 +236,22 @@ def plan(entry):
                                "value": "1" if b["type"] == "number" else "Atlas test input", "hint": "A harmless test value. Replace it with a real one if the agent needs it."})
         if k == "upload" and entry["trigger"]["mode"] == "none":
             notes.append("No obvious Run button was found next to the file input. Uploading may start the agent by itself, or a later step does.")
+    if k == "workflow":
+        for i, f in enumerate(entry["files"]):
+            fmt = pick_format(f["accept"], f["label"])
+            inputs.append({"name": f"file{i}", "label": f["label"] or f["name"] or f"File {i + 1}", "kind": "file", "accept": f["accept"], "multiple": f["multiple"],
+                           "mode": "auto" if fmt else "ask", "format": fmt or "",
+                           "hint": (f"Atlas makes a small sample .{fmt} (smoke test only)." if fmt else f"Atlas cannot make {f['accept'] or 'this type'}: upload a real file.")})
+        names = [st["name"] for st in entry["stages"]]
+        after = names[entry.get("inputs_stage", 0) + 1:] or names
+        inputs.append({"name": "target", "label": "Test tender page (address path, e.g. /tenders/123)", "kind": "text", "mode": "auto", "value": "", "required": True,
+                       "hint": "A tender made only for testing. Atlas uploads files into it and starts its stages. Never use a real customer tender."})
+        inputs.append({"name": "stop_after", "label": "Run up to stage", "kind": "choice", "mode": "auto", "options": after, "value": after[0],
+                       "hint": "Atlas stops there, or earlier at a human gate (it never approves)."})
+        inputs.append({"name": "overwrite", "label": "This tender is disposable (files already in it may be replaced)", "kind": "choice", "mode": "auto", "options": ["no", "yes"], "value": "no",
+                       "hint": "Keep 'no' unless the tender is empty or a throw-away."})
+        notes.append("Stage by stage, Atlas records time, API calls, tokens and the result line of each stage, and checks the input against what the page says it read "
+                     f"(for example the BOQ sample has {SAMPLE_BOQ_ROWS} item rows). Human gates (approvals, sign-off) are never clicked.")
     if k == "action":
         notes.append("This button works on whatever the page already holds (files, a record). Atlas only clicks it; it cannot supply the input. "
                      + ("It is greyed out right now, so the page needs input first." if entry.get("disabled") else "It is clickable now."))
@@ -295,6 +326,14 @@ def _png(w=320, h=200):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
+def _dxf():
+    """A tiny valid ASCII DXF: a 10 x 6 room outline plus a label. Enough for a CAD reader to open and for a smoke test."""
+    pts = [(0, 0), (10, 0), (10, 6), (0, 6)]
+    ents = "".join(f"0\nLINE\n8\nWALLS\n10\n{a[0]}\n20\n{a[1]}\n30\n0\n11\n{b[0]}\n21\n{b[1]}\n31\n0\n" for a, b in zip(pts, pts[1:] + pts[:1]))
+    ents += "0\nTEXT\n8\nLABELS\n10\n1\n20\n1\n30\n0\n40\n0.5\n1\nATLAS SAMPLE ROOM\n"
+    return f"0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{ents}0\nENDSEC\n0\nEOF\n".encode()
+
+
 def sample_file(fmt, label=""):
     """(filename, bytes, mime) for an auto-made smoke sample. Content follows the label (BOQ rows, spec text, a drawing-like picture)."""
     lbl = (label or "sample").strip()
@@ -302,6 +341,8 @@ def sample_file(fmt, label=""):
     boq = [["Item", "Description", "Qty", "Unit"], ["1", "CCTV camera, indoor dome", "24", "nos"], ["2", "Network cable Cat6", "1200", "m"], ["3", "Access control reader", "8", "nos"]]
     text = [f"Atlas auto-made sample for: {lbl}", "This file is a SMOKE sample, not a real document.", "Scope: supply and install a small CCTV and access control system.",
             "Requirement 1: 24 indoor dome cameras, 4 MP, PoE.", "Requirement 2: 8 card readers on the main doors.", "Requirement 3: all cabling is Cat6."]
+    if fmt == "dxf":
+        return f"{stem}.dxf", _dxf(), "application/dxf"
     if fmt == "xlsx":
         return f"{stem}.xlsx", _xlsx(boq), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     if fmt == "csv":

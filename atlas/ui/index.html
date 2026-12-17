@@ -187,7 +187,7 @@ function detail(c){const r=c.res,x=r&&r.explain;
   <button class="btn" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`:""}`}
 function copyTxt(s){navigator.clipboard.writeText(JSON.parse(s)).then(()=>toast("Copied"))}
 // ---------------------------------------------------------------- AI agents
-const KIND={chat:["💬","Chat box"],upload:["📎","File upload"],form:["🧾","Form"],action:["⚡","Action button"],api:["🔌","API call"]};
+const KIND={workflow:["🧭","Staged workflow"],chat:["💬","Chat box"],upload:["📎","File upload"],form:["🧾","Form"],action:["⚡","Action button"],api:["🔌","API call"]};
 let PLAN=null,PRM=[],INP={};
 async function agent(){$("#title").textContent="AI agents";$("#hint").textContent="Atlas finds where an agent can be started and what it needs. Pick one, check the input, run, compare.";
   const A=await api("/api/agents?id="+CUR.id),bl=await api("/api/batches?id="+CUR.id);
@@ -213,23 +213,27 @@ function drawPlan(){const e=PLAN.entry,box=$("#ep"),hasP=PLAN.variants.length>0,
     if(i.kind==="prompt")return`<span class="chip passed">AUTO</span> ${esc(i.hint)}`;
     if(i.kind==="file")return`${g.file?`<span class="chip passed">your file</span> ${esc(g.file)}`:i.mode==="auto"?`<span class="chip passed">AUTO</span> sample .${esc(i.format)} (smoke test only)`:`<span class="chip failed">YOU</span> needs a real file`} <input type="file" data-up="${i.name}" ${i.accept?`accept="${esc(i.accept)}"`:""} style="margin-top:4px">${i.mode==="ask"&&!g.file?`<div style="color:var(--bad);font-size:12px">Atlas cannot make ${esc(i.accept||"this type")}. Upload a real file to run this.</div>`:`<div style="color:var(--mut);font-size:12px">${i.mode==="auto"?"Choose a file only if you want to use your own.":""}</div>`}`;
     if(i.kind==="choice")return`<span class="chip passed">AUTO</span> <select data-val="${i.name}">${i.options.map(o=>`<option ${(g.value??i.value)===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
-    return`<span class="chip passed">AUTO</span> <input data-val="${i.name}" value="${esc(g.value??i.value)}" style="width:60%">`};
+    return`<span class="chip ${i.required?"failed":"passed"}">${i.required?"YOU":"AUTO"}</span> <input data-val="${i.name}" value="${esc(g.value??i.value??"")}" placeholder="${esc(i.placeholder||"")}" style="width:60%">${i.required?`<div style="color:var(--mut);font-size:12px">Required. Use a throw-away test page, never a real one.</div>`:""}`};
+  const needText=i=>i.required&&i.kind==="text"&&!String((INP[i.name]||{}).value??i.value??"").trim();
   const missing=PLAN.inputs.filter(i=>i.kind==="file"&&i.mode==="ask"&&!(INP[i.name]||{}).file);
+  const stageCol=st=>/fail|error/i.test(st||"")?"failed":/done|approved|ready/i.test(st||"")?"passed":"P2";
+  const stages=e.kind==="workflow"?`<div class="k">Stages Atlas found on this page</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">${(e.stages||[]).map((s,ix)=>`<span class="chip ${stageCol(s.state)}" title="${esc(s.summary||"")}">${ix+1}. ${esc(s.name)}${s.state?" · "+esc(s.state):""}</span>`).join('<span style="color:var(--mut)">→</span>')}</div>${(e.stages||[]).some(s=>s.attention&&s.attention.length)?`<div class="k">Worth a human look (read from the page, nothing was changed)</div>${(e.stages||[]).filter(s=>s.attention&&s.attention.length).map(s=>`<div class="note" style="margin:4px 0"><b>${esc(s.name)}:</b> ${s.attention.map(esc).join(" · ")}</div>`).join("")}`:""}`:"";
   box.innerHTML=`<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:22px">${KIND[e.kind][0]}</span><b style="font-size:17px">${esc(e.label)}</b><span class="chip ${e.confidence==="high"?"passed":"P2"}">${e.confidence} confidence</span></div>
   <div style="color:var(--mut);margin:4px 0">Tab <b>${esc(e.tab)}</b> · <code>${esc(e.path)}</code>${e.via?` · opens after “${esc(e.via)}”`:""} · <i>${esc(e.evidence)}</i></div>
   ${PLAN.notes.map(t=>`<div class="note" style="margin:8px 0">${esc(t)}</div>`).join("")}
+  ${stages}
   ${PLAN.inputs.length?`<div class="k">What it needs</div><table>${PLAN.inputs.map(i=>`<tr><td style="width:30%"><b>${esc(i.label)}</b><div style="color:var(--mut);font-size:12px">${i.kind}</div></td><td>${ctrl(i)}</td></tr>`).join("")}</table>`:""}
   ${hasP?`<div class="k">Prompts to compare (${n} selected)</div>${PRM.map((p,ix)=>`<div style="display:grid;grid-template-columns:24px 1fr;gap:8px;margin:6px 0"><input type="checkbox" data-pon="${ix}" ${p.on?"checked":""} style="width:auto;margin-top:8px"><div><b>${esc(p.label)}</b> <span style="color:var(--mut);font-size:12px">good answer: ${esc(p.expect||"")}</span><textarea data-ptx="${ix}" rows="2">${esc(p.text)}</textarea></div></div>`).join("")}<button class="btn" id="addp">+ Add my own prompt</button>`:""}
   <div class="note" style="margin:12px 0"><label style="margin:0;color:inherit;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="a_ok" style="width:auto;margin-top:3px"><span>This sends <b>${n} real ${hasP?"prompt"+(n>1?"s":""):"input"}</b> to ${esc(CUR.name)} (${n} agent run${n>1?"s":""}). It can cost money and create records there. Atlas will measure tokens and calls for every run.</span></label></div>
-  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="a_go" disabled>Run ${n} and compare</button><label style="display:inline-flex;gap:5px;align-items:center;margin:0">wait up to <input id="a_wait" type="number" value="90" min="10" max="300" style="width:70px"> s per run</label><label style="display:inline-flex;gap:5px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="a_show" style="width:auto">show the browser window</label></div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="a_go" disabled>${e.kind==="workflow"?"Run the stages and compare":`Run ${n} and compare`}</button><label style="display:inline-flex;gap:5px;align-items:center;margin:0">wait up to <input id="a_wait" type="number" value="90" min="10" max="300" style="width:70px"> s per run</label><label style="display:inline-flex;gap:5px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="a_show" style="width:auto">show the browser window</label></div>
   ${missing.length?`<div style="color:var(--bad);margin-top:6px">Upload ${missing.map(m=>esc(m.label)).join(", ")} first.</div>`:""}</div>`;
-  const upd=()=>{$("#a_go").disabled=!$("#a_ok").checked||missing.length>0||(hasP&&!n)};
+  const upd=()=>{$("#a_go").disabled=!$("#a_ok").checked||missing.length>0||(hasP&&!n)||PLAN.inputs.some(needText)};
   $("#a_ok").onchange=upd;upd();
   box.onchange=async ev=>{const t=ev.target;
     if(t.dataset.pon!==undefined){PRM[+t.dataset.pon].on=t.checked;drawPlan()}
     if(t.dataset.val){INP[t.dataset.val]={...(INP[t.dataset.val]||{}),value:t.value}}
     if(t.dataset.up&&t.files[0]){const f=t.files[0],r=new FileReader();r.onload=async()=>{try{const u=await api("/api/upload",{id:CUR.id,name:f.name,b64:r.result.split(",")[1]});INP[t.dataset.up]={file:u.file};drawPlan()}catch(x){toast(x.message)}};r.readAsDataURL(f)}};
-  box.oninput=ev=>{if(ev.target.dataset.ptx!==undefined)PRM[+ev.target.dataset.ptx].text=ev.target.value};
+  box.oninput=ev=>{if(ev.target.dataset.ptx!==undefined)PRM[+ev.target.dataset.ptx].text=ev.target.value;if(ev.target.dataset.val){INP[ev.target.dataset.val]={...(INP[ev.target.dataset.val]||{}),value:ev.target.value};upd()}};
   const ap=$("#addp");if(ap)ap.onclick=()=>{PRM.push({key:"custom"+PRM.length,label:"My prompt",text:"",expect:"Your own check",on:true});drawPlan()};
   $("#a_go").onclick=()=>startJob("/api/agents/run",{entry:e.id,inputs:INP,prompts:PRM.filter(p=>p.on),wait_s:+$("#a_wait").value,show:$("#a_show").checked,confirm:$("#a_ok").checked},"Running the agent",j=>{if(j.result)showBatch(j.result.batch)})}
 async function showBatch(bid,quiet){SEL.batch=bid;history.replaceState(null,"","#/"+CUR.id+"/agent/"+bid);const b=await api("/api/batch?bid="+bid),R=b.runs,T=b.totals,col=`120px repeat(${R.length},minmax(240px,1fr))`;

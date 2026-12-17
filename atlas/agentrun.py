@@ -301,6 +301,8 @@ def run_batch(base, email, password, entry, inputs, prompts, wait_s, usage_paths
     """Run `entry` once per prompt (or once). `inputs` are resolved: files already have `paths`. Returns the saved batch."""
     from playwright.sync_api import sync_playwright
     from discover import ui_login
+    if entry["kind"] == "workflow":
+        return run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, headless, progress, conn_id)
     if len(prompts) > MAX_RUNS:
         raise RuntimeError(f"at most {MAX_RUNS} runs in one batch")
     bid = uuid.uuid4().hex[:8]
@@ -344,12 +346,232 @@ def run_batch(base, email, password, entry, inputs, prompts, wait_s, usage_paths
             if hasattr(progress, "emit"):
                 progress.emit({"kind": "runend", "n": i, "label": v["label"], "findings": len(res["findings"]), "tokens": res["tokens"]["total"], "seconds": res["seconds"]})
         br.close()
+    return _save_batch(bid, conn_id, entry, runs, usage_paths, [])
+
+
+def _save_batch(bid, conn_id, entry, runs, usage_paths, notes):
     tot = {"runs": len(runs), "seconds": round(sum(r["seconds"] for r in runs), 1), "calls": sum(len(r["calls"]) for r in runs), "llm_calls": sum(r["llm_calls"] for r in runs),
            "tokens": {k: sum(r["tokens"][k] for r in runs) for k in ("in", "out", "total")}, "findings": sum(len(r["findings"]) for r in runs)}
-    batch = {"id": bid, "conn": conn_id, "entry": {k: entry[k] for k in ("id", "kind", "tab", "path", "label", "via", "evidence")}, "started": int(runs[0]["started"]) if runs else int(time.time()),
-             "runs": runs, "totals": tot, "usage_paths": usage_paths}
+    batch = {"id": bid, "conn": conn_id, "entry": {k: entry.get(k, "") for k in ("id", "kind", "tab", "path", "label", "via", "evidence")}, "started": int(runs[0]["started"]) if runs else int(time.time()),
+             "runs": runs, "totals": tot, "usage_paths": usage_paths, "notes": notes}
     save_json(BATCHES / f"{bid}.json", batch)
     return batch
+
+
+# ------------------------------------------------------------------ staged workflows
+FAILED = re.compile(r"fail|error|stuck|cancel|rejected|could not", re.I)
+NEEDS_HUMAN = re.compile(r"approv|sign.?off|needs (your|a) |waiting for (you|review)|gate", re.I)
+ROWS = re.compile(r"(\d[\d,]*)\s+rows?\b", re.I)
+
+
+def _settle(page, calls, inflight, cap, quiet=3.0, floor=2.0):
+    """Wait until no API call is open and nothing new has appeared for `quiet` seconds. Returns True when it settled before `cap`."""
+    t0, last, sig0 = time.time(), time.time(), None
+    while time.time() - t0 < cap:
+        page.wait_for_timeout(500)
+        try:
+            sig = (len(calls), len(inflight), page.evaluate("(()=>{const t=document.body.innerText;return t.length+':'+t.slice(-120)})()"))
+        except Exception:
+            sig = sig0
+        if sig != sig0:
+            sig0, last = sig, time.time()
+        if not inflight and time.time() - last >= quiet and time.time() - t0 >= floor:
+            return True
+    return False
+
+
+def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, headless, progress, conn_id=""):
+    """Drive a staged workflow on a TEST page: put the files into the Inputs stage, press 'Continue to ...', wait for each stage to finish,
+    record every stage as one run, check the input against what the page says it read, and stop at a human gate (never approves)."""
+    from playwright.sync_api import sync_playwright
+    from agents import GATE, SAMPLE_BOQ_ROWS
+    from discover import stepper_info, ui_login
+    val = {i["name"]: i.get("value") for i in inputs}
+    target = (val.get("target") or "").strip()
+    if not target.startswith("/"):
+        raise RuntimeError("enter the address of a test page, for example /tenders/123")
+    base, origin = base.rstrip("/"), host_of(base)
+    overwrite, stop_after = val.get("overwrite") == "yes", val.get("stop_after") or ""
+    bid = uuid.uuid4().hex[:8]
+    (BATCHES / bid).mkdir(parents=True, exist_ok=True)
+    runs, notes, calls, pend, inflight = [], [], [], [], {}
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(headless=headless, slow_mo=0 if headless else 250)
+        ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        lp = ctx.new_page()
+        lp.route("**/fonts.googleapis.com/**", lambda r: r.abort())
+        lp.route("**/fonts.gstatic.com/**", lambda r: r.abort())
+        progress("Signing in")
+        if not ui_login(lp, base, email, password):
+            br.close()
+            raise RuntimeError("could not sign in through the login form")
+        lp.close()
+        page = ctx.new_page()
+        page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
+        page.route("**/fonts.gstatic.com/**", lambda r: r.abort())
+
+        def on_request(req):
+            if req.resource_type in ("fetch", "xhr", "eventsource") and host_of(req.url) == origin:
+                inflight[req] = True
+
+        def on_done(req):
+            inflight.pop(req, None)
+
+        def on_response(resp):
+            req = resp.request
+            if req.resource_type not in ("fetch", "xhr", "eventsource") or host_of(resp.url) != origin:
+                return
+            u = urlparse(resp.url)
+            c = {"ts": time.time(), "method": req.method, "path": u.path, "norm": norm_path(u.path), "status": resp.status, "stream": False,
+                 "multipart": "multipart" in (req.headers.get("content-type") or "").lower(), "req": "(file upload)" if "multipart" in (req.headers.get("content-type") or "") else redact(req.post_data or "", 800),
+                 "resp": "", "tokens": {}, "models": []}
+            calls.append(c)
+            pend.append((c, resp))
+
+        page.on("request", on_request)
+        page.on("requestfinished", on_done)
+        page.on("requestfailed", on_done)
+        page.on("response", on_response)
+        progress("Opening the test page")
+        page.goto(base + target, wait_until="domcontentloaded")
+        try:
+            page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            pass
+        page.wait_for_timeout(1000)
+        steps = stepper_info(page)
+        if not steps:
+            br.close()
+            raise RuntimeError("no stage bar found on that page - is it a workflow page (for example a tender)?")
+        names, ii = [s_["name"] for s_ in steps], entry.get("inputs_stage", 0)
+        if steps[ii]["done"] and not overwrite:
+            br.close()
+            raise RuntimeError(f"'{names[ii]}' is already done on this page. Atlas will not replace files that are already there. Use a new, empty test page, "
+                               "or switch 'disposable' to yes if you are sure it is a throw-away.")
+
+        def stage_click(i):
+            page.locator(f"[data-atlas-stepper] > li:nth-child({i + 1}) button").first.click(timeout=6000)
+            page.wait_for_timeout(1000)
+
+        def close_stage(i, label, t_start, c_start, usage_before, state_line, before_lines, settled, extra, note=""):
+            for c, resp in pend:
+                if not c["resp"] and not c["tokens"]:
+                    try:
+                        txt = resp.text()
+                    except Exception:
+                        txt = ""
+                    c["tokens"], c["models"], c["size"], c["resp"] = tokens_from(txt), models_from(txt), len(txt), redact(txt, 500)
+            mine = [{k: v for k, v in c.items() if k != "ts"} | {"t": round(c["ts"] - t_start, 2)} for c in calls[c_start:]]
+            after = [l.strip() for l in page.inner_text("body").splitlines()]
+            new = "\n".join(l for l in after if l and l not in before_lines)[:1500]
+            try:
+                shot = page.screenshot(type="jpeg", quality=60)
+            except Exception:
+                shot = b""
+            res = {"calls": mine, "answer": redact(state_line + ("\n" + new if new else ""), 3000), "seconds": round(time.time() - t_start, 1), "settled": settled, "note": note,
+                   "usage_delta": usage_delta(usage_before, snapshot_usage(ctx, base, usage_paths))}
+            res["tokens"] = _sum_tokens(mine)
+            res["models"] = sorted({m for c in mine for m in c.get("models", [])})
+            res["llm_calls"] = sum(1 for c in mine if c.get("tokens") or c.get("models"))
+            n = len(runs) + 1
+            res.update({"n": n, "key": slugify(label), "label": label, "prompt": "", "expect": "The stage finishes and its result line matches what was supplied.", "has_shot": bool(shot), "started": int(t_start)})
+            res["findings"] = findings(res, entry, {"key": "stage"}) + extra
+            if shot:
+                (BATCHES / bid / f"{n}.jpg").write_bytes(shot)
+            runs.append(res)
+            if hasattr(progress, "emit"):
+                progress.emit({"kind": "runend", "n": n, "label": label, "findings": len(res["findings"]), "tokens": res["tokens"]["total"], "seconds": res["seconds"]})
+            return res
+
+        # ---- stage 1: put the files in
+        progress(f"Stage 1: {names[ii]} - adding the files")
+        if hasattr(progress, "emit"):
+            progress.emit({"kind": "run", "n": 1, "of": len(names), "label": names[ii], "prompt": "files from the plan"})
+        t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
+        stage_click(ii)
+        before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
+        extra, boq_label = [], ""
+        for inp in inputs:
+            if inp["kind"] == "file" and inp.get("paths"):
+                idx = int(re.sub(r"\D", "", inp["name"]) or 0)
+                try:
+                    page.locator('input[type="file"]').nth(idx).set_input_files(inp["paths"])
+                    page.wait_for_timeout(1500)
+                    if re.search(r"boq|bill of quant", inp["label"], re.I) and inp.get("mode") == "auto":
+                        boq_label = inp["label"]
+                except Exception as exc:                                    # noqa: BLE001
+                    extra.append({"symptom": "agent_input_rejected", "detail": f"could not give '{inp['label']}' to the page: {redact(str(exc).split(chr(10))[0], 120)}",
+                                  "priority": "P2", "title": f"File slot not usable: {inp['label']}", "check": "AGENT", "http": 0})
+        settled = _settle(page, calls, inflight, min(wait_s, 60))
+        text = page.inner_text("body")
+        rows = [int(x.replace(",", "")) for x in ROWS.findall(text)]
+        if boq_label and rows and rows[0] not in (SAMPLE_BOQ_ROWS, SAMPLE_BOQ_ROWS + 1):
+            extra.append({"symptom": "agent_mismatch", "detail": f"the BOQ sample has {SAMPLE_BOQ_ROWS} item rows (+1 header) but the page says {rows[0]} rows",
+                          "priority": "P1", "title": "The page read a different number of BOQ rows than were supplied", "check": "AGENT", "http": 0, "snippet": next((l for l in text.splitlines() if ROWS.search(l)), "")})
+        st = stepper_info(page) or steps
+        close_stage(ii, f"1. {names[ii]}", t_start, c_start, usage_before, f"{st[ii]['state']} · {st[ii]['summary']}".strip(" ·"), before_lines, settled, extra)
+
+        # ---- later stages, one 'Continue to ...' at a time
+        stop_idx = names.index(stop_after) if stop_after in names else min(ii + 1, len(names) - 1)
+        idx, trigger = ii, entry["trigger"]["text"]
+        while idx < stop_idx:
+            nxt = idx + 1
+            btn = trigger if idx == ii and trigger else next((b["text"] for b in [] ), "")
+            if not btn:
+                found = page.get_by_role("button", name=re.compile(r"^continue to", re.I))
+                btn = found.first.inner_text().strip() if found.count() else ""
+            if not btn:
+                notes.append(f"Stopped after '{names[idx]}': no 'Continue to ...' button was found.")
+                break
+            if GATE.search(btn) and not btn.lower().startswith("continue to"):
+                notes.append(f"Stopped before '{btn}': it is a human gate. Atlas never approves.")
+                break
+            progress(f"Stage {nxt + 1}: {names[nxt]} - running ('{btn}')")
+            if hasattr(progress, "emit"):
+                progress.emit({"kind": "run", "n": nxt + 1, "of": len(names), "label": names[nxt], "prompt": f"press '{btn}'"})
+            t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
+            before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
+            page.get_by_role("button", name=re.compile(re.escape(btn), re.I)).last.click(timeout=8000)
+            done, failed, state = False, False, None
+            while time.time() - t_start < wait_s:
+                page.wait_for_timeout(2000)
+                cur = stepper_info(page)
+                if hasattr(progress, "shot") and int(time.time() - t_start) % 6 < 2:
+                    try:
+                        progress.shot(page.screenshot(type="jpeg", quality=55), f"{names[nxt]} · {int(time.time() - t_start)}s")
+                    except Exception:
+                        pass
+                if cur:
+                    state = cur[nxt]
+                    if state["done"]:
+                        done = True
+                        break
+                    if FAILED.search(state["state"]):
+                        failed = True
+                        break
+            extra = []
+            if failed:
+                extra.append({"symptom": "agent_stage_failed", "detail": f"stage '{names[nxt]}' says '{state['state']}' {state['summary']}".strip(), "priority": "P1",
+                              "title": f"Stage failed: {names[nxt]}", "check": "AGENT", "http": 0})
+            if not done and not failed and state and NEEDS_HUMAN.search(state["state"]):
+                notes.append(f"'{names[nxt]}' is waiting for a person ('{state['state']}'). Atlas never approves.")
+            close_stage(nxt, f"{nxt + 1}. {names[nxt]}", t_start, c_start, usage_before, f"{(state or {}).get('state', '?')} · {(state or {}).get('summary', '')}".strip(" ·"),
+                        before_lines, done or failed, extra)
+            idx = nxt
+            if failed or not done:
+                break
+            after_state = stepper_info(page)
+            if after_state and idx + 1 < len(names) and NEEDS_HUMAN.search(after_state[idx + 1]["state"]) and idx < stop_idx:
+                notes.append(f"Stopped: '{names[idx + 1]}' now says '{after_state[idx + 1]['state']}'. That is a human gate; Atlas never approves.")
+                break
+        br.close()
+    if not notes:
+        notes.append(f"Ran up to '{names[min(idx, len(names) - 1)]}' as chosen.")
+    return _save_batch(bid, conn_id, {**entry, "label": entry["label"]}, runs, usage_paths, notes)
+
+
+def slugify(t):
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
 
 
 def load_batch(bid):

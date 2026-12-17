@@ -173,6 +173,57 @@ LAUNCH = re.compile(r"^\+?\s*(new|add|create|upload|import|attach|start)\b", re.
 NO_LAUNCH = re.compile(r"chat|conversation|message|delete|remove|log.?out|sign.?out|invite|member|user", re.I)
 
 
+STEPPER_JS = """() => {
+  const lists = [...document.querySelectorAll('ol,ul')].filter(o => o.children.length >= 4 && o.children.length <= 12 && [...o.children].every(li => li.querySelector('button')) && [...o.children].filter(li => (li.innerText || '').trim().split('\\n').filter(Boolean).length >= 2).length >= o.children.length - 1);
+  const numbered = o => [...o.children].every(li => /^\\s*\\d+\\s*[.)]/.test((li.querySelector('button').getAttribute('aria-label') || li.querySelector('button').innerText || '')));
+  const ol = lists.find(o => numbered(o) || o.querySelector('[aria-current="step"]')) || null;
+  if (!ol) return null;
+  ol.setAttribute('data-atlas-stepper', '1');
+  return [...ol.children].map((li, i) => {
+    const parts = (li.innerText || '').trim().split('\\n').map(x => x.trim()).filter(Boolean);
+    const svg = [...li.querySelectorAll('svg')].map(s => s.getAttribute('class') || '').join(' ');
+    return {i, name: (parts[0] || '').slice(0, 40), state: (parts[1] || '').slice(0, 30), summary: parts.slice(2).join(' | ').slice(0, 220), check: /check/.test(svg), current: !!li.querySelector('[aria-current]')};
+  });
+}"""
+DONE = re.compile(r"done|approved|complete|signed|passed|ready", re.I)
+ATTENTION = re.compile(r"no price|unpriced|missing|unknown|deviat|fail|error|overdue|not met|rejected|blocked|\$0\b", re.I)
+STAGE_ACTION = re.compile(r"^(continue to|analy[sz]e( again)?|read (again|every)|design again|proceed( again)?|re-?run|generate|extract|check|compare|start|sign off|approve)\b", re.I)
+
+
+def stepper_info(page):
+    """A row of numbered stages (Inputs > CAD extraction > ... > Quotation) with a state and a one-line result each, or None."""
+    try:
+        steps = page.evaluate(STEPPER_JS)
+    except Exception:
+        return None
+    if not steps or sum(1 for s_ in steps if s_["check"] or s_["current"]) == 0:
+        return None
+    for s_ in steps:
+        s_["done"] = bool(s_["check"] or DONE.search(s_["state"]))
+    return steps
+
+
+def stage_walk(page, steps, snap):
+    """Click each stage in the stepper (this only changes what is shown) and read what that stage offers: files, agent buttons, fields."""
+    out = []
+    for i, st in enumerate(steps):
+        rec = {"i": i, "name": st["name"], "state": st["state"], "done": st["done"], "summary": st["summary"], "files": [], "actions": [], "boxes": [], "attention": []}
+        try:
+            page.locator(f"[data-atlas-stepper] > li:nth-child({i + 1}) button").first.click(timeout=4000)
+            page.wait_for_timeout(1100)
+            sf = inspect_surfaces(page)
+            rec["files"] = sf["files"]
+            rec["actions"] = [b["text"] for b in sf["btns"] if not b["inNav"] and STAGE_ACTION.search(b["text"]) and len(b["text"]) <= 50]
+            rec["boxes"] = [{"label": b["label"], "tag": b["tag"], "placeholder": b["placeholder"]} for b in sf["boxes"] if b["tag"] != "select"][:4]
+            rec["texts"] = [b["text"] for b in sf["btns"] if not b["inNav"] and len(b["text"]) > 12 and re.search(r"\d", b["text"])][:6]
+            rec["attention"] = [t for t in [st["summary"]] + rec["texts"] if ATTENTION.search(t)][:4]
+            snap(f"Stage {i + 1}: {st['name']}")
+        except Exception as exc:                                                       # noqa: BLE001
+            rec["error"] = redact(str(exc).split(chr(10))[0], 90)
+        out.append(rec)
+    return out
+
+
 def inspect_surfaces(page):
     """What a person could type or upload on this page. Reads the page only - nothing is clicked or typed."""
     try:
@@ -312,6 +363,11 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                     screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
                     continue
                 screens.append({"name": cur["name"], "path": path, "title": page.title()[:80], "surfaces": inspect_surfaces(page)})
+                stp = stepper_info(page)
+                if stp:                                                       # a staged workflow (for example a tender): read every stage
+                    screens[-1]["stepper"] = stp
+                    screens[-1]["stages"] = stage_walk(page, stp, snap)
+                    progress(f"{cur['name']}: read {len(stp)} stages")
                 if deep:
                     screens[-1]["deep"] = deep_inspect(page, path, base.rstrip("/"), snap)
                 snap(f"{cur['name']}  ·  {len(calls)} APIs so far")
