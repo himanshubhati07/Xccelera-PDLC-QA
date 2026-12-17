@@ -1,0 +1,77 @@
+"""The thinking part: calls Claude Code headless (`claude -p`) so it uses the user's Claude subscription, no API key needed.
+
+Used for reading documents, turning scenarios into steps, diagnosing a failed step and answering chat questions.
+Tests replace IMPL with a fake so nothing is spent.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+
+CLAUDE = shutil.which("claude") or "claude"
+USAGE = {"calls": 0, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}
+IMPL = None                                   # tests: fn(prompt, system) -> str
+LOCK = threading.Lock()
+
+
+class BrainError(RuntimeError):
+    pass
+
+
+def available():
+    return IMPL is not None or bool(shutil.which("claude"))
+
+
+def ask(prompt, system="You are a careful senior QA engineer. Be concrete and brief.", timeout=300):
+    if IMPL:
+        return IMPL(prompt, system)
+    cmd = [CLAUDE, "-p", "--output-format", "json", "--no-session-persistence", "--system-prompt", system, "--tools="]
+    if os.environ.get("ATLAS_MODEL"):
+        cmd += ["--model", os.environ["ATLAS_MODEL"]]
+    try:
+        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise BrainError("the AI took too long to answer")
+    except FileNotFoundError:
+        raise BrainError("Claude Code is not installed on this computer, so the AI part is unavailable")
+    try:
+        d = json.loads(p.stdout)
+    except Exception:
+        raise BrainError((p.stderr or p.stdout or "no answer").strip()[:300])
+    if d.get("is_error"):
+        raise BrainError(str(d.get("result"))[:300])
+    u = d.get("usage") or {}
+    with LOCK:
+        USAGE["calls"] += 1
+        USAGE["cost_usd"] += float(d.get("total_cost_usd") or 0)
+        USAGE["tokens_in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
+        USAGE["tokens_out"] += int(u.get("output_tokens") or 0)
+    return str(d.get("result") or "")
+
+
+def _json_in(text):
+    t = text.strip()
+    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", t)
+    if m:
+        t = m.group(1).strip()
+    for o, c in (("{", "}"), ("[", "]")):
+        a, b = t.find(o), t.rfind(c)
+        if a != -1 and b > a:
+            try:
+                return json.loads(t[a:b + 1])
+            except Exception:
+                continue
+    raise ValueError("no JSON found")
+
+
+def ask_json(prompt, system="You are a careful senior QA engineer.", timeout=420):
+    """Ask for JSON only; one repair attempt if the answer is not valid JSON."""
+    out = ask(prompt + "\n\nAnswer with ONE valid JSON value only. No prose, no markdown.", system, timeout)
+    try:
+        return _json_in(out)
+    except ValueError:
+        out = ask("Your previous answer was not valid JSON. Return ONLY the corrected JSON, nothing else.\n\n" + out[:12000], system, timeout)
+        return _json_in(out)

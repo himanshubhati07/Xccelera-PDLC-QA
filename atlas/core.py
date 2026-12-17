@@ -8,6 +8,7 @@ Rules that every module follows:
 """
 import http.cookiejar
 import json
+import threading
 import os
 import re
 import time
@@ -72,9 +73,20 @@ def load_json(path: Path, default):
 
 def save_json(path: Path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    text = json.dumps(obj, indent=1, ensure_ascii=False)
+    tmp = path.with_suffix(path.suffix + f".{threading.get_ident()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for i in range(6):                                  # OneDrive / antivirus can hold a file for a moment on Windows
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            time.sleep(0.15 * (i + 1))
+    path.write_text(text, encoding="utf-8")
+    try:
+        tmp.unlink()
+    except OSError:
+        pass
 
 
 class Http:

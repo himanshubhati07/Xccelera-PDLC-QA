@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
-import agentrun, agents, discover, explain, judge, testgen   # noqa: E402,E401
+import agentrun, agents, discover, explain, judge, studio, testgen   # noqa: E402,E401
 from core import DATA, ROOT, Progress, creds_from_env, load_json, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
@@ -74,6 +74,24 @@ def start_job(cid, kind, fn):
             job["state"], job["msg"] = "error", redact(exc, 300)
     threading.Thread(target=work, daemon=True).start()
     return job, None
+
+
+# ------------------------------------------------------------------ studio glue
+def save_conn(c, password=""):
+    if password:
+        PASSWORDS[c["id"]] = password
+    save_json(CONN_FILE, [x for x in conns() if x["id"] != c["id"]] + [c])
+
+
+def drop_conn(cid):
+    save_json(CONN_FILE, [x for x in conns() if x["id"] != cid])
+    PASSWORDS.pop(cid, None)
+
+
+def _studio_api():
+    from types import SimpleNamespace
+    return SimpleNamespace(conn=conn, creds=creds, cdir=cdir, start_job=start_job, do_discover=do_discover, usage_paths=usage_paths,
+                           resolve_inputs=resolve_inputs, save_conn=save_conn, drop_conn=drop_conn)
 
 
 def do_discover(c, show=False, deep=False):
@@ -212,6 +230,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "judge_available": judge.available()})
         if p == "/api/connections":
             return self.send(200, [public(c) for c in conns()])
+        if p == "/api/studio/chat":
+            if not q.get("id"):
+                return self.send(400, {"error": "id is required"})
+            return self.send(200, studio.view(q["id"], int(q.get("since") or 0)))
+        if p == "/api/studio/runs":
+            f = cdir(q.get("id", "x")) / "studio_runs"
+            return self.send(200, sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: -r.get("started", 0)) if f.exists() else [])
         c = conn(q.get("id", ""))
         if p == "/api/job":
             j = JOBS.get(q.get("id", ""))
@@ -267,6 +292,12 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p, b = urlparse(self.path).path, self.body()
+        if p == "/api/studio/new":
+            return self.send(200, {"id": studio.new_project()})
+        if p == "/api/studio/send":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.handle(b["id"], b.get("event") or {}))
         if p == "/api/connections":
             name, url = (b.get("name") or "").strip(), (b.get("url") or "").strip()
             if not name or not url.startswith(("http://", "https://")):
@@ -351,6 +382,7 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    studio.API = _studio_api()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"QA Atlas on http://127.0.0.1:{PORT}/  (data in {DATA})")
     srv.serve_forever()

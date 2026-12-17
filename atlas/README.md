@@ -30,6 +30,14 @@ Needs: Python 3.10+, `playwright` (+ `playwright install chromium`). Nothing els
    (time, calls, tokens), checks that what the page says it read (for example "N rows") matches what was supplied, and stops at a human gate. It never presses Approve or Sign off,
    and refuses a page whose Inputs are already done.
 
+## Studio chat (start here)
+Open the app, press **＋ New project**, and talk to Atlas: give the site address and login, upload the documents (user guide, technical doc, notes: pdf, docx, md, txt, html),
+press **Build my test suite**. Atlas explores the site (read-only), the AI reads the documents and writes step-by-step scenarios, and the suite is assembled:
+API checks per tab, document-based browser scenarios, an agent chat test and a staged workflow. **Run it, one by one** runs the items in order and stops at the first problem:
+it explains the problem in plain words (and for a browser scenario says if it looks like a product bug or a test problem) and waits for Continue / Run again / Skip / Stop.
+A scenario that fails only because the test used a wrong label is noted and the run continues. Agent tests and the workflow need your OK in the chat (they cost money / write data).
+The right panel shows the browser and every call live. The AI is Claude Code run headless (`claude -p`), so it uses your Claude subscription, no API key. Plan: `docs/ATLAS_STUDIO_PLAN.md`.
+
 ## Safety
 Read-only except the login POST and an agent run you confirm. Passwords never touch disk. Stored text is redacted. `atlas/data/` is git-ignored.
 Deleting a project asks twice. Running an agent and the AI judge need `confirm`.
