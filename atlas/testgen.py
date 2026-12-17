@@ -20,6 +20,7 @@ from core import Http, redact
 
 LEAK = re.compile(r"(Traceback \(most recent|at [\w.$]+\([\w./-]+:\d+\)|\bNullPointerException\b|psycopg2|sqlalchemy|SQLSTATE|"
                   r"\"password\"\s*:\s*\"[^\"]+\"|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})")
+PUBLIC = re.compile(r"/(health|healthz|readyz|livez|ready|live|ping|version|openapi\.json)/?$", re.I)     # public by design: not an auth bug
 PAGED = {"limit", "page", "page_size", "per_page", "offset", "size"}
 SLOW_MS = 3000
 
@@ -66,6 +67,8 @@ def make_cases(tabs):
                     kinds.insert(3, "SHAPE")
                 if {p["name"].lower() for p in e.get("params", [])} & PAGED:
                     kinds.append("BAD")
+                if PUBLIC.search(e["path"]):
+                    kinds.remove("AUTH")                     # health probes are meant to answer without a login
                 for k in kinds:
                     cases.append(_case(t, f, e, k, counters, path, None))
     return cases

@@ -53,19 +53,21 @@ def _shape(body):
 
 
 def ui_login(page, base, email, password):
-    """Fill the login form. Works for the usual email + password form; returns True when no password box is left."""
-    page.goto(base, wait_until="domcontentloaded")
-    page.wait_for_timeout(900)
-    pw = page.locator('input[type="password"]:visible')
-    if not pw.count():
-        for p in ("/login", "/signin", "/sign-in", "/auth/login"):
-            page.goto(base + p, wait_until="domcontentloaded")
-            page.wait_for_timeout(700)
-            if page.locator('input[type="password"]:visible').count():
-                break
-    pw = page.locator('input[type="password"]:visible').first
-    if not page.locator('input[type="password"]:visible').count():
+    """Fill the login form. Tries the usual login addresses first and skips a sign-up form (it has 2 password boxes).
+    Returns True when no password box is left on a non-login page."""
+    def login_form():
+        n = page.locator('input[type="password"]:visible').count()
+        return n == 1 and "signup" not in page.url.lower() and "register" not in page.url.lower()
+    found = False
+    for p in ("/login", "/signin", "/sign-in", "/auth/login", ""):
+        page.goto(base + p, wait_until="domcontentloaded")
+        page.wait_for_timeout(900)
+        if login_form():
+            found = True
+            break
+    if not found:
         return False
+    pw = page.locator('input[type="password"]:visible').first
     em = page.locator('input[type="email"]:visible, input[name*="mail" i]:visible, input[name*="user" i]:visible, input[type="text"]:visible').first
     em.fill(email)
     pw.fill(password)
@@ -74,8 +76,8 @@ def ui_login(page, base, email, password):
         page.wait_for_load_state("networkidle", timeout=20000)
     except Exception:
         pass
-    page.wait_for_timeout(700)
-    return page.locator('input[type="password"]:visible').count() == 0
+    page.wait_for_timeout(900)
+    return not is_login_page(page) and page.locator('input[type="password"]:visible').count() == 0
 
 
 def _links(page, origin):
@@ -99,8 +101,14 @@ def _links(page, origin):
 
 
 def pattern_label(path):
-    segs = [("detail" if s == "{id}" else s.replace("-", " ").replace("_", " ").title()) for s in norm_path(path).split("/") if s]
-    return " › ".join(segs) or "Home"
+    """Label of a content link by its pattern: /playbooks/bugfix -> 'Playbooks › detail' (the last part is a record name, not a page)."""
+    segs = [s for s in norm_path(path).split("/") if s]
+    head = [s.replace("-", " ").replace("_", " ").title() for s in segs[:-1]]
+    return " › ".join(head + ["detail"]) if len(segs) > 1 else (segs[0].title() if segs else "Home")
+
+
+def parent_of(path):
+    return "/".join(norm_path(path).split("/")[:-1])
 
 
 def is_login_page(page):
@@ -171,7 +179,11 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None):
             land_label = next((t for lp, t in nav if norm_path(lp) == norm_path(land)), None) or "Home"
             for e in calls.values():                          # calls made while the landing page loaded belong to it
                 e["screens"] = [land_label if x == "(login page)" else x for x in e["screens"]]
-            queue, content_budget = [(land, land_label)] + links + other[:3], 8
+            queue, content_budget, seen_parents = [(land, land_label)] + links, 8, set()
+            for lp, lt in other:
+                if parent_of(lp) not in seen_parents and len(queue) < 40:
+                    queue.append((lp, lt))
+                    seen_parents.add(parent_of(lp))
             done = set()
             while queue and len(screens) < max_pages:
                 path, label = queue.pop(0)
@@ -197,9 +209,15 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None):
                 screens.append({"name": cur["name"], "path": path, "title": page.title()[:80]})
                 nav2, other2 = _links(page, origin)
                 for lp, lt in nav2 + (other2 if content_budget > 0 else []):
-                    if norm_path(lp) not in done and all(norm_path(q[0]) != norm_path(lp) for q in queue):
-                        queue.append((lp, lt))
-                        content_budget -= 0 if (lp, lt) in nav2 else 1
+                    is_nav = (lp, lt) in nav2
+                    if norm_path(lp) in done or any(norm_path(q[0]) == norm_path(lp) for q in queue):
+                        continue
+                    if not is_nav and (parent_of(lp) in seen_parents):
+                        continue                              # one example per kind of record page is enough
+                    queue.append((lp, lt))
+                    if not is_nav:
+                        seen_parents.add(parent_of(lp))
+                        content_budget -= 1
         br.close()
     return {"screens": screens, "endpoints": list(calls.values()), "login": login or None, "signed_in": signed_in}
 

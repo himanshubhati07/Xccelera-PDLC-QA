@@ -161,3 +161,9 @@ def test_server_flow_and_safety(site):
         import shutil
         shutil.rmtree(server.DATA / cid, ignore_errors=True)
         server.save_json(server.CONN_FILE, [x for x in server.conns() if x["id"] != cid])
+
+
+def test_health_probes_are_not_reported_as_auth_bugs():
+    ep = {"method": "GET", "path": "/api/v1/healthz", "key": "GET /api/v1/healthz", "sample_path": None, "shape": None, "params": [], "screens": [], "sources": ["openapi"], "tag": "health", "summary": ""}
+    cases = testgen.make_cases([{"name": "API only - health", "features": [{"name": "v1", "endpoints": [ep]}]}])
+    assert cases and "AUTH" not in {c["check"] for c in cases} and "OPEN" in {c["check"] for c in cases}
