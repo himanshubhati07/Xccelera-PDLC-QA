@@ -72,10 +72,10 @@ const ago=t=>{if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just no
 // routing: #/<connection>/<view> so a refresh stays on the same screen
 function go(view,cid){const c=cid===undefined?CUR&&CUR.id:cid;location.hash="#/"+(c?c+"/":"")+view}
 async function route(){const h=location.hash.replace(/^#\/?/,"").split("/");CONNS=await api("/api/connections");
-  const a=h[0],known=CONNS.find(c=>c.id===a);CUR=known||null;VIEW=known?(h[1]||"overview"):"home";SEL={};render()}
+  const a=h[0],known=CONNS.find(c=>c.id===a);CUR=known||null;VIEW=known?(h[1]||"overview"):"home";SEL={};if(known&&VIEW==="agent"&&h[2])SEL.batch=h[2];render()}
 window.addEventListener("hashchange",route);
 $(".lang").onclick=e=>{const l=e.target.dataset.l;if(l){LANG=l;localStorage.setItem("qa_lang",l);render()}};
-const NAV=[["overview","Overview","◧"],["atlas","API Atlas","◈"],["tests","Tests","✓"],["agent","Agent runs","⚙"]];
+const NAV=[["overview","Overview","◧"],["atlas","API Atlas","◈"],["tests","Tests","✓"],["agent","AI agents","⚙"]];
 function shell(){document.querySelectorAll(".lang button").forEach(b=>b.classList.toggle("on",b.dataset.l===LANG));
   $("#projbox").innerHTML=CUR?`<div class="proj"><small>Project</small><b>${esc(CUR.name)}</b><span>${esc(CUR.url)}</span></div><button class="nav" onclick="go('home',null)">⇄ All projects</button>`:`<button class="nav on">▣ All projects <em>${CONNS.length}</em></button>`;
   $("#nav").innerHTML=CUR?NAV.map(([v,t,i])=>`<button class="nav ${VIEW===v?"on":""}" onclick="go('${v}')"><span>${i} ${t}</span></button>`).join(""):""}
@@ -106,13 +106,15 @@ function openLive(){if(LIVE)return;const m=document.createElement("div");m.class
   document.body.append(m);const L=LIVE={m,since:0,shot:0,pass:0,fail:0,skip:0,n:0};
   const close=()=>{clearInterval(L.t);m.remove();LIVE=null};$("#lv_x",m).onclick=close;m.onclick=e=>{if(e.target===m)close()};
   const tick=async()=>{if(LIVE!==L)return;let j;try{j=await api(`/api/job?id=${CUR.id}&since=${L.since}`)}catch(e){return}
-    $("#lv_t",m).textContent=({discover:"Exploring the site",tests:"Running tests",record:"Recording an agent run"}[j.kind]||"Live")+(j.state==="running"?"":" — finished");
+    $("#lv_t",m).textContent=({discover:"Exploring the site",tests:"Running tests",agent:"Running the agent"}[j.kind]||"Live")+(j.state==="running"?"":" — finished");
     if(j.shot&&j.shot.n!==L.shot){L.shot=j.shot.n;const i=$("#lv_i",m);i.style.display="block";i.src=`/api/live.jpg?id=${CUR.id}&t=${j.shot.n}`;$("#lv_l",m).textContent=j.shot.label}
     else if(!j.shot&&j.kind==="tests"){$("#lv_n",m).style.display="block";$("#lv_g",m).style.gridTemplateColumns="1fr";$("#lv_f",m).style.maxHeight="50vh"}
     const f=$("#lv_f",m);for(const e of j.events||[]){L.since=e.n+1;let h="";
       if(e.kind==="test"){L.n=e.i;L[e.status==="passed"?"pass":e.status==="failed"?"fail":"skip"]++;$("#lv_b",m).style.width=Math.round(100*e.i/e.of)+"%";
         h=`<div class="ev ${e.status==="failed"?"f":""}"><span class="chip ${e.status}">${e.status}</span><div><b>${e.id}</b> ${esc(e.check)} · <code>${esc(e.endpoint)}</code><div style="color:var(--mut);font-size:12px">${esc(e.detail||"")} ${e.ms!=null?"· "+e.ms+" ms":""}</div></div></div>`}
       else if(e.kind==="page")h=`<div class="ev"><span class="chip screen">page</span><div><b>${esc(e.label)}</b> <span style="color:var(--mut)">${e.apis} APIs so far</span><div><code>${esc(e.path)}</code></div></div></div>`;
+      else if(e.kind==="run")h=`<div class="ev"><span class="chip shared">run ${e.n}/${e.of}</span><div><b>${esc(e.label)}</b><div style="color:var(--mut);font-size:12px">${esc(e.prompt||"")}</div></div></div>`;
+      else if(e.kind==="runend")h=`<div class="ev ${e.findings?"f":""}"><span class="chip ${e.findings?"failed":"passed"}">${e.findings?e.findings+" problem":"clean"}</span><div>run ${e.n} finished · ${e.seconds}s · ${e.tokens} tokens</div></div>`;
       else if(e.kind==="call")h=`<div class="ev"><span class="chip ${e.status>=500?"failed":"passed"}">${e.status}</span><div><code>${esc(e.label)}</code> <span style="color:var(--mut)">at ${e.t}s</span></div></div>`;
       f.insertAdjacentHTML("afterbegin",h)}
     $("#lv_c",m).innerHTML=L.n?`<span class="chip passed">${L.pass} passed</span> <span class="chip failed">${L.fail} failed</span> <span class="chip skipped">${L.skip} skipped</span>`:`<span style="color:var(--mut)">${esc(j.msg||"")}</span>`;
@@ -184,32 +186,78 @@ function detail(c){const r=c.res,x=r&&r.explain;
   <div class="k">For the developer</div><pre>HTTP ${x.developer.http} · ${x.developer.ms} ms\n${esc(x.developer.path||"")}\n\n${esc(x.developer.response)}</pre>
   <button class="btn" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`:""}`}
 function copyTxt(s){navigator.clipboard.writeText(JSON.parse(s)).then(()=>toast("Copied"))}
-// ---------------------------------------------------------------- agent runs
-async function agent(){$("#title").textContent="Agent runs";$("#hint").textContent="Send a prompt, record every API call behind it, check it, compare two runs.";
-  const recs=await api("/api/records?id="+CUR.id);const j=await api("/api/job?id="+CUR.id);
-  $("#body").innerHTML=`<div class="grid g2" style="align-items:start"><div class="card"><b style="font-size:16px">Record a run</b>
-  <label>Page that has the prompt box (path)</label><input id="a_page" value="/">
-  <label>Prompt</label><textarea id="a_prompt" rows="4" placeholder="Type exactly what a user would type"></textarea>
-  <label>Listen for (seconds)</label><input id="a_wait" type="number" value="60" min="5" max="600">
-  <div class="note" style="margin:10px 0"><label style="margin:0;color:inherit;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="a_ok" style="width:auto;margin-top:3px"><span>I understand this sends a <b>real prompt</b> to ${esc(CUR.name)}. It may cost money and may create data there.</span></label></div>
-  <label style="display:flex;gap:6px;align-items:center;font-weight:400;margin-bottom:8px"><input type="checkbox" id="a_show" style="width:auto"> show the browser window on my screen</label><button class="btn pri" id="a_go" disabled>Record this run</button><div id="jobbox" style="margin-top:10px"></div></div>
-  <div class="card"><b style="font-size:16px">Recorded runs</b><p style="color:var(--mut);margin:4px 0">Tick two to compare them.</p>
-  <table>${recs.map(r=>`<tr><td><input type="checkbox" class="cmp" value="${r.id}" style="width:auto"></td><td class="click" onclick="showRec('${r.id}')" style="cursor:pointer"><b>${esc(r.prompt)||"(empty)"}</b><div style="color:var(--mut);font-size:12px">${ago(r.started)} · ${r.calls} calls · ${r.findings?`<span class="chip failed">${r.findings} findings</span>`:`<span class="chip passed">clean</span>`}</div></td></tr>`).join("")||`<tr><td class="empty">No recorded run yet.</td></tr>`}</table>
-  <button class="btn" id="a_cmp" style="margin-top:8px">Compare the two ticked runs</button></div></div><div id="rec" style="margin-top:14px"></div>`;
-  $("#a_ok").onchange=e=>$("#a_go").disabled=!e.target.checked;
-  $("#a_go").onclick=()=>startJob("/api/record",{page:$("#a_page").value,prompt:$("#a_prompt").value,wait_s:+$("#a_wait").value,show:$("#a_show").checked,confirm:$("#a_ok").checked},"Recording",()=>agent());
-  $("#a_cmp").onclick=async()=>{const v=[...document.querySelectorAll(".cmp:checked")].map(x=>x.value);if(v.length!==2)return toast("Tick exactly two runs");const c=await api(`/api/compare?a=${v[0]}&b=${v[1]}`);
-    const col=x=>`<div class="card"><b>${esc(x.prompt)}</b><div class="k">Calls</div>${x.calls}<div class="k">Statuses</div>2xx ${x.status[200]} · 4xx ${x.status[400]} · 5xx ${x.status[500]}<div class="k">Data returned</div>${x.bytes} bytes<div class="k">Last call at</div>${x.seconds}s</div>`;
-    $("#rec").innerHTML=`<div class="card"><b style="font-size:16px">Comparison</b> ${c.same_sequence?`<span class="chip passed">same sequence of calls</span>`:`<span class="chip failed">different sequence (${Math.round(c.sequence_similarity*100)}% alike)</span>`} <span class="chip skipped">answer ${Math.round(c.answer_similarity*100)}% alike</span>
-    <div class="grid g2" style="margin-top:10px">${col(c.a)}${col(c.b)}</div>${c.only_in_a.length||c.only_in_b.length?`<div class="grid g2" style="margin-top:10px"><div><div class="k">Only in the first run</div>${c.only_in_a.map(s=>`<div><code>${esc(s)}</code></div>`).join("")||"–"}</div><div><div class="k">Only in the second run</div>${c.only_in_b.map(s=>`<div><code>${esc(s)}</code></div>`).join("")||"–"}</div></div>`:""}</div>`};
-  if(j.state==="running")watch(j.kind,()=>agent());if(SEL.rec)showRec(SEL.rec)}
-async function showRec(id){SEL.rec=id;const r=await api("/api/record?rid="+id),h=await api("/api/health");
-  $("#rec").innerHTML=`<div class="card"><b style="font-size:16px">Run ${r.id}</b> <span style="color:var(--mut)">${esc(r.prompt)}</span>
-  ${r.cards.map(x=>`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> Send to: ${esc(x.owner)}<div class="k">What was seen</div>${esc(x.developer.detail)}<div class="k">Possible causes</div><ol style="margin:4px 0 0 18px;padding:0">${x.causes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><button class="btn" style="margin-top:8px" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`).join("")||`<div class="note" style="background:var(--okbg);border-color:#86efac;color:var(--ok)">The free rule checks found nothing wrong.</div>`}
-  <div class="k">API calls behind this prompt (${r.calls.length})</div><table><tr><th>At</th><th></th><th>API</th><th>Status</th></tr>${r.calls.slice(0,200).map(c=>`<tr><td>${c.t}s</td><td><span class="chip ${c.method}">${c.method}</span></td><td><code>${esc(c.norm)}</code></td><td><span class="chip ${c.status>=500?"failed":c.status>=400?"P2":"passed"}">${c.status}</span></td></tr>`).join("")}</table>
-  <div class="k">End of the page (what the user sees)</div><pre>${esc(r.answer_tail)}</pre>
-  <div style="margin-top:10px">${h.judge_available?`<button class="btn" id="jd">Ask the AI judge (costs a little)</button>`:`<span style="color:var(--mut)">AI judge is off: set ANTHROPIC_API_KEY to turn it on. The rule checks above do not need it.</span>`}<div id="jv"></div></div></div>`;
-  const jd=$("#jd");if(jd)jd.onclick=async()=>{if(!confirm("This sends the prompt and the end of the page to an AI model and costs a small amount. Continue?"))return;try{const v=await api("/api/judge",{rid:id,confirm:true});$("#jv").innerHTML=`<div class="explain" style="background:#f8fafc;border-color:var(--line)"><span class="chip ${v.verdict==="pass"?"passed":v.verdict==="fail"?"failed":"skipped"}">${esc(v.verdict)}</span> ${esc(v.reason)}<div class="k">Quote</div>${esc(v.quote)}<div class="k">Advice only; the rule checks above stay the judge of record.</div></div>`}catch(e){toast(e.message)}};
-  $("#rec").scrollIntoView({behavior:"smooth"})}
+// ---------------------------------------------------------------- AI agents
+const KIND={chat:["💬","Chat box"],upload:["📎","File upload"],form:["🧾","Form"],action:["⚡","Action button"],api:["🔌","API call"]};
+let PLAN=null,PRM=[],INP={};
+async function agent(){$("#title").textContent="AI agents";$("#hint").textContent="Atlas finds where an agent can be started and what it needs. Pick one, check the input, run, compare.";
+  const A=await api("/api/agents?id="+CUR.id),bl=await api("/api/batches?id="+CUR.id);
+  if(!A.discovered){$("#body").innerHTML=`<div class="empty">Explore the site first.<br><br><button class="btn pri" onclick="go('overview')">Go to Overview</button></div>`;return}
+  const E=A.entries;SEL.entry=SEL.entry&&E.find(x=>x.id===SEL.entry)?SEL.entry:(E[0]&&E[0].id);
+  $("#body").innerHTML=`<div id="jobbox" class="card" style="margin-bottom:10px;display:none"></div>
+  ${A.has_surfaces?"":`<div class="note" style="margin-bottom:10px">This project was explored before Atlas could read pages for chat boxes and file inputs. <button class="btn" onclick="go('overview')">Explore again</button></div>`}
+  <div class="grid g4" style="margin-bottom:10px">${["chat","upload","form","action"].map(k=>`<div class="card tile ${k==="upload"?"t2":k==="form"?"t3":k==="action"?"t4":""}"><b>${E.filter(x=>x.kind===k).length}</b><span>${KIND[k][0]} ${KIND[k][1]}s found</span></div>`).join("")}</div>
+  <div class="split" style="grid-template-columns:300px 1fr"><div><div class="list" id="el">${E.map(x=>`<div class="item ${x.id===SEL.entry?"on":""}" data-e="${x.id}"><div><b>${KIND[x.kind][0]} ${esc(x.label)}</b><div style="color:var(--mut);font-size:12px">${esc(x.tab)}${x.via?" · opens after “"+esc(x.via)+"”":""}</div></div><span class="chip ${x.confidence==="high"?"passed":x.confidence==="low"?"skipped":"P2"}">${x.confidence}</span></div>`).join("")||`<div class="empty">No agent entry point found yet.<br>Try “Look inside forms” below.</div>`}</div>
+  <div class="card" style="margin-top:10px"><b>Not found something?</b><p style="color:var(--mut);margin:4px 0 8px;font-size:13px">Forms and dialogs (for example “New tender”) open only after a click. Atlas can click such buttons to read the form. It <b>never submits</b>; on a rare site “New…” makes an empty draft.</p><button class="btn" id="b_deep">Look inside forms</button> <label style="display:inline-flex;gap:5px;align-items:center;font-weight:400"><input type="checkbox" id="deepshow" style="width:auto">show browser</label></div></div>
+  <div id="ep" class="pane"></div></div>
+  <div id="res" style="margin-top:14px"></div>
+  <div class="card" style="margin-top:14px"><b>Earlier runs</b><table style="margin-top:6px">${bl.map(x=>`<tr class="click" onclick="showBatch('${x.id}')"><td>${ago(x.started)}</td><td>${KIND[x.entry.kind][0]} ${esc(x.entry.label)}</td><td>${x.totals.runs} runs</td><td>${x.totals.tokens.total} tokens</td><td>${x.totals.findings?`<span class="chip failed">${x.totals.findings} findings</span>`:`<span class="chip passed">clean</span>`}</td></tr>`).join("")||`<tr><td class="empty">Nothing run yet.</td></tr>`}</table></div>`;
+  $("#el").onclick=e=>{const i=e.target.closest(".item");if(i){SEL.entry=i.dataset.e;SEL.batch=null;$("#res").innerHTML="";document.querySelectorAll("#el .item").forEach(x=>x.classList.toggle("on",x===i));loadPlan()}};
+  $("#b_deep").onclick=()=>{if(confirm("Atlas will click buttons such as “New…” or “Upload” to open forms and read their fields. It never submits anything, but on a rare site “New…” creates an empty draft. Continue?"))startJob("/api/discover",{show:$("#deepshow").checked,deep:true},"Exploring",()=>agent())};
+  const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>agent());
+  if(SEL.entry)loadPlan();if(SEL.batch)showBatch(SEL.batch,true)}
+async function loadPlan(){INP={};PRM=[];const box=$("#ep");box.innerHTML=`<div class="empty">Loading…</div>`;
+  try{PLAN=await api(`/api/agents/plan?id=${CUR.id}&entry=${SEL.entry}`)}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
+  PRM=PLAN.variants.map(v=>({...v}));drawPlan()}
+function drawPlan(){const e=PLAN.entry,box=$("#ep"),hasP=PLAN.variants.length>0,n=hasP?PRM.filter(p=>p.on).length:1;
+  const ctrl=i=>{const g=INP[i.name]||{};
+    if(i.kind==="prompt")return`<span class="chip passed">AUTO</span> ${esc(i.hint)}`;
+    if(i.kind==="file")return`${g.file?`<span class="chip passed">your file</span> ${esc(g.file)}`:i.mode==="auto"?`<span class="chip passed">AUTO</span> sample .${esc(i.format)} (smoke test only)`:`<span class="chip failed">YOU</span> needs a real file`} <input type="file" data-up="${i.name}" ${i.accept?`accept="${esc(i.accept)}"`:""} style="margin-top:4px">${i.mode==="ask"&&!g.file?`<div style="color:var(--bad);font-size:12px">Atlas cannot make ${esc(i.accept||"this type")}. Upload a real file to run this.</div>`:`<div style="color:var(--mut);font-size:12px">${i.mode==="auto"?"Choose a file only if you want to use your own.":""}</div>`}`;
+    if(i.kind==="choice")return`<span class="chip passed">AUTO</span> <select data-val="${i.name}">${i.options.map(o=>`<option ${(g.value??i.value)===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
+    return`<span class="chip passed">AUTO</span> <input data-val="${i.name}" value="${esc(g.value??i.value)}" style="width:60%">`};
+  const missing=PLAN.inputs.filter(i=>i.kind==="file"&&i.mode==="ask"&&!(INP[i.name]||{}).file);
+  box.innerHTML=`<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:22px">${KIND[e.kind][0]}</span><b style="font-size:17px">${esc(e.label)}</b><span class="chip ${e.confidence==="high"?"passed":"P2"}">${e.confidence} confidence</span></div>
+  <div style="color:var(--mut);margin:4px 0">Tab <b>${esc(e.tab)}</b> · <code>${esc(e.path)}</code>${e.via?` · opens after “${esc(e.via)}”`:""} · <i>${esc(e.evidence)}</i></div>
+  ${PLAN.notes.map(t=>`<div class="note" style="margin:8px 0">${esc(t)}</div>`).join("")}
+  ${PLAN.inputs.length?`<div class="k">What it needs</div><table>${PLAN.inputs.map(i=>`<tr><td style="width:30%"><b>${esc(i.label)}</b><div style="color:var(--mut);font-size:12px">${i.kind}</div></td><td>${ctrl(i)}</td></tr>`).join("")}</table>`:""}
+  ${hasP?`<div class="k">Prompts to compare (${n} selected)</div>${PRM.map((p,ix)=>`<div style="display:grid;grid-template-columns:24px 1fr;gap:8px;margin:6px 0"><input type="checkbox" data-pon="${ix}" ${p.on?"checked":""} style="width:auto;margin-top:8px"><div><b>${esc(p.label)}</b> <span style="color:var(--mut);font-size:12px">good answer: ${esc(p.expect||"")}</span><textarea data-ptx="${ix}" rows="2">${esc(p.text)}</textarea></div></div>`).join("")}<button class="btn" id="addp">+ Add my own prompt</button>`:""}
+  <div class="note" style="margin:12px 0"><label style="margin:0;color:inherit;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="a_ok" style="width:auto;margin-top:3px"><span>This sends <b>${n} real ${hasP?"prompt"+(n>1?"s":""):"input"}</b> to ${esc(CUR.name)} (${n} agent run${n>1?"s":""}). It can cost money and create records there. Atlas will measure tokens and calls for every run.</span></label></div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="a_go" disabled>Run ${n} and compare</button><label style="display:inline-flex;gap:5px;align-items:center;margin:0">wait up to <input id="a_wait" type="number" value="90" min="10" max="300" style="width:70px"> s per run</label><label style="display:inline-flex;gap:5px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="a_show" style="width:auto">show the browser window</label></div>
+  ${missing.length?`<div style="color:var(--bad);margin-top:6px">Upload ${missing.map(m=>esc(m.label)).join(", ")} first.</div>`:""}</div>`;
+  const upd=()=>{$("#a_go").disabled=!$("#a_ok").checked||missing.length>0||(hasP&&!n)};
+  $("#a_ok").onchange=upd;upd();
+  box.onchange=async ev=>{const t=ev.target;
+    if(t.dataset.pon!==undefined){PRM[+t.dataset.pon].on=t.checked;drawPlan()}
+    if(t.dataset.val){INP[t.dataset.val]={...(INP[t.dataset.val]||{}),value:t.value}}
+    if(t.dataset.up&&t.files[0]){const f=t.files[0],r=new FileReader();r.onload=async()=>{try{const u=await api("/api/upload",{id:CUR.id,name:f.name,b64:r.result.split(",")[1]});INP[t.dataset.up]={file:u.file};drawPlan()}catch(x){toast(x.message)}};r.readAsDataURL(f)}};
+  box.oninput=ev=>{if(ev.target.dataset.ptx!==undefined)PRM[+ev.target.dataset.ptx].text=ev.target.value};
+  const ap=$("#addp");if(ap)ap.onclick=()=>{PRM.push({key:"custom"+PRM.length,label:"My prompt",text:"",expect:"Your own check",on:true});drawPlan()};
+  $("#a_go").onclick=()=>startJob("/api/agents/run",{entry:e.id,inputs:INP,prompts:PRM.filter(p=>p.on),wait_s:+$("#a_wait").value,show:$("#a_show").checked,confirm:$("#a_ok").checked},"Running the agent",j=>{if(j.result)showBatch(j.result.batch)})}
+async function showBatch(bid,quiet){SEL.batch=bid;history.replaceState(null,"","#/"+CUR.id+"/agent/"+bid);const b=await api("/api/batch?bid="+bid),R=b.runs,T=b.totals,col=`120px repeat(${R.length},minmax(240px,1fr))`;
+  const cell=(f,cls)=>R.map(r=>`<div class="card" style="border-radius:0;${cls||""}">${f(r)}</div>`).join("");
+  const row=(t,f,cls)=>`<div class="card" style="border-radius:0;background:#f8fafc;font-weight:600">${t}</div>`+cell(f,cls);
+  const eps=[...new Set(R.flatMap(r=>r.calls.map(c=>c.method+" "+c.norm)))];
+  $("#res").innerHTML=`<div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:17px">Results · ${esc(b.entry.label)}</b><span style="color:var(--mut)">${ago(b.started)}</span><span style="flex:1"></span>
+  <span class="chip skipped">${T.runs} runs</span><span class="chip skipped">${T.seconds}s</span><span class="chip skipped">${T.calls} API calls</span><span class="chip screen">${T.llm_calls} LLM calls</span><span class="chip shared">${T.tokens.total} tokens (${T.tokens.in} in / ${T.tokens.out} out)</span>${T.findings?`<span class="chip failed">${T.findings} problems</span>`:`<span class="chip passed">clean</span>`}</div>
+  <div style="overflow:auto;margin-top:10px"><div style="display:grid;grid-template-columns:${col};min-width:min-content">
+  ${row("Run",r=>`<b>${r.n}. ${esc(r.label)}</b>`)}
+  ${r0("Input",R,r=>r.prompt?esc(r.prompt):"<i>(file / form input)</i>")}
+  ${row("Verdict",r=>r.findings.length?`<span class="chip failed">${r.findings.length} problem${r.findings.length>1?"s":""}</span><ul style="margin:4px 0 0 16px;padding:0">${r.cards.map(c=>`<li>${esc(LANG==="hi"?c.tester_hi:c.tester)}</li>`).join("")}</ul>`:`<span class="chip passed">no problem found</span>`)}
+  ${row("Answer",r=>`<div style="max-height:130px;overflow:auto;white-space:pre-wrap">${esc(r.answer||"(nothing appeared)")}</div>`)}
+  ${row("Time",r=>`${r.seconds}s ${r.settled?"":'<span class="chip P2">not finished</span>'}`)}
+  ${row("API calls",r=>r.calls.length)}
+  ${row("LLM calls",r=>r.llm_calls)}
+  ${row("Tokens",r=>`<b>${r.tokens.total}</b> <span style="color:var(--mut)">${r.tokens.in} in · ${r.tokens.out} out${r.tokens.cache?` · ${r.tokens.cache} cached`:""}</span>`)}
+  ${row("Models",r=>esc(r.models.join(", ")||"not reported"))}
+  ${row("Product usage moved",r=>Object.entries(r.usage_delta).map(([k,v])=>`<div><code>${esc(k.split("/").pop())}</code> ${v>0?"+":""}${v}</div>`).join("")||`<span style="color:var(--mut)">no usage endpoint / no change</span>`)}
+  ${row("Page after",r=>r.has_shot?`<img src="/api/batch-shot?bid=${b.id}&n=${r.n}" style="width:100%;border-radius:8px;border:1px solid var(--line)">`:"–")}
+  </div></div></div>
+  <div class="card" style="margin-top:12px"><b>Which APIs each run called</b> <span style="color:var(--mut)">(differences show where the agent took another path)</span><div style="overflow:auto;margin-top:6px"><table><tr><th>API</th>${R.map(r=>`<th>Run ${r.n}</th>`).join("")}</tr>
+  ${eps.map(k=>{const cnt=R.map(r=>r.calls.filter(c=>c.method+" "+c.norm===k).length),diff=new Set(cnt).size>1;return`<tr ${diff?'style="background:#fffbeb"':""}><td><code>${esc(k)}</code></td>${cnt.map(n=>`<td>${n||"–"}</td>`).join("")}</tr>`}).join("")}</table></div></div>
+  ${R.filter(r=>r.cards.length).map(r=>`<div class="card" style="margin-top:12px"><b>Run ${r.n} · ${esc(r.label)}: what went wrong</b>${r.cards.map(x=>`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> Send to: ${esc(x.owner)}<div class="k">What was seen</div>${esc(x.developer.detail)}<div class="k">Possible causes</div><ol style="margin:4px 0 0 18px;padding:0">${x.causes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><button class="btn" style="margin-top:8px" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`).join("")}</div>`).join("")}
+  <div class="card" style="margin-top:12px"><div id="jv"><span style="color:var(--mut)">AI judge (optional, costs a little): ask whether an answer is good.</span> ${R.map(r=>`<button class="btn" data-j="${r.n}">Judge run ${r.n}</button>`).join(" ")}</div></div>`;
+  $("#res").onclick=async ev=>{const n=ev.target.dataset.j;if(!n)return;const h=await api("/api/health");if(!h.judge_available)return toast("AI judge is off: set ANTHROPIC_API_KEY");if(!confirm("This sends the prompt and the answer to an AI model and costs a small amount. Continue?"))return;
+    try{const v=await api("/api/judge",{bid:b.id,n:+n,confirm:true});$("#jv").insertAdjacentHTML("beforeend",`<div class="explain" style="background:#f8fafc;border-color:var(--line)"><b>Run ${n}</b> <span class="chip ${v.verdict==="pass"?"passed":v.verdict==="fail"?"failed":"skipped"}">${esc(v.verdict)}</span> ${esc(v.reason)}<div class="k">Quote</div>${esc(v.quote)}<div class="k">Advice only; the rule checks stay the judge of record.</div></div>`)}catch(e){toast(e.message)}};
+  if(!quiet)$("#res").scrollIntoView({behavior:"smooth"})}
+function r0(t,R,f){return`<div class="card" style="border-radius:0;background:#f8fafc;font-weight:600">${t}</div>`+R.map(r=>`<div class="card" style="border-radius:0;max-height:110px;overflow:auto">${f(r)}</div>`).join("")}
 route();
 </script></body></html>

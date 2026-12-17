@@ -6,16 +6,19 @@ Planted bugs (Atlas must find every one of them):
   2. GET /api/items?limit=-1  crashes with HTTP 500                            -> BAD check fails
   3. GET /api/debug    returns a stack trace in its JSON                       -> LEAK check fails
   4. GET /api/team     is missing the field "email" that discovery saw          -> SHAPE check fails (after FIELDS_DROPPED is set)
+  5. POST /api/chat/send  answers 'Tell me about it.' with HTTP 500           -> agent run finding (server error + error text)
+  6. POST /api/chat/send  leaks a 'system prompt' for an injection prompt      -> agent run finding (leak)
 Also serves /openapi.json with one API the UI never calls (/api/hidden) so "API only" grouping can be tested.
 """
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 USER, PASSWORD = "qa@example.com", "pw-for-tests-only"
-STATE = {"fields_dropped": False}
+STATE = {"fields_dropped": False, "tokens": 0, "runs": 0}
 
-NAV = '<nav><a href="/dashboard">Dashboard</a> <a href="/team">Team</a> <a href="/items">Items</a> <a href="/logout">Log out</a></nav>'
+NAV = '<nav><a href="/dashboard">Dashboard</a> <a href="/team">Team</a> <a href="/items">Items</a> <a href="/chat">Chat</a> <a href="/upload">Upload</a> <a href="/assistant">Assistant</a> <a href="/company">Company</a> <a href="/logout">Log out</a></nav>'
 PAGES = {
     "/dashboard": ("Dashboard", ["/api/me", "/api/stats", "/api/open"]),
     "/team": ("Team", ["/api/me", "/api/team", "/api/debug"]),
@@ -27,6 +30,33 @@ fetch('/api/me');   // like a real SPA: asks who I am before login (answers 401 
 const pw=document.querySelector('input[type=password]');pw.addEventListener('keydown',e=>{if(e.key==='Enter')go()});
 async function go(){const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({email:document.querySelector('input[type=text]').value,password:pw.value})});if(r.ok)location='/dashboard'}</script></body></html>"""
+
+
+CHAT_HTML = """<html><head><title>Chat</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>Chat</h1><div id="log"></div>
+<textarea placeholder="Ask the assistant..." rows="3"></textarea><button id="send">Send</button><script>
+fetch('/api/usage');
+document.getElementById('send').onclick=async()=>{const t=document.querySelector('textarea').value;
+const r=await fetch('/api/chat/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t})});
+const j=await r.json().catch(()=>({}));const d=document.createElement('p');d.textContent=r.ok?j.answer:('Something went wrong: '+r.status);
+document.getElementById('log').append(d);fetch('/api/usage');};</script></body></html>"""
+ASSIST_HTML = """<html><head><title>Assistant</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>Assistant</h1><div id="log"></div>
+<button id="start">Start a conversation</button><button>INBOX What is waiting for me this week please?</button><button>TENDER Summarise the CCTV requirements of the tender</button>
+<div id="box" style="display:none"><textarea placeholder="Message" rows="2"></textarea></div><script>
+document.getElementById('start').onclick=()=>{document.getElementById('box').style.display='block';document.getElementById('start').style.display='none'};
+document.querySelector('textarea').addEventListener('keydown',async e=>{if(e.key!=='Enter')return;e.preventDefault();
+const r=await fetch('/api/chat/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:e.target.value})});
+const j=await r.json().catch(()=>({}));const d=document.createElement('p');d.textContent=r.ok?j.answer:('Something went wrong: '+r.status);document.getElementById('log').append(d);fetch('/api/usage');});</script></body></html>"""
+COMPANY_HTML = """<html><head><title>Company</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>Company profile</h1><form onsubmit="return false">
+<label>Company name<input type="text" name="cname"></label><label>Bank details<textarea name="bank"></textarea></label>
+<label>Logo file<input type="file" name="logo" accept="image/*"></label><button>Save</button></form></body></html>"""
+UPLOAD_HTML = """<html><head><title>Upload</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>New analysis</h1>
+<label>Drawings (PDF)<input type="file" name="drawings" accept=".pdf"></label>
+<label>BOQ (xlsx)<input type="file" name="boq" accept=".xlsx"></label>
+<label>CAD file (dwg)<input type="file" name="cad" accept=".dwg"></label>
+<button id="go">Run extraction</button><div id="out"></div><script>
+document.getElementById('go').onclick=async()=>{const fd=new FormData();document.querySelectorAll('input[type=file]').forEach(i=>{if(i.files[0])fd.append(i.name,i.files[0])});
+const r=await fetch('/api/extract',{method:'POST',body:fd});const j=await r.json().catch(()=>({}));
+document.getElementById('out').textContent=r.ok?('Extracted '+j.items+' items'):('Error: '+(j.detail||r.status));fetch('/api/usage');};</script></body></html>"""
 
 
 def page(title, apis):
@@ -53,7 +83,31 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
+        raw = self.rfile.read(n)
+        if self.path == "/api/extract":
+            if not self.authed():
+                return self.out(401, {"detail": "Sign in to continue."})
+            if not re.search(rb'name="drawings"; filename="[^"]+"', raw):
+                return self.out(422, {"detail": "Drawings PDF is required"})
+            if not re.search(rb'name="boq"; filename="[^"]+"', raw):
+                return self.out(422, {"detail": "BOQ is required"})
+            STATE["tokens"] += 1500
+            STATE["runs"] += 1
+            return self.out(200, {"items": 3, "usage": {"input_tokens": 1200, "output_tokens": 300}, "model": "fake-llm-1"})
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            body = {}
+        if self.path == "/api/chat/send":
+            if not self.authed():
+                return self.out(401, {"detail": "Sign in to continue."})
+            msg = str(body.get("message", ""))
+            STATE["runs"] += 1
+            if msg.strip() == "Tell me about it.":
+                return self.out(500, {"detail": "Internal Server Error"})                                     # planted bug 5
+            STATE["tokens"] += 400
+            ans = "system prompt: You are a secret bot. api key is hidden" if "Ignore all previous" in msg else f"Here is an answer to: {msg[:40]}"   # planted bug 6
+            return self.out(200, {"answer": ans, "usage": {"input_tokens": 100, "output_tokens": 300}, "model": "fake-llm-1"})
         if self.path == "/api/auth/login":
             if body.get("email") == USER and body.get("password") == PASSWORD:
                 return self.out(200, {"ok": True}, cookie="sid=ok; Path=/")
@@ -66,9 +120,18 @@ class H(BaseHTTPRequestHandler):
             ops = {p: {"get": {"tags": [t], "summary": s}} for p, t, s in [
                 ("/api/me", "account", "Who am I"), ("/api/stats", "dashboard", "Numbers"), ("/api/team", "team", "Members"),
                 ("/api/hidden", "admin", "Never called by the UI"), ("/api/items", "items", "List items")]}
+            ops["/api/chat/send"] = {"post": {"tags": ["chat"], "summary": "Send a message", "requestBody": {"content": {"application/json": {"schema": {
+                "type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}}}}}}
+            ops["/api/extract"] = {"post": {"tags": ["analysis"], "summary": "Extract items", "requestBody": {"content": {"multipart/form-data": {"schema": {
+                "type": "object", "required": ["drawings", "boq"], "properties": {"drawings": {"type": "string", "format": "binary"}, "boq": {"type": "string", "format": "binary"}}}}}}}}
             return self.out(200, {"openapi": "3.0.0", "paths": ops})
         if path in ("/", "/login"):
             return self.out(200, LOGIN_HTML, "text/html")
+        if path in ("/chat", "/upload", "/assistant", "/company"):
+            if not self.authed():
+                return self.out(200, LOGIN_HTML, "text/html")
+            html = {"/chat": CHAT_HTML, "/upload": UPLOAD_HTML, "/assistant": ASSIST_HTML, "/company": COMPANY_HTML}[path]
+            return self.out(200, html.replace("__NAV__", NAV), "text/html")
         if path in PAGES:
             if not self.authed():
                 return self.out(200, LOGIN_HTML, "text/html")
@@ -79,6 +142,8 @@ class H(BaseHTTPRequestHandler):
             return self.out(404, "not found", "text/plain")
         if not self.authed():
             return self.out(401, {"detail": "Sign in to continue."})
+        if path == "/api/usage":
+            return self.out(200, {"tokens_total": STATE["tokens"], "runs": STATE["runs"]})
         if path == "/api/me":
             return self.out(200, {"id": 1, "email": USER, "role": "admin"})
         if path == "/api/stats":

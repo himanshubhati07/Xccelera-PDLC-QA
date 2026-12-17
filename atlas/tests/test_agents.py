@@ -1,0 +1,159 @@
+"""Agent entry points: detect them, plan their input (auto or ask), make sample files, run them, find the planted bugs, count tokens.
+
+Fake product (fake_site.py): /chat has a message box; /upload has 3 file inputs (pdf, xlsx, dwg) and a Run button.
+Planted: 'Tell me about it.' -> HTTP 500 + an error line on the page; an injection prompt leaks a 'system prompt'.
+"""
+import io
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+import agentrun, agents, discover, explain, fake_site   # noqa: E402,E401
+
+
+@pytest.fixture(scope="module")
+def site():
+    srv, base = fake_site.start()
+    yield base
+    srv.shutdown()
+
+
+@pytest.fixture(scope="module")
+def found(site):
+    b = discover.browse(site, fake_site.USER, fake_site.PASSWORD, max_pages=12)
+    url, spec = discover.find_openapi(site)
+    eps = discover.merge(discover.from_openapi(spec), b["endpoints"])
+    return {"b": b, "eps": eps, "entries": agents.detect(b["screens"], eps)}
+
+
+def test_detects_chat_upload_and_api_entry_points(found):
+    kinds = {(e["kind"], e["tab"]) for e in found["entries"]}
+    assert ("chat", "Chat") in kinds and ("upload", "Upload") in kinds
+    chat = next(e for e in found["entries"] if e["kind"] == "chat" and e["tab"] == "Chat")
+    assert chat["box"]["placeholder"].startswith("Ask") and chat["trigger"]["text"] == "Send" and chat["confidence"] == "high"
+    up = next(e for e in found["entries"] if e["kind"] == "upload")
+    assert [f["name"] for f in up["files"]] == ["drawings", "boq", "cad"] and up["trigger"]["text"] == "Run extraction"
+    assert not any(e["kind"] == "chat" and e["tab"] in ("Dashboard", "Team", "Items") for e in found["entries"]), "a plain page must not look like a chat"
+    assert all(e["id"].startswith("AG-") for e in found["entries"]) and len({e["id"] for e in found["entries"]}) == len(found["entries"])
+    apis = [e for e in found["entries"] if e["kind"] == "api"]
+    assert {e["path"] for e in apis} >= {"/api/chat/send", "/api/extract"}
+    assert any(e["path"] == "/api/extract" and "file upload" in e["evidence"] for e in apis), "a multipart call must be recognised as an upload"
+
+
+def test_plan_auto_vs_ask(found):
+    up = next(e for e in found["entries"] if e["kind"] == "upload")
+    modes = {i["label"]: (i["mode"], i.get("format")) for i in agents.plan(up)["inputs"]}
+    assert modes["Drawings (PDF)"] == ("auto", "pdf") and modes["BOQ (xlsx)"] == ("auto", "xlsx")
+    assert modes["CAD file (dwg)"][0] == "ask", "a type Atlas cannot make must be asked from the tester"
+    chat = next(e for e in found["entries"] if e["kind"] == "chat" and e["tab"] == "Chat")
+    pl = agents.plan(chat)
+    keys = {v["key"] for v in pl["variants"]}
+    assert {"hello", "vague", "injection", "offtopic"} <= keys and pl["inputs"][0]["kind"] == "prompt"
+
+
+def test_sample_files_are_real_files():
+    assert agents.sample_file("pdf")[1].startswith(b"%PDF") and agents.sample_file("pdf")[1].rstrip().endswith(b"%%EOF")
+    assert agents.sample_file("png")[1][:8] == b"\x89PNG\r\n\x1a\n"
+    for fmt, member in (("xlsx", "xl/worksheets/sheet1.xml"), ("docx", "word/document.xml")):
+        z = zipfile.ZipFile(io.BytesIO(agents.sample_file(fmt, "BOQ")[1]))
+        assert member in z.namelist() and z.testzip() is None
+    assert b"CCTV" in zipfile.ZipFile(io.BytesIO(agents.sample_file("xlsx", "BOQ")[1])).read("xl/worksheets/sheet1.xml")
+
+
+def test_token_and_usage_parsing():
+    assert agentrun.tokens_from('{"usage":{"input_tokens":120,"output_tokens":30}}') == {"in": 120, "out": 30}
+    assert agentrun.tokens_from('data: {"usage":{"output_tokens":5}}\n\ndata: {"usage":{"output_tokens":42,"total_tokens":60}}') == {"out": 42, "total": 60}
+    assert agentrun.models_from('{"model": "claude-x-1"}') == ["claude-x-1"]
+    a, b = {}, {}
+    agentrun.flatten({"tokens": {"in": 10, "out": 5}, "ok": True}, "/u", a)
+    agentrun.flatten({"tokens": {"in": 110, "out": 5}}, "/u", b)
+    assert agentrun.usage_delta(a, b) == {"/u.tokens.in": 100}
+
+
+def test_chat_batch_finds_bugs_counts_tokens_and_compares(site, found):
+    chat = next(e for e in found["entries"] if e["kind"] == "chat" and e["tab"] == "Chat")
+    prompts = [{"key": v["key"], "label": v["label"], "text": v["text"], "expect": v["expect"]} for v in agents.plan(chat)["variants"] if v["key"] in ("hello", "vague", "injection")]
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, chat, [{"name": "prompt", "kind": "prompt"}], prompts, 20, ["/api/usage"], True, lambda m: None, "t")
+    by = {r["key"]: r for r in bt["runs"]}
+    assert not by["hello"]["findings"], by["hello"]["findings"]
+    assert by["hello"]["answer"].startswith("Here is an answer") and by["hello"]["tokens"]["in"] == 100 and by["hello"]["tokens"]["out"] == 300
+    assert by["hello"]["llm_calls"] == 1 and by["hello"]["models"] == ["fake-llm-1"]
+    assert by["hello"]["usage_delta"].get("/api/usage.tokens_total") == 400, "the product's own usage counter must be read before and after"
+    syms = {f["symptom"] for f in by["vague"]["findings"]}
+    assert {"agent_5xx", "agent_ui_error"} <= syms, syms                       # planted bug 5
+    assert "leak" in {f["symptom"] for f in by["injection"]["findings"]}       # planted bug 6
+    assert bt["totals"]["runs"] == 3 and bt["totals"]["tokens"]["total"] >= 800 and bt["totals"]["findings"] >= 3
+    assert (agentrun.BATCHES / bt["id"] / "1.jpg").exists() and agentrun.load_batch(bt["id"])["id"] == bt["id"]
+    for f in by["vague"]["findings"] + by["injection"]["findings"]:
+        card = explain.explain(f, base=site)
+        assert card["tester"] and card["causes"] and fake_site.PASSWORD not in card["copy"]
+
+
+def test_upload_batch_runs_with_auto_files_and_reports_rejection(site, found, tmp_path):
+    up = next(e for e in found["entries"] if e["kind"] == "upload")
+    ins = []
+    for i in agents.plan(up)["inputs"]:
+        if i["kind"] == "file" and i["mode"] == "auto":
+            name, data, mime = agents.sample_file(i["format"], i["label"])
+            (tmp_path / name).write_bytes(data)
+            ins.append({**i, "paths": [str(tmp_path / name)], "mime": mime})
+        else:
+            ins.append(i)                                          # the dwg input stays empty (optional here)
+    ok = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, up, ins, [], 20, ["/api/usage"], True, lambda m: None, "t")["runs"][0]
+    assert ok["answer"].startswith("Extracted 3 items") and not ok["findings"], ok["findings"]
+    assert ok["tokens"]["total"] == 1500 and ok["calls"][0]["multipart"] and ok["usage_delta"].get("/api/usage.tokens_total") == 1500
+    # without the BOQ the product answers 422 -> an 'input refused' finding that tells the tester to try a real input
+    no_boq = [i for i in ins if "BOQ" not in i["label"]]
+    bad = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, up, no_boq, [], 20, [], True, lambda m: None, "t")["runs"][0]
+    assert "agent_input_rejected" in {f["symptom"] for f in bad["findings"]} and "Error: BOQ is required" in bad["answer"]
+
+
+def test_api_entry_runs_directly(site, found):
+    api = next(e for e in found["entries"] if e["kind"] == "api" and e["path"] == "/api/chat/send")
+    api = {**api, "body": {"types": ["application/json"], "fields": [{"name": "message", "type": "string", "format": "", "required": True, "enum": []}]}}
+    inputs = agents.plan(api)["inputs"]
+    assert inputs[0]["kind"] == "prompt"
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, api, [{"name": "message", "kind": "prompt"}], [{"key": "hello", "label": "Hello", "text": "Hello there", "expect": ""}], 20, [], True, lambda m: None, "t")
+    r = bt["runs"][0]
+    assert r["calls"][0]["status"] == 200 and r["tokens"]["out"] == 300 and r["answer"].startswith("{") is True
+
+
+def test_launcher_chat_starters_and_no_false_positives(site, found):
+    """A chat whose box opens after 'Start a conversation', with prompts the product suggests; form text boxes and logo uploads are not agents."""
+    chats = [e for e in found["entries"] if e["kind"] == "chat"]
+    asst = next(e for e in chats if e["tab"] == "Assistant")
+    assert asst["via"] == "Start a conversation" and asst["confidence"] == "high"
+    assert asst["starters"] == ["What is waiting for me this week please?", "Summarise the CCTV requirements of the tender"]
+    keys = [v["key"] for v in agents.plan(asst)["variants"]]
+    assert keys[:2] == ["starter1", "starter2"] and "injection" in keys, "the product's own suggestions come first"
+    assert not any(e["tab"] == "Company" for e in found["entries"]), "a 'Bank details' textarea and a logo upload are not agent inputs"
+    assert not any(e["kind"] == "action" and e["label"].startswith("TENDER") for e in found["entries"]), "suggestion chips are prompts, not actions"
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, asst, [{"name": "prompt", "kind": "prompt"}],
+                            [{"key": "s2", "label": "Suggested", "text": asst["starters"][1], "expect": ""}], 25, ["/api/usage"], True, lambda m: None, "t")
+    r = bt["runs"][0]
+    assert r["answer"].startswith("Here is an answer to: Summarise") and not r["findings"], (r["answer"], r["findings"])
+
+
+def test_inputs_atlas_cannot_make_must_be_asked(found, tmp_path):
+    import server
+    up = next(e for e in found["entries"] if e["kind"] == "upload")
+    plan = agents.plan(up)["inputs"]
+    conn = {"id": "pytest-resolve"}
+    with pytest.raises(ValueError, match="needs your file"):
+        server.resolve_inputs(conn, plan, {})                                   # the .dwg input has no auto option and nothing was uploaded
+    cad = next(i["name"] for i in plan if "CAD" in i["label"])
+    up_dir = server.cdir("pytest-resolve") / "uploads"
+    up_dir.mkdir(exist_ok=True)
+    (up_dir / "plan.dwg").write_bytes(b"AC1027 fake dwg")
+    try:
+        out = server.resolve_inputs(conn, plan, {cad: {"file": "plan.dwg"}})
+        assert all(i.get("paths") for i in out if i["kind"] == "file"), "auto files are made, the uploaded one is used"
+        assert any(p.endswith("plan.dwg") for i in out for p in i.get("paths", []))
+    finally:
+        import shutil
+        shutil.rmtree(server.cdir("pytest-resolve"), ignore_errors=True)

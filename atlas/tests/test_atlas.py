@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import atlas as atlas_mod          # noqa: E402
-import discover, explain, fake_site, recorder, testgen   # noqa: E402,E401
+import discover, explain, fake_site, testgen   # noqa: E402,E401
 from core import norm_path, redact    # noqa: E402
 
 
@@ -45,7 +45,7 @@ def test_norm_path_and_redact():
 
 
 def test_openapi_found_and_spa_rejected(site, found):
-    assert found["url"].endswith("/openapi.json") and len(found["api"]) == 5
+    assert found["url"].endswith("/openapi.json") and len(found["api"]) == 7
 
 
 def test_browser_capture_finds_screens_login_and_calls(found):
@@ -100,17 +100,6 @@ def test_explain_classes():
     assert a["class"] == "product bug" and "Backend" in a["owner"] and b["key"] == "bad_5xx" and c["class"] == "flaky"
 
 
-def test_record_rules_and_compare():
-    mk = lambda i, calls: {"id": i, "prompt": "p", "calls": calls, "wait_s": 60, "answer_tail": "hello world", "note": ""}   # noqa: E731
-    ok = mk("a", [{"t": 1.0, "method": "POST", "path": "/api/run", "norm": "/api/run", "status": 200, "response": "{}"}])
-    bad = mk("b", [{"t": 2.0, "method": "POST", "path": "/api/run", "norm": "/api/run", "status": 200, "response": "{}"},
-                   {"t": 3.0, "method": "GET", "path": "/api/step", "norm": "/api/step", "status": 502, "response": "bad gateway"}])
-    assert recorder.check(ok) == [] and recorder.check(mk("c", []))[0]["symptom"] == "agent_empty"
-    assert recorder.check(bad)[0]["symptom"] == "agent_5xx"
-    cmp = recorder.compare(ok, bad)
-    assert not cmp["same_sequence"] and cmp["only_in_b"] == ["GET /api/step"] and cmp["b"]["status"][500] == 1
-
-
 def test_server_flow_and_safety(site):
     """The HTTP API: connect, explore (background job), read the atlas, run tests, read cards; unsafe actions need confirm."""
     import server
@@ -159,7 +148,7 @@ def test_server_flow_and_safety(site):
         fails = [x for x in r["results"] if x["status"] == "failed"]
         assert fails and all(x["explain"]["causes"] for x in fails)
         # safety: a real prompt and deleting need explicit confirmation
-        assert call("/api/record", {"id": cid, "prompt": "hi"})[0] == 400
+        assert call("/api/agents/run", {"id": cid, "entry": "x", "prompts": [{"text": "hi"}]})[0] == 400
         assert call("/api/connections/delete", {"id": cid})[0] == 400
         assert call("/api/connections/delete", {"id": cid, "confirm": True})[0] == 200
     finally:

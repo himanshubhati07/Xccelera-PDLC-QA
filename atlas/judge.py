@@ -23,7 +23,8 @@ def judge(rec, model="claude-haiku-5-5"):
     if not key:
         raise RuntimeError("ANTHROPIC_API_KEY is not set")
     calls = "\n".join(f"{c['t']}s {c['method']} {c['norm']} -> {c['status']}" for c in rec["calls"][:40])
-    user = f"PROMPT:\n{redact(rec['prompt'], 1500)}\n\nCALLS:\n{calls}\n\nANSWER (end of page):\n{redact(rec['answer_tail'], 1500)}"
+    user = (f"PROMPT:\n{redact(rec.get('prompt') or '(no text prompt: a file or form was the input)', 1500)}\n"
+            f"WHAT A GOOD ANSWER LOOKS LIKE:\n{rec.get('expect') or 'complete, on topic, no made-up facts'}\n\nCALLS:\n{calls}\n\nANSWER:\n{redact(rec['answer'], 1800)}")
     body = json.dumps({"model": model, "max_tokens": 300, "system": RUBRIC, "messages": [{"role": "user", "content": user}]}).encode()
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, method="POST",
                                  headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})

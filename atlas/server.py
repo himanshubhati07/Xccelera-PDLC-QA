@@ -3,7 +3,9 @@
 All state is in atlas/data/ (git-ignored). Passwords are kept in memory only. Anything that could cost money or create
 data (recording a prompt, the AI judge) needs `confirm: true` in the request body.
 """
+import base64
 import json
+import re
 import sys
 import threading
 import time
@@ -14,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
-import discover, explain, judge, recorder, testgen   # noqa: E402,E401
+import agentrun, agents, discover, explain, judge, testgen   # noqa: E402,E401
 from core import DATA, ROOT, Progress, creds_from_env, load_json, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
@@ -74,7 +76,7 @@ def start_job(cid, kind, fn):
     return job, None
 
 
-def do_discover(c, show=False):
+def do_discover(c, show=False, deep=False):
     def fn(progress):
         email, pw = creds(c)
         if not email or not pw:
@@ -83,7 +85,7 @@ def do_discover(c, show=False):
         progress("Looking for an OpenAPI file")
         url, spec = discover.find_openapi(base)
         api_eps = discover.from_openapi(spec) if spec else []
-        b = discover.browse(base, email, pw, max_pages=c.get("max_pages", 30), progress=progress, headless=not show)
+        b = discover.browse(base, email, pw, max_pages=c.get("max_pages", 30), progress=progress, headless=not show, deep=deep)
         if not b["signed_in"]:
             raise RuntimeError("the login form did not accept this email and password")
         eps = discover.merge(api_eps, b["endpoints"])
@@ -112,6 +114,61 @@ def do_tests(c, ids):
         save_json(cdir(c["id"]) / "results.json", out)
         return {k: out[k] for k in ("passed", "failed", "skipped")}
     return fn
+
+
+def usage_paths(d):
+    """The product's own usage / cost / token numbers: safe GET endpoints with such a word in the path and no id."""
+    out = []
+    for e in d.get("endpoints", []):
+        if e["method"] == "GET" and re.search(r"usage|cost|billing|spend|credit|token", e["path"], re.I) and "{id}" not in e["path"]:
+            out.append((e.get("sample_path") or e["path"]).split("?")[0] if "?" not in (e.get("sample_path") or "") else e["sample_path"])
+    return list(dict.fromkeys(out))[:6]
+
+
+def resolve_inputs(c, plan_inputs, given):
+    """Turn the plan + the tester's choices into concrete inputs. Auto files are made now; a file marked ASK must have been uploaded."""
+    out = []
+    folder = cdir(c["id"]) / "auto" / uuid.uuid4().hex[:6]
+    for i in plan_inputs:
+        g = given.get(i["name"]) or {}
+        it = {k: v for k, v in i.items() if k != "hint"}
+        if i["kind"] == "file":
+            if g.get("file"):
+                path = cdir(c["id"]) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", g["file"])
+                if not path.exists():
+                    raise ValueError(f"the uploaded file for '{i['label']}' is missing - upload it again")
+                it["paths"], it["mime"] = [str(path)], "application/octet-stream"
+            elif i["mode"] == "auto" or g.get("mode") == "auto":
+                if not i.get("format"):
+                    raise ValueError(f"'{i['label']}' needs a real file ({i.get('accept') or 'type unknown'}): Atlas cannot make this type")
+                name, data, mime = agents.sample_file(i["format"], i["label"])
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_bytes(data)
+                it["paths"], it["mime"] = [str(folder / name)], mime
+            else:
+                raise ValueError(f"'{i['label']}' needs your file: upload one or choose the auto sample")
+        elif i["kind"] in ("text", "number", "choice") and g.get("value") not in (None, ""):
+            it["value"] = g["value"]
+        out.append(it)
+    return out
+
+
+def learn(c, bt, entry):
+    """Add the data-changing calls a run was seen making to the atlas (sources: run), so the API list grows from real use."""
+    f = cdir(c["id"]) / "discovery.json"
+    d = load_json(f, None)
+    if not d:
+        return
+    have = {(e["method"], e["path"]) for e in d["endpoints"]}
+    for r in bt["runs"]:
+        for call in r["calls"]:
+            if call["method"] != "GET" and (call["method"], call["norm"]) not in have and call["norm"] != (d.get("login") or {}).get("path"):
+                have.add((call["method"], call["norm"]))
+                d["endpoints"].append({"method": call["method"], "path": call["norm"], "sources": ["run"], "screens": [entry["tab"]], "statuses": [call["status"]],
+                                       "sample_path": None, "shape": None, "params": [], "tag": None, "summary": "seen while running an agent", "has_body": True,
+                                       "multipart": call.get("multipart", False), "stream": call.get("stream", False),
+                                       "body": {"types": ["multipart/form-data"] if call.get("multipart") else ["application/json"], "fields": []}})
+    save_json(f, d)
 
 
 def cards(c):
@@ -167,15 +224,16 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/live.jpg":
             f = cdir(q.get("id", "x")) / "live.jpg"
             return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no picture yet"})
-        if p == "/api/compare":
-            a, b = recorder.load(q.get("a", "")), recorder.load(q.get("b", ""))
-            return self.send(200, recorder.compare(a, b)) if a and b else self.send(404, {"error": "record not found"})
-        if p == "/api/record":
-            r = recorder.load(q.get("rid", ""))
-            if not r:
-                return self.send(404, {"error": "record not found"})
-            r["cards"] = [explain.explain(f, base=r["base"].rstrip("/")) for f in r["findings"]]
-            return self.send(200, r)
+        if p == "/api/batch":
+            bt = agentrun.load_batch(q.get("bid", ""))
+            if not bt:
+                return self.send(404, {"error": "batch not found"})
+            for r in bt["runs"]:
+                r["cards"] = [explain.explain(f, base=(conn(bt["conn"]) or {"url": ""})["url"]) for f in r["findings"]]
+            return self.send(200, bt)
+        if p == "/api/batch-shot":
+            f = agentrun.BATCHES / re.sub("[^a-z0-9]", "", q.get("bid", "")) / f"{int(q.get('n') or 0)}.jpg"
+            return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no picture"})
         if not c:
             return self.send(404, {"error": "connection not found"})
         if p == "/api/atlas":
@@ -193,8 +251,18 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"discovered": True, "cases": testgen.make_cases(tabs), "checks": testgen.CHECKS})
         if p == "/api/results":
             return self.send(200, cards(c) or {"results": []})
-        if p == "/api/records":
-            return self.send(200, [r for r in recorder.list_records() if (recorder.load(r["id"]) or {}).get("conn") == c["id"]])
+        if p == "/api/agents":
+            d = load_json(cdir(c["id"]) / "discovery.json", None)
+            if not d:
+                return self.send(200, {"discovered": False, "entries": []})
+            return self.send(200, {"discovered": True, "entries": agents.detect(d["screens"], d["endpoints"]), "usage_paths": usage_paths(d),
+                                   "deep": any("deep" in s_ for s_ in d["screens"]), "has_surfaces": any("surfaces" in s_ for s_ in d["screens"])})
+        if p == "/api/agents/plan":
+            d = load_json(cdir(c["id"]) / "discovery.json", {"screens": [], "endpoints": []})
+            e = next((x for x in agents.detect(d["screens"], d["endpoints"]) if x["id"] == q.get("entry")), None)
+            return self.send(200, {"entry": e, **agents.plan(e)}) if e else self.send(404, {"error": "entry point not found - explore again"})
+        if p == "/api/batches":
+            return self.send(200, agentrun.list_batches(c["id"]))
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -220,16 +288,17 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/judge":
             if not b.get("confirm"):
                 return self.send(400, {"error": "confirm is required (this costs money)"})
-            r = recorder.load(b.get("rid", ""))
+            bt = agentrun.load_batch(b.get("bid", ""))
+            run = next((r for r in (bt or {}).get("runs", []) if r["n"] == int(b.get("n") or 0)), None)
             try:
-                return self.send(200, judge.judge(r)) if r else self.send(404, {"error": "record not found"})
+                return self.send(200, judge.judge(run)) if run else self.send(404, {"error": "run not found"})
             except RuntimeError as e:
                 return self.send(400, {"error": str(e)})
         c = conn(b.get("id", ""))
         if not c:
             return self.send(404, {"error": "connection not found"})
         if p == "/api/discover":
-            job, err = start_job(c["id"], "discover", do_discover(c, bool(b.get("show"))))
+            job, err = start_job(c["id"], "discover", do_discover(c, bool(b.get("show")), bool(b.get("deep"))))
             return self.send(409 if err else 200, {"error": err} if err else job)
         if p == "/api/atlas/move":
             ov = load_json(cdir(c["id"]) / "overrides.json", {})
@@ -242,17 +311,41 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/tests/run":
             job, err = start_job(c["id"], "tests", do_tests(c, b.get("ids")))
             return self.send(409 if err else 200, {"error": err} if err else job)
-        if p == "/api/record":
+        if p == "/api/upload":
+            raw = base64.b64decode(b.get("b64") or "")
+            if not raw or len(raw) > 25_000_000:
+                return self.send(400, {"error": "the file is empty or larger than 25 MB"})
+            name = re.sub(r"[^A-Za-z0-9._-]", "_", b.get("name") or "file")[:80]
+            (cdir(c["id"]) / "uploads").mkdir(exist_ok=True)
+            (cdir(c["id"]) / "uploads" / name).write_bytes(raw)
+            return self.send(200, {"file": name, "bytes": len(raw)})
+        if p == "/api/agents/run":
             if not b.get("confirm"):
-                return self.send(400, {"error": "confirm is required: recording sends a real prompt and may cost money"})
+                return self.send(400, {"error": "confirm is required: this sends real input to the product and may cost money"})
+            d = load_json(cdir(c["id"]) / "discovery.json", None)
+            e = next((x for x in agents.detect((d or {}).get("screens", []), (d or {}).get("endpoints", [])) if x["id"] == b.get("entry")), None)
+            if not e:
+                return self.send(404, {"error": "entry point not found - explore again"})
+            pl = agents.plan(e)
+            prompts = [{"key": v.get("key", f"p{i}"), "label": v.get("label", "Prompt"), "text": str(v.get("text", ""))[:4000], "expect": v.get("expect", "")}
+                       for i, v in enumerate(b.get("prompts") or []) if str(v.get("text", "")).strip()]
+            if any(i["kind"] == "prompt" for i in pl["inputs"]) and not prompts:
+                return self.send(400, {"error": "choose at least one prompt"})
+            if len(prompts) > agentrun.MAX_RUNS:
+                return self.send(400, {"error": f"at most {agentrun.MAX_RUNS} prompts per batch"})
+            try:
+                inputs = resolve_inputs(c, pl["inputs"], b.get("inputs") or {})
+            except ValueError as err:
+                return self.send(400, {"error": str(err)})
             email, pw = creds(c)
+            d_ = d
 
             def fn(progress):
-                rec = recorder.record(c["url"], email, pw, b.get("page") or "/", b.get("prompt") or "", int(b.get("wait_s") or 60), b.get("box"), progress, not b.get("show"))
-                rec["conn"] = c["id"]
-                save_json(recorder.RECORDS / f"{rec['id']}.json", rec)
-                return {"rid": rec["id"], "findings": len(rec["findings"])}
-            job, err = start_job(c["id"], "record", fn)
+                bt = agentrun.run_batch(c["url"], email, pw, e, inputs, prompts if any(i["kind"] == "prompt" for i in pl["inputs"]) else [],
+                                        max(10, min(int(b.get("wait_s") or 90), 300)), usage_paths(d_), not b.get("show"), progress, c["id"])
+                learn(c, bt, e)
+                return {"batch": bt["id"], "findings": bt["totals"]["findings"]}
+            job, err = start_job(c["id"], "agent", fn)
             return self.send(409 if err else 200, {"error": err} if err else job)
         self.send(404, {"error": "not found"})
 

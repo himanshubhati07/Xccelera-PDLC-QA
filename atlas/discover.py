@@ -27,6 +27,36 @@ def find_openapi(base):
     return None, None
 
 
+def _resolve(node, spec, depth=0):
+    """Follow a $ref (#/components/...) so a request body schema can be read."""
+    while isinstance(node, dict) and "$ref" in node and depth < 6:
+        cur = spec
+        for part in node["$ref"].lstrip("#/").split("/"):
+            cur = cur.get(part, {}) if isinstance(cur, dict) else {}
+        node, depth = cur, depth + 1
+    return node
+
+
+def _body_of(op, spec):
+    """{'types': [content types], 'fields': [{'name','type','format','required'}]} for an operation's request body, or None."""
+    rb = _resolve(op.get("requestBody"), spec) if op.get("requestBody") else None
+    if not isinstance(rb, dict):
+        return None
+    types, fields = [], []
+    for ct, media in (rb.get("content") or {}).items():
+        types.append(ct)
+        sch = _resolve((media or {}).get("schema"), spec)
+        if isinstance(sch, dict) and not fields:
+            req = set(sch.get("required") or [])
+            for name, prop in (sch.get("properties") or {}).items():
+                prop = _resolve(prop, spec) or {}
+                if prop.get("type") == "array":
+                    prop = {**prop, **(_resolve(prop.get("items"), spec) or {}), "type": "array"}
+                fields.append({"name": name, "type": prop.get("type", "string"), "format": prop.get("format", ""), "required": name in req,
+                               "enum": (prop.get("enum") or [])[:8], "title": prop.get("title", "")})
+    return {"types": types, "fields": fields}
+
+
 def from_openapi(spec):
     out = []
     for path, ops in spec.get("paths", {}).items():
@@ -38,7 +68,7 @@ def from_openapi(spec):
                       for p in shared + op.get("parameters", []) if isinstance(p, dict)]
             out.append({"method": m.upper(), "path": norm_path(path), "raw_path": path, "tag": (op.get("tags") or ["(untagged)"])[0],
                         "summary": op.get("summary") or op.get("operationId") or "", "params": params,
-                        "has_body": "requestBody" in op, "sources": ["openapi"], "screens": [], "sample_path": None, "shape": None})
+                        "has_body": "requestBody" in op, "body": _body_of(op, spec), "sources": ["openapi"], "screens": [], "sample_path": None, "shape": None})
     return out
 
 
@@ -117,7 +147,70 @@ def is_login_page(page):
     return any(w in p for w in ("/login", "/signin", "/sign-in", "/auth"))
 
 
-def browse(base, email, password, max_pages=30, progress=lambda m: None, headless=True):
+SURFACE_JS = """() => {
+  const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const clean = t => (t || '').trim().replace(/\\s+/g, ' ');
+  const labelFor = el => {
+    let t = el.getAttribute('aria-label') || '';
+    if (!t && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = l.innerText; }
+    if (!t) { const l = el.closest('label'); if (l) t = l.innerText; }
+    for (let p = el.parentElement, i = 0; !t && p && i < 3; p = p.parentElement, i++) { const x = clean((p.innerText || '').split('\\n')[0]); if (x && x.length <= 80) t = x; }
+    return clean(t || el.name || el.placeholder || '').slice(0, 80);
+  };
+  const files = [...document.querySelectorAll('input[type=file]')].map(e => ({accept: e.accept || '', multiple: e.multiple, label: labelFor(e), name: e.name || e.id || ''}));
+  const boxes = [...document.querySelectorAll('textarea,[contenteditable=""],[contenteditable="true"],[role=textbox],input[type=text],input[type=number],input[type=url],input:not([type]),select')].filter(vis).map(e => ({
+    tag: e.tagName.toLowerCase(), type: e.type || '', placeholder: clean(e.placeholder || e.getAttribute('aria-label') || e.getAttribute('data-placeholder') || '').slice(0, 80),
+    name: e.name || e.id || '', label: labelFor(e), inForm: !!e.closest('form'), inDialog: !!e.closest('[role=dialog],dialog,.modal'), rows: e.rows || 0,
+    options: e.tagName === 'SELECT' ? [...e.options].slice(0, 8).map(o => clean(o.text)) : []}));
+  const btns = [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(vis).map(b => ({
+    text: clean(b.innerText || b.value || b.getAttribute('aria-label') || b.title).slice(0, 60), disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true',
+    inNav: !!b.closest('nav,aside,header,[role=navigation]'), inDialog: !!b.closest('[role=dialog],dialog,.modal')}));
+  const chips = [...document.querySelectorAll('button,[role=button],a')].filter(b => vis(b) && !b.closest('nav,aside,header,[role=navigation]')).map(b => clean(b.innerText))
+    .filter(t => t.length >= 25 && t.length <= 220 && t.split(' ').length >= 5).slice(0, 8);
+  return {files, boxes, btns, chips};
+}"""
+LAUNCH = re.compile(r"^\+?\s*(new|add|create|upload|import|attach|start)\b", re.I)
+NO_LAUNCH = re.compile(r"chat|conversation|message|delete|remove|log.?out|sign.?out|invite|member|user", re.I)
+
+
+def inspect_surfaces(page):
+    """What a person could type or upload on this page. Reads the page only - nothing is clicked or typed."""
+    try:
+        return page.evaluate(SURFACE_JS)
+    except Exception:
+        return {"files": [], "boxes": [], "btns": [], "chips": []}
+
+
+def deep_inspect(page, path, base, snap, limit=6):
+    """OPTIONAL. Click buttons that open a form or dialog ('New tender', 'Upload') and read what is inside. Never submits anything.
+    A rare site creates an empty draft when 'New...' is clicked, so this is off unless the tester switches it on."""
+    out, before = [], inspect_surfaces(page)
+    names = []
+    for b in before["btns"]:
+        if LAUNCH.search(b["text"]) and not NO_LAUNCH.search(b["text"]) and not b["inNav"] and not b["disabled"] and b["text"] not in names:
+            names.append(b["text"])
+    for name in names[:limit]:
+        try:
+            page.get_by_role("button", name=name, exact=True).first.click(timeout=4000)
+            page.wait_for_timeout(900)
+            after = inspect_surfaces(page)
+            key = lambda it: json.dumps(it, sort_keys=True)                                            # noqa: E731
+            seen = {key(x) for x in before["files"] + before["boxes"] + before["btns"]}
+            new = {k: [x for x in after[k] if key(x) not in seen] for k in ("files", "boxes", "btns")}
+            if new["files"] or new["boxes"]:
+                out.append({"via": name, **new})
+                snap(f"Looked inside '{name}'")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(400)
+            if urlparse(page.url).path.rstrip("/") != path.rstrip("/"):                                  # it navigated: go back
+                page.goto(base + path, wait_until="domcontentloaded")
+                page.wait_for_timeout(600)
+        except Exception:
+            continue
+    return out
+
+
+def browse(base, email, password, max_pages=30, progress=lambda m: None, headless=True, deep=False):
     """Sign in and open pages. Returns {'screens': [...], 'endpoints': [...], 'login': {...}|None, 'signed_in': bool}."""
     from playwright.sync_api import sync_playwright
     origin, calls, login, cur = host_of(base), {}, {}, {"name": "(login page)"}
@@ -153,6 +246,11 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
             e = calls.setdefault(key, {"method": req.method, "path": key[1], "sources": ["browser"], "screens": [], "statuses": [],
                                        "sample_path": u.path + (("?" + u.query) if u.query else ""), "shape": None, "params": [],
                                        "tag": None, "summary": "", "has_body": req.method != "GET"})
+            ct = (resp.headers.get("content-type") or "").lower()
+            if "event-stream" in ct:
+                e["stream"] = True
+            if "multipart" in (req.headers.get("content-type") or "").lower():
+                e["multipart"] = True
             if cur["name"] not in e["screens"]:
                 e["screens"].append(cur["name"])
             if resp.status not in e["statuses"]:
@@ -213,7 +311,9 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                 if is_login_page(page):                                          # bounced back to login
                     screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
                     continue
-                screens.append({"name": cur["name"], "path": path, "title": page.title()[:80]})
+                screens.append({"name": cur["name"], "path": path, "title": page.title()[:80], "surfaces": inspect_surfaces(page)})
+                if deep:
+                    screens[-1]["deep"] = deep_inspect(page, path, base.rstrip("/"), snap)
                 snap(f"{cur['name']}  ·  {len(calls)} APIs so far")
                 if hasattr(progress, "emit"):
                     progress.emit({"kind": "page", "label": cur["name"], "path": path, "apis": len(calls)})
@@ -242,6 +342,7 @@ def merge(openapi_eps, browser_eps):
             e = by[k]
             e["screens"], e["sample_path"], e["shape"] = b["screens"], b["sample_path"], b["shape"]
             e["statuses"] = b.get("statuses", [])
+            e["stream"], e["multipart"] = b.get("stream", False), b.get("multipart", False)
             e["sources"] = ["openapi", "browser"]
             for p in b["params"]:
                 if not any(x["name"] == p["name"] for x in e["params"]):
