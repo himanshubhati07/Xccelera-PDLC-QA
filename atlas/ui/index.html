@@ -72,14 +72,14 @@ const ago=t=>{if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just no
 // routing: #/<connection>/<view> so a refresh stays on the same screen
 function go(view,cid){const c=cid===undefined?CUR&&CUR.id:cid;location.hash="#/"+(c?c+"/":"")+view}
 async function route(){const h=location.hash.replace(/^#\/?/,"").split("/");CONNS=await api("/api/connections");
-  const a=h[0],known=CONNS.find(c=>c.id===a);CUR=known||null;VIEW=known?(h[1]||"overview"):"home";SEL={};if(known&&VIEW==="agent"&&h[2])SEL.batch=h[2];render()}
+  const a=h[0],known=CONNS.find(c=>c.id===a);CUR=known||null;VIEW=known?(h[1]||"overview"):"home";SEL={};if(known&&(VIEW==="agent"||VIEW==="reports")&&h[2])SEL.batch=h[2];render()}
 window.addEventListener("hashchange",route);
 $(".lang").onclick=e=>{const l=e.target.dataset.l;if(l){LANG=l;localStorage.setItem("qa_lang",l);render()}};
-const NAV=[["overview","Overview","◧"],["atlas","API Atlas","◈"],["tests","Tests","✓"],["agent","AI agents","⚙"]];
+const NAV=[["overview","Overview","◧"],["atlas","API Atlas","◈"],["tests","Tests","✓"],["agent","AI agents","⚙"],["reports","Reports","▤"]];
 function shell(){document.querySelectorAll(".lang button").forEach(b=>b.classList.toggle("on",b.dataset.l===LANG));
   $("#projbox").innerHTML=CUR?`<div class="proj"><small>Project</small><b>${esc(CUR.name)}</b><span>${esc(CUR.url)}</span></div><button class="nav" onclick="go('home',null)">⇄ All projects</button>`:`<button class="nav on">▣ All projects <em>${CONNS.length}</em></button>`;
   $("#nav").innerHTML=CUR?NAV.map(([v,t,i])=>`<button class="nav ${VIEW===v?"on":""}" onclick="go('${v}')"><span>${i} ${t}</span></button>`).join(""):""}
-async function render(){shell();const v={home,overview,atlas,tests,agent}[VIEW];$("#hact").innerHTML="";await v()}
+async function render(){shell();const v={home,overview,atlas,tests,agent,reports}[VIEW];$("#hact").innerHTML="";await v()}
 // ---------------------------------------------------------------- home
 async function home(){$("#title").textContent="Projects";$("#hint").textContent="One project = one website you test. Connect it once; everything else is found for you.";
   $("#body").innerHTML=`<div class="grid g2" style="align-items:start"><div><div class="grid" id="cl">${CONNS.map(c=>`<div class="card" style="cursor:pointer" onclick="go('overview','${c.id}')"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px">${esc(c.name)}</b>${c.discovered?`<span class="chip passed">explored</span>`:`<span class="chip skipped">not explored</span>`}</div><div style="color:var(--mut);word-break:break-all">${esc(c.url)}</div>${c.summary?`<div style="margin-top:8px"><b>${c.summary.tabs}</b> tabs · <b>${c.summary.endpoints}</b> APIs ${c.last_run?`· last run <span class="chip ${c.last_run.failed?"failed":"passed"}">${c.last_run.passed} passed / ${c.last_run.failed} failed</span>`:""}</div>`:""}</div>`).join("")||`<div class="empty">No project yet. Connect your first website on the right.</div>`}</div></div>
@@ -196,7 +196,7 @@ async function agent(){$("#title").textContent="AI agents";$("#hint").textConten
   $("#body").innerHTML=`<div id="jobbox" class="card" style="margin-bottom:10px;display:none"></div>
   ${A.has_surfaces?"":`<div class="note" style="margin-bottom:10px">This project was explored before Atlas could read pages for chat boxes and file inputs. <button class="btn" onclick="go('overview')">Explore again</button></div>`}
   <div class="grid g4" style="margin-bottom:10px">${["chat","upload","form","action"].map(k=>`<div class="card tile ${k==="upload"?"t2":k==="form"?"t3":k==="action"?"t4":""}"><b>${E.filter(x=>x.kind===k).length}</b><span>${KIND[k][0]} ${KIND[k][1]}s found</span></div>`).join("")}</div>
-  <div class="split" style="grid-template-columns:300px 1fr"><div><div class="list" id="el">${(()=>{const it=x=>`<div class="item ${x.id===SEL.entry?"on":""}" data-e="${x.id}"><div><b>${KIND[x.kind][0]} ${esc(x.label)}</b><div style="color:var(--mut);font-size:12px">${esc(x.tab)}${x.via?" · opens after “"+esc(x.via)+"”":""}</div></div></div>`;
+  <div class="split" style="grid-template-columns:300px 1fr;height:auto;align-items:start"><div><div class="list" id="el">${(()=>{const it=x=>`<div class="item ${x.id===SEL.entry?"on":""}" data-e="${x.id}"><div><b>${KIND[x.kind][0]} ${esc(x.label)}</b><div style="color:var(--mut);font-size:12px">${esc(x.tab)}${x.via?" · opens after “"+esc(x.via)+"”":""}</div></div></div>`;
     const main=E.filter(x=>["workflow","chat"].includes(x.kind)||(x.kind==="upload"&&x.label.length>6&&x.label!=="file")),more=E.filter(x=>!main.includes(x));
     return main.map(it).join("")+(more.length?`<details ${more.some(x=>x.id===SEL.entry)?"open":""} style="margin-top:8px"><summary style="cursor:pointer;color:var(--mut);font-size:13px;padding:6px 2px">More places (${more.length}): forms, plain uploads, API calls</summary>${more.map(it).join("")}</details>`:"")})()||`<div class="empty">No agent entry point found yet.<br>Try “Look inside forms” below.</div>`}</div>
   <div class="card" style="margin-top:10px"><b>Not found something?</b><p style="color:var(--mut);margin:4px 0 8px;font-size:13px">Forms and dialogs (for example “New tender”) open only after a click. Atlas can click such buttons to read the form. It <b>never submits</b>; on a rare site “New…” makes an empty draft.</p><button class="btn" id="b_deep">Look inside forms</button> <label style="display:inline-flex;gap:5px;align-items:center;font-weight:400"><input type="checkbox" id="deepshow" style="width:auto">show browser</label></div></div>
@@ -249,7 +249,7 @@ async function showWorkflow(b,quiet){const R=b.runs,T=b.totals;
    ${cardsHtml(r)}
    ${r.has_shot?`<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--mut)">Show the page after this stage</summary><img src="/api/batch-shot?bid=${b.id}&n=${r.n}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);margin-top:6px"></details>`:""}</div>`).join("")}`;
   if(!quiet)$("#res").scrollIntoView({behavior:"smooth"})}
-async function showBatch(bid,quiet){SEL.batch=bid;history.replaceState(null,"","#/"+CUR.id+"/agent/"+bid);const b=await api("/api/batch?bid="+bid);if(b.entry.kind==="workflow")return showWorkflow(b,quiet);const R=b.runs,T=b.totals,col=`120px repeat(${R.length},minmax(240px,1fr))`;
+async function showBatch(bid,quiet){SEL.batch=bid;history.replaceState(null,"","#/"+CUR.id+"/"+(VIEW==="reports"?"reports":"agent")+"/"+bid);const b=await api("/api/batch?bid="+bid);if(b.entry.kind==="workflow")return showWorkflow(b,quiet);const R=b.runs,T=b.totals,col=`120px repeat(${R.length},minmax(240px,1fr))`;
   const cell=(f,cls)=>R.map(r=>`<div class="card" style="border-radius:0;${cls||""}">${f(r)}</div>`).join("");
   const row=(t,f,cls)=>`<div class="card" style="border-radius:0;background:#f8fafc;font-weight:600">${t}</div>`+cell(f,cls);
   const eps=[...new Set(R.flatMap(r=>r.calls.map(c=>c.method+" "+c.norm)))];
@@ -275,6 +275,13 @@ async function showBatch(bid,quiet){SEL.batch=bid;history.replaceState(null,"","
   $("#res").onclick=async ev=>{const n=ev.target.dataset.j;if(!n)return;const h=await api("/api/health");if(!h.judge_available)return toast("AI judge is off: set ANTHROPIC_API_KEY");if(!confirm("This sends the prompt and the answer to an AI model and costs a small amount. Continue?"))return;
     try{const v=await api("/api/judge",{bid:b.id,n:+n,confirm:true});$("#jv").insertAdjacentHTML("beforeend",`<div class="explain" style="background:#f8fafc;border-color:var(--line)"><b>Run ${n}</b> <span class="chip ${v.verdict==="pass"?"passed":v.verdict==="fail"?"failed":"skipped"}">${esc(v.verdict)}</span> ${esc(v.reason)}<div class="k">Quote</div>${esc(v.quote)}<div class="k">Advice only; the rule checks stay the judge of record.</div></div>`)}catch(e){toast(e.message)}};
   if(!quiet)$("#res").scrollIntoView({behavior:"smooth"})}
+async function reports(){$("#title").textContent="Reports";$("#hint").textContent="Every agent run Atlas has made for this project. Open one to see the full report.";
+  const bl=await api("/api/batches?id="+CUR.id);
+  $("#body").innerHTML=bl.length?`<div class="card"><table><tr><th>When</th><th>What was run</th><th>Runs</th><th>Time</th><th>API calls</th><th>Tokens</th><th>Result</th></tr>
+  ${bl.map(x=>`<tr class="click" data-b="${x.id}" ${x.id===SEL.batch?'style="background:#ecfeff"':""}><td>${ago(x.started)}</td><td>${KIND[x.entry.kind]?KIND[x.entry.kind][0]:""} ${esc(x.entry.label)}<div style="color:var(--mut);font-size:12px">${esc(x.entry.tab||"")}</div></td><td>${x.totals.runs}</td><td>${x.totals.seconds}s</td><td>${x.totals.calls}</td><td>${x.totals.tokens.total}</td><td>${x.totals.findings?`<span class="chip failed">${x.totals.findings} problem${x.totals.findings>1?"s":""}</span>`:'<span class="chip passed">no problem</span>'}</td></tr>`).join("")}</table></div>
+  <div id="res" style="margin-top:14px"></div>`:`<div class="empty">No agent runs yet.<br><br><button class="btn pri" onclick="go('agent')">Go to AI agents</button></div>`;
+  $("#body").onclick=e=>{const r=e.target.closest("tr[data-b]");if(r){SEL.batch=r.dataset.b;showBatch(r.dataset.b);document.querySelectorAll("tr[data-b]").forEach(x=>x.style.background=x===r?"#ecfeff":"")}};
+  if(SEL.batch&&bl.find(x=>x.id===SEL.batch))showBatch(SEL.batch,true)}
 function r0(t,R,f){return`<div class="card" style="border-radius:0;background:#f8fafc;font-weight:600">${t}</div>`+R.map(r=>`<div class="card" style="border-radius:0;max-height:110px;overflow:auto">${f(r)}</div>`).join("")}
 route();
 </script></body></html>
