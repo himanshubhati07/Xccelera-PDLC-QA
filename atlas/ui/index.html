@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QA Atlas</title>
+<style>
+:root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f4f6fb;--card:#fff;--acc:#0f766e;--acc2:#14b8a6;--soft:#ccfbf1;--bad:#dc2626;--badbg:#fee2e2;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--blue:#1d4ed8;--bluebg:#dbeafe;--vio:#6d28d9;--violbg:#ede9fe}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);display:flex}
+aside{width:230px;background:#0f172a;color:#cbd5e1;display:flex;flex-direction:column;padding:16px 12px;gap:6px;flex:none}
+.brand{display:flex;gap:10px;align-items:center;color:#fff;font-weight:700;font-size:17px;padding:2px 6px 12px}
+.brand i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#14b8a6,#6366f1);display:grid;place-items:center;font-style:normal}
+.proj{background:#1e293b;border-radius:10px;padding:10px 12px;margin-bottom:8px;border:1px solid #334155}
+.proj small{display:block;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.proj b{display:block;color:#fff;font-size:18px;line-height:1.2;margin-top:2px;word-break:break-word}
+.proj span{font-size:12px;color:#5eead4;word-break:break-all}
+.nav{background:none;border:0;color:#cbd5e1;text-align:left;padding:9px 12px;border-radius:9px;cursor:pointer;font:inherit;display:flex;justify-content:space-between;align-items:center}
+.nav:hover{background:#1e293b}.nav.on{background:linear-gradient(90deg,#0f766e,#115e59);color:#fff;font-weight:600}
+.nav em{font-style:normal;font-size:11px;background:#334155;color:#e2e8f0;border-radius:10px;padding:1px 8px}
+.sp{flex:1}.lang{display:flex;background:#1e293b;border-radius:8px;padding:3px;gap:3px}
+.lang button{flex:1;border:0;background:none;color:#94a3b8;padding:5px;border-radius:6px;cursor:pointer;font:inherit}.lang button.on{background:#0f766e;color:#fff}
+main{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
+header{padding:14px 22px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px}
+header h1{font-size:19px;margin:0}header .hint{color:var(--mut);font-size:13px}
+.body{flex:1;overflow:auto;padding:18px 22px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600}
+.btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri:hover{background:#115e59}
+.btn.dan{color:var(--bad)}.btn.dan:hover{background:var(--badbg);border-color:var(--bad)}.btn:disabled{opacity:.5;cursor:default}
+.grid{display:grid;gap:14px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:1fr 1fr}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.tile{border-left:5px solid var(--acc2)}.tile b{font-size:28px;display:block;line-height:1.1}.tile span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.t2{border-color:#6366f1}.t3{border-color:#f59e0b}.t4{border-color:#10b981}
+.chip{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
+.GET{background:var(--okbg);color:var(--ok)}.POST{background:var(--bluebg);color:var(--blue)}.PUT,.PATCH{background:var(--warnbg);color:var(--warn)}.DELETE{background:var(--badbg);color:var(--bad)}
+.screen{background:var(--bluebg);color:var(--blue)}.shared{background:var(--violbg);color:var(--vio)}.api-only{background:var(--warnbg);color:var(--warn)}
+.passed{background:var(--okbg);color:var(--ok)}.failed{background:var(--badbg);color:var(--bad)}.skipped{background:#f1f5f9;color:var(--mut)}
+.P1{background:var(--badbg);color:var(--bad)}.P2{background:var(--warnbg);color:var(--warn)}.P3{background:#f1f5f9;color:var(--mut)}
+.split{display:grid;grid-template-columns:270px 1fr;gap:14px;height:100%}
+.list{overflow:auto;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 150px)}
+.item{padding:9px 11px;border:1px solid var(--line);background:#fff;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.item:hover{border-color:var(--acc2)}.item.on{border-color:var(--acc);background:var(--soft)}.item b{font-weight:600;word-break:break-word}
+.pane{overflow:auto;max-height:calc(100vh - 150px)}
+.row{display:grid;grid-template-columns:70px 1fr auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
+.row code{word-break:break-all}.feat{font-weight:700;margin:14px 0 4px;color:var(--acc);text-transform:capitalize}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;background:#fff}
+label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px;font-weight:600}
+table{width:100%;border-collapse:collapse}td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:12px;color:var(--mut);text-transform:uppercase}
+tr.click{cursor:pointer}tr.click:hover{background:#f8fafc}
+.bar{height:8px;border-radius:6px;background:#e2e8f0;overflow:hidden;display:flex}.bar i{display:block;height:100%}
+pre{background:#0f172a;color:#e2e8f0;border-radius:9px;padding:10px;overflow:auto;max-height:200px;font-size:12px;white-space:pre-wrap;word-break:break-all}
+.note{background:var(--warnbg);border:1px solid #fcd34d;border-radius:9px;padding:9px 12px;color:#78350f}
+.explain{border:1px solid #fecaca;background:#fff7f7;border-radius:10px;padding:12px;margin-top:10px}
+.explain h4{margin:0 0 4px}.k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin-top:10px}
+.modal{position:fixed;inset:0;background:#0f172acc;display:grid;place-items:center;z-index:9}.modal>div{background:#fff;border-radius:14px;padding:20px;width:min(440px,92vw)}
+.toast{position:fixed;right:18px;bottom:18px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;z-index:10}
+.empty{color:var(--mut);text-align:center;padding:40px 10px}
+.prog{display:flex;gap:10px;align-items:center}.dot{width:10px;height:10px;border-radius:50%;background:var(--acc2);animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
+</style></head><body>
+<aside>
+  <div class="brand"><i>◎</i> QA Atlas</div>
+  <div id="projbox"></div>
+  <div id="nav"></div>
+  <div class="sp"></div>
+  <div class="lang"><button data-l="en">English</button><button data-l="hi">Hinglish</button></div>
+</aside>
+<main><header><h1 id="title"></h1><span class="hint" id="hint"></span><span style="flex:1"></span><span id="hact"></span></header><div class="body" id="body"></div></main>
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let LANG=localStorage.getItem("qa_lang")||"en", CONNS=[], CUR=null, VIEW="home", SEL={}, JOBT=null;
+const api=async(p,b)=>{const r=await fetch(p,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j};
+const toast=m=>{const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3500)};
+const ago=t=>{if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" d ago"};
+// routing: #/<connection>/<view> so a refresh stays on the same screen
+function go(view,cid){const c=cid===undefined?CUR&&CUR.id:cid;location.hash="#/"+(c?c+"/":"")+view}
+async function route(){const h=location.hash.replace(/^#\/?/,"").split("/");CONNS=await api("/api/connections");
+  const a=h[0],known=CONNS.find(c=>c.id===a);CUR=known||null;VIEW=known?(h[1]||"overview"):"home";SEL={};render()}
+window.addEventListener("hashchange",route);
+$(".lang").onclick=e=>{const l=e.target.dataset.l;if(l){LANG=l;localStorage.setItem("qa_lang",l);render()}};
+const NAV=[["overview","Overview","◧"],["atlas","API Atlas","◈"],["tests","Tests","✓"],["agent","Agent runs","⚙"]];
+function shell(){document.querySelectorAll(".lang button").forEach(b=>b.classList.toggle("on",b.dataset.l===LANG));
+  $("#projbox").innerHTML=CUR?`<div class="proj"><small>Project</small><b>${esc(CUR.name)}</b><span>${esc(CUR.url)}</span></div><button class="nav" onclick="go('home',null)">⇄ All projects</button>`:`<button class="nav on">▣ All projects <em>${CONNS.length}</em></button>`;
+  $("#nav").innerHTML=CUR?NAV.map(([v,t,i])=>`<button class="nav ${VIEW===v?"on":""}" onclick="go('${v}')"><span>${i} ${t}</span></button>`).join(""):""}
+async function render(){shell();const v={home,overview,atlas,tests,agent}[VIEW];$("#hact").innerHTML="";await v()}
+// ---------------------------------------------------------------- home
+async function home(){$("#title").textContent="Projects";$("#hint").textContent="One project = one website you test. Connect it once; everything else is found for you.";
+  $("#body").innerHTML=`<div class="grid g2" style="align-items:start"><div><div class="grid" id="cl">${CONNS.map(c=>`<div class="card" style="cursor:pointer" onclick="go('overview','${c.id}')"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px">${esc(c.name)}</b>${c.discovered?`<span class="chip passed">explored</span>`:`<span class="chip skipped">not explored</span>`}</div><div style="color:var(--mut);word-break:break-all">${esc(c.url)}</div>${c.summary?`<div style="margin-top:8px"><b>${c.summary.tabs}</b> tabs · <b>${c.summary.endpoints}</b> APIs ${c.last_run?`· last run <span class="chip ${c.last_run.failed?"failed":"passed"}">${c.last_run.passed} passed / ${c.last_run.failed} failed</span>`:""}</div>`:""}</div>`).join("")||`<div class="empty">No project yet. Connect your first website on the right.</div>`}</div></div>
+  <div class="card"><b style="font-size:16px">Connect a website</b>
+  <label>Name</label><input id="f_name" placeholder="e.g. Studio">
+  <label>Address</label><input id="f_url" placeholder="https://studio.example.com">
+  <label>Login email</label><input id="f_email" autocomplete="off">
+  <label>Password (kept in memory only, never saved to a file)</label><input id="f_pw" type="password" autocomplete="new-password">
+  <label>or read the login from .env — prefix (optional, e.g. TENDER reads TENDER_ADMIN_EMAIL / TENDER_ADMIN_PASSWORD)</label><input id="f_pre" placeholder="TENDER">
+  <p style="color:var(--mut);font-size:12px">Atlas only opens pages and sends GET requests. The one POST is the login.</p>
+  <button class="btn pri" id="f_go">Connect</button></div></div>`;
+  $("#f_go").onclick=async()=>{try{const c=await api("/api/connections",{name:$("#f_name").value,url:$("#f_url").value,email:$("#f_email").value,password:$("#f_pw").value,cred_prefix:$("#f_pre").value});go("overview",c.id)}catch(e){toast(e.message)}}}
+// ---------------------------------------------------------------- jobs
+async function watch(kind,done){clearInterval(JOBT);const box=$("#jobbox");const tick=async()=>{const j=await api("/api/job?id="+CUR.id);if(!box)return;
+  if(j.state==="running"){box.innerHTML=`<div class="prog"><span class="dot"></span><b>${esc(kind)}</b> ${esc(j.msg)}</div>`}
+  else if(j.state==="error"){clearInterval(JOBT);box.innerHTML=`<div class="explain"><h4>Could not finish</h4>${esc(j.msg)}</div>`}
+  else if(j.state==="done"){clearInterval(JOBT);box.innerHTML="";toast(kind+" finished");done&&done(j)}};
+  await tick();JOBT=setInterval(tick,1200)}
+async function startJob(path,body,label,done){try{await api(path,{id:CUR.id,...body});await watch(label,done)}catch(e){toast(e.message)}}
+// ---------------------------------------------------------------- overview
+async function overview(){$("#title").textContent=CUR.name;$("#hint").textContent=CUR.url;
+  const [a,t,r]=await Promise.all([api("/api/atlas?id="+CUR.id),api("/api/tests?id="+CUR.id),api("/api/results?id="+CUR.id)]);
+  const res=r.results||[],pass=res.filter(x=>x.status==="passed").length,fail=res.filter(x=>x.status==="failed").length,skip=res.filter(x=>x.status==="skipped").length;
+  const rate=res.length-skip?Math.round(100*pass/(pass+fail)):null;
+  $("#body").innerHTML=`<div class="grid g4"><div class="card tile"><b>${a.discovered?a.summary.tabs:"–"}</b><span>Tabs found</span></div>
+  <div class="card tile t2"><b>${a.discovered?a.summary.endpoints:"–"}</b><span>APIs found</span></div>
+  <div class="card tile t3"><b>${t.cases.length||"–"}</b><span>Test cases</span></div>
+  <div class="card tile t4"><b>${rate===null?"–":rate+"%"}</b><span>Passed last run</span></div></div>
+  <div class="grid g2" style="margin-top:14px"><div class="card"><b>1 · Explore the site</b><p style="color:var(--mut)">Signs in, opens every page in the menu and records the APIs each tab calls. ${a.discovered?`Last explored ${ago(a.at)}.`:"Not explored yet."}</p>
+  <button class="btn pri" id="b_disc">${a.discovered?"Explore again":"Explore now"}</button></div>
+  <div class="card"><b>2 · Run the tests</b><p style="color:var(--mut)">${t.cases.length?`${t.cases.length} read-only tests were made from the atlas.`:"Explore first; tests are made from what is found."} ${res.length?`Last run ${ago(r.at)}: <span class="chip passed">${pass} passed</span> <span class="chip failed">${fail} failed</span> <span class="chip skipped">${skip} skipped</span>`:""}</p>
+  <button class="btn pri" id="b_run" ${t.cases.length?"":"disabled"}>Run all tests</button></div></div>
+  <div id="jobbox" class="card" style="margin-top:14px;display:none"></div>
+  ${fail?`<div class="card" style="margin-top:14px"><b>Needs attention (${fail})</b><table><tr><th>ID</th><th>Priority</th><th>Tab</th><th>What went wrong</th></tr>${res.filter(x=>x.status==="failed").slice(0,8).map(x=>`<tr class="click" onclick="SEL.case='${x.id}';go('tests')"><td>${x.id}</td><td><span class="chip ${x.priority}">${x.priority}</span></td><td>${esc(x.tab)}</td><td>${esc(LANG==="hi"?x.explain.tester_hi:x.explain.tester)}</td></tr>`).join("")}</table></div>`:""}
+  <div class="card" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center"><span style="color:var(--mut)">Remove this project and everything stored for it.</span><button class="btn dan" id="b_del">Delete project…</button></div>`;
+  const jb=$("#jobbox");jb.style.display="block";
+  $("#b_disc").onclick=()=>startJob("/api/discover",{},"Exploring",()=>overview());
+  $("#b_run").onclick=()=>startJob("/api/tests/run",{},"Running tests",()=>overview());
+  $("#b_del").onclick=()=>confirmDelete();
+  const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>overview())}
+function confirmDelete(){const m=document.createElement("div");m.className="modal";m.innerHTML=`<div><h3 style="margin-top:0">Delete “${esc(CUR.name)}”?</h3><p>This removes the saved APIs, test results and agent records for this project. The website itself is not touched.</p><p><b>Step 1 of 2.</b> Type the project name to continue.</p><input id="dn" placeholder="${esc(CUR.name)}"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="dc">Cancel</button><button class="btn dan" id="dok" disabled>Continue</button></div></div>`;
+  document.body.append(m);const dn=$("#dn",m),ok=$("#dok",m);dn.oninput=()=>ok.disabled=dn.value!==CUR.name;$("#dc",m).onclick=()=>m.remove();
+  ok.onclick=()=>{m.firstChild.innerHTML=`<h3 style="margin-top:0;color:var(--bad)">Last check</h3><p>Really delete <b>${esc(CUR.name)}</b>? This cannot be undone.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="dc2">No, keep it</button><button class="btn dan" id="dy">Yes, delete</button></div>`;
+    $("#dc2",m).onclick=()=>m.remove();$("#dy",m).onclick=async()=>{await api("/api/connections/delete",{id:CUR.id,confirm:true});m.remove();toast("Deleted");go("home",null)}}}
+// ---------------------------------------------------------------- atlas
+async function atlas(){$("#title").textContent="API Atlas";$("#hint").textContent="Tab → feature → API. Move an API to another tab if the guess is wrong.";
+  const a=await api("/api/atlas?id="+CUR.id);if(!a.discovered){$("#body").innerHTML=`<div class="empty">Nothing explored yet.<br><br><button class="btn pri" onclick="go('overview')">Go to Overview and explore</button></div>`;return}
+  const s=a.summary,tabs=a.tabs;SEL.tab=SEL.tab&&tabs.find(t=>t.slug===SEL.tab)?SEL.tab:tabs[0].slug;
+  const draw=()=>{const q=($("#q")&&$("#q").value||"").toLowerCase(),t=tabs.find(x=>x.slug===SEL.tab);
+    $("#tl").innerHTML=tabs.map(x=>`<div class="item ${x.slug===SEL.tab?"on":""}" data-s="${x.slug}"><b>${esc(x.name)}</b><span class="chip ${x.kind}">${x.count}</span></div>`).join("");
+    $("#el").innerHTML=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span class="chip ${t.kind}">${t.kind==="screen"?"page":t.kind==="shared"?"every page":"no page"}</span><b style="font-size:16px">${esc(t.name)}</b></div>`+t.features.map(f=>{const eps=f.endpoints.filter(e=>!q||e.path.toLowerCase().includes(q));return eps.length?`<div class="feat">${esc(f.name)}</div>`+eps.map(e=>`<div class="row"><span class="chip ${e.method}">${e.method}</span><div><code>${esc(e.path)}</code><div style="color:var(--mut);font-size:12px">${esc(e.summary||"")} ${e.screens.length>1?`· seen on ${e.screens.length} pages`:""} ${e.sources.includes("openapi")?"· in OpenAPI":""} ${e.safe?"":"· changes data, not tested"}</div></div><select data-k="${esc(e.key)}" title="Move to another tab"><option value="">move…</option>${tabs.filter(x=>x.slug!==SEL.tab).map(x=>`<option>${esc(x.name)}</option>`).join("")}</select></div>`).join(""):""}).join("")};
+  $("#body").innerHTML=`<div class="grid g4" style="margin-bottom:12px"><div class="card tile"><b>${s.tabs}</b><span>Tabs</span></div><div class="card tile t2"><b>${s.endpoints}</b><span>APIs</span></div><div class="card tile t4"><b>${s.safe_get}</b><span>Safe to test (GET)</span></div><div class="card tile t3"><b>${s.writes}</b><span>Change data (not tested)</span></div></div>
+  <div class="split"><div class="list" id="tl"></div><div class="card pane"><input id="q" placeholder="Search APIs…" style="margin-bottom:6px"><div id="el"></div></div></div>`;
+  draw();$("#q").oninput=draw;$("#tl").onclick=e=>{const i=e.target.closest(".item");if(i){SEL.tab=i.dataset.s;draw()}};
+  $("#el").onchange=async e=>{if(e.target.dataset.k&&e.target.value){await api("/api/atlas/move",{id:CUR.id,key:e.target.dataset.k,tab:e.target.value});toast("Moved");atlas()}}}
+// ---------------------------------------------------------------- tests
+async function tests(){$("#title").textContent="Tests";$("#hint").textContent="Made from the atlas. Read-only. Click a row to see the steps and, for a failure, a plain explanation.";
+  const [t,r]=await Promise.all([api("/api/tests?id="+CUR.id),api("/api/results?id="+CUR.id)]);
+  if(!t.discovered){$("#body").innerHTML=`<div class="empty">Explore the site first.<br><br><button class="btn pri" onclick="go('overview')">Go to Overview</button></div>`;return}
+  const by={};(r.results||[]).forEach(x=>by[x.id]=x);const cases=t.cases.map(c=>({...c,res:by[c.id]}));
+  const tabs=[...new Set(cases.map(c=>c.tab))];SEL.ttab=SEL.ttab||"__all";
+  const stat=c=>c.res?c.res.status:(c.skip?"skipped":"new");
+  const draw=()=>{const f=cases.filter(c=>(SEL.ttab==="__all"||c.tab===SEL.ttab)&&(!SEL.only||stat(c)===SEL.only));
+    $("#tl").innerHTML=`<div class="item ${SEL.ttab==="__all"?"on":""}" data-t="__all"><b>All tabs</b><span class="chip skipped">${cases.length}</span></div>`+tabs.map(x=>{const n=cases.filter(c=>c.tab===x),fl=n.filter(c=>stat(c)==="failed").length;return`<div class="item ${SEL.ttab===x?"on":""}" data-t="${esc(x)}"><b>${esc(x)}</b><span class="chip ${fl?"failed":"skipped"}">${fl||n.length}</span></div>`}).join("");
+    $("#ct").innerHTML=`<table><tr><th>ID</th><th>P</th><th>Check</th><th>API</th><th>Result</th></tr>${f.map(c=>`<tr class="click" data-i="${c.id}" ${SEL.case===c.id?'style="background:#f0fdfa"':""}><td>${c.id}</td><td><span class="chip ${c.priority}">${c.priority}</span></td><td>${esc(t.checks[c.check][2])}</td><td><code>${esc(c.endpoint)}</code></td><td><span class="chip ${stat(c)==="new"?"skipped":stat(c)}">${stat(c)}</span></td></tr>`).join("")||`<tr><td colspan="5" class="empty">No tests match.</td></tr>`}</table>`;
+    const c=cases.find(x=>x.id===SEL.case);$("#cd").innerHTML=c?detail(c):`<div class="empty">Pick a test to read it.</div>`};
+  $("#body").innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;align-items:center"><button class="btn pri" id="b_run">Run all tests</button><select id="only" style="width:170px"><option value="">All results</option><option value="failed">Failed</option><option value="passed">Passed</option><option value="skipped">Skipped</option></select><div id="jobbox" style="flex:1"></div></div>
+  <div style="display:grid;grid-template-columns:230px 1fr 380px;gap:12px"><div class="list" id="tl"></div><div class="card pane" id="ct"></div><div class="card pane" id="cd"></div></div>`;
+  draw();$("#only").value=SEL.only||"";$("#only").onchange=e=>{SEL.only=e.target.value;draw()};
+  $("#tl").onclick=e=>{const i=e.target.closest(".item");if(i){SEL.ttab=i.dataset.t;draw()}};
+  $("#ct").onclick=e=>{const tr=e.target.closest("tr[data-i]");if(tr){SEL.case=tr.dataset.i;draw()}};
+  $("#b_run").onclick=()=>startJob("/api/tests/run",{},"Running tests",()=>tests());
+  const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>tests())}
+function detail(c){const r=c.res,x=r&&r.explain;
+  return`<b style="font-size:15px">${c.id} · ${esc(c.title)}</b><div style="margin:6px 0"><span class="chip ${c.priority}">${c.priority}</span> <span class="chip skipped">${c.type}</span> <span class="chip skipped">${esc(c.tab)} › ${esc(c.feature)}</span></div>
+  <div class="k">Steps</div><ol style="margin:4px 0 0 18px;padding:0">${c.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><div class="k">Expected</div>${esc(c.expected)}
+  ${c.skip?`<div class="note" style="margin-top:10px">${esc(c.skip)}</div>`:""}
+  ${r?`<div class="k">Result</div><span class="chip ${r.status}">${r.status}</span> ${esc(r.detail||r.reason||"")} ${r.ms!=null?`· ${r.ms} ms`:""}`:""}
+  ${x?`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> <span style="color:var(--mut)">Send to: ${esc(x.owner)}</span>
+  <div class="k">Where</div>Tab <b>${esc(x.where.tab)}</b> › feature <b>${esc(x.where.feature)}</b> › <code>${esc(x.where.endpoint)}</code>
+  <div class="k">Possible causes (most likely first)</div><ol style="margin:4px 0 0 18px;padding:0">${x.causes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>
+  <div class="k">For the developer</div><pre>HTTP ${x.developer.http} · ${x.developer.ms} ms\n${esc(x.developer.path||"")}\n\n${esc(x.developer.response)}</pre>
+  <button class="btn" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`:""}`}
+function copyTxt(s){navigator.clipboard.writeText(JSON.parse(s)).then(()=>toast("Copied"))}
+// ---------------------------------------------------------------- agent runs
+async function agent(){$("#title").textContent="Agent runs";$("#hint").textContent="Send a prompt, record every API call behind it, check it, compare two runs.";
+  const recs=await api("/api/records?id="+CUR.id);const j=await api("/api/job?id="+CUR.id);
+  $("#body").innerHTML=`<div class="grid g2" style="align-items:start"><div class="card"><b style="font-size:16px">Record a run</b>
+  <label>Page that has the prompt box (path)</label><input id="a_page" value="/">
+  <label>Prompt</label><textarea id="a_prompt" rows="4" placeholder="Type exactly what a user would type"></textarea>
+  <label>Listen for (seconds)</label><input id="a_wait" type="number" value="60" min="5" max="600">
+  <div class="note" style="margin:10px 0"><label style="margin:0;color:inherit;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="a_ok" style="width:auto;margin-top:3px"><span>I understand this sends a <b>real prompt</b> to ${esc(CUR.name)}. It may cost money and may create data there.</span></label></div>
+  <button class="btn pri" id="a_go" disabled>Record this run</button><div id="jobbox" style="margin-top:10px"></div></div>
+  <div class="card"><b style="font-size:16px">Recorded runs</b><p style="color:var(--mut);margin:4px 0">Tick two to compare them.</p>
+  <table>${recs.map(r=>`<tr><td><input type="checkbox" class="cmp" value="${r.id}" style="width:auto"></td><td class="click" onclick="showRec('${r.id}')" style="cursor:pointer"><b>${esc(r.prompt)||"(empty)"}</b><div style="color:var(--mut);font-size:12px">${ago(r.started)} · ${r.calls} calls · ${r.findings?`<span class="chip failed">${r.findings} findings</span>`:`<span class="chip passed">clean</span>`}</div></td></tr>`).join("")||`<tr><td class="empty">No recorded run yet.</td></tr>`}</table>
+  <button class="btn" id="a_cmp" style="margin-top:8px">Compare the two ticked runs</button></div></div><div id="rec" style="margin-top:14px"></div>`;
+  $("#a_ok").onchange=e=>$("#a_go").disabled=!e.target.checked;
+  $("#a_go").onclick=()=>startJob("/api/record",{page:$("#a_page").value,prompt:$("#a_prompt").value,wait_s:+$("#a_wait").value,confirm:$("#a_ok").checked},"Recording",()=>agent());
+  $("#a_cmp").onclick=async()=>{const v=[...document.querySelectorAll(".cmp:checked")].map(x=>x.value);if(v.length!==2)return toast("Tick exactly two runs");const c=await api(`/api/compare?a=${v[0]}&b=${v[1]}`);
+    const col=x=>`<div class="card"><b>${esc(x.prompt)}</b><div class="k">Calls</div>${x.calls}<div class="k">Statuses</div>2xx ${x.status[200]} · 4xx ${x.status[400]} · 5xx ${x.status[500]}<div class="k">Data returned</div>${x.bytes} bytes<div class="k">Last call at</div>${x.seconds}s</div>`;
+    $("#rec").innerHTML=`<div class="card"><b style="font-size:16px">Comparison</b> ${c.same_sequence?`<span class="chip passed">same sequence of calls</span>`:`<span class="chip failed">different sequence (${Math.round(c.sequence_similarity*100)}% alike)</span>`} <span class="chip skipped">answer ${Math.round(c.answer_similarity*100)}% alike</span>
+    <div class="grid g2" style="margin-top:10px">${col(c.a)}${col(c.b)}</div>${c.only_in_a.length||c.only_in_b.length?`<div class="grid g2" style="margin-top:10px"><div><div class="k">Only in the first run</div>${c.only_in_a.map(s=>`<div><code>${esc(s)}</code></div>`).join("")||"–"}</div><div><div class="k">Only in the second run</div>${c.only_in_b.map(s=>`<div><code>${esc(s)}</code></div>`).join("")||"–"}</div></div>`:""}</div>`};
+  if(j.state==="running")watch(j.kind,()=>agent());if(SEL.rec)showRec(SEL.rec)}
+async function showRec(id){SEL.rec=id;const r=await api("/api/record?rid="+id),h=await api("/api/health");
+  $("#rec").innerHTML=`<div class="card"><b style="font-size:16px">Run ${r.id}</b> <span style="color:var(--mut)">${esc(r.prompt)}</span>
+  ${r.cards.map(x=>`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> Send to: ${esc(x.owner)}<div class="k">What was seen</div>${esc(x.developer.detail)}<div class="k">Possible causes</div><ol style="margin:4px 0 0 18px;padding:0">${x.causes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><button class="btn" style="margin-top:8px" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`).join("")||`<div class="note" style="background:var(--okbg);border-color:#86efac;color:var(--ok)">The free rule checks found nothing wrong.</div>`}
+  <div class="k">API calls behind this prompt (${r.calls.length})</div><table><tr><th>At</th><th></th><th>API</th><th>Status</th></tr>${r.calls.slice(0,200).map(c=>`<tr><td>${c.t}s</td><td><span class="chip ${c.method}">${c.method}</span></td><td><code>${esc(c.norm)}</code></td><td><span class="chip ${c.status>=500?"failed":c.status>=400?"P2":"passed"}">${c.status}</span></td></tr>`).join("")}</table>
+  <div class="k">End of the page (what the user sees)</div><pre>${esc(r.answer_tail)}</pre>
+  <div style="margin-top:10px">${h.judge_available?`<button class="btn" id="jd">Ask the AI judge (costs a little)</button>`:`<span style="color:var(--mut)">AI judge is off: set ANTHROPIC_API_KEY to turn it on. The rule checks above do not need it.</span>`}<div id="jv"></div></div></div>`;
+  const jd=$("#jd");if(jd)jd.onclick=async()=>{if(!confirm("This sends the prompt and the end of the page to an AI model and costs a small amount. Continue?"))return;try{const v=await api("/api/judge",{rid:id,confirm:true});$("#jv").innerHTML=`<div class="explain" style="background:#f8fafc;border-color:var(--line)"><span class="chip ${v.verdict==="pass"?"passed":v.verdict==="fail"?"failed":"skipped"}">${esc(v.verdict)}</span> ${esc(v.reason)}<div class="k">Quote</div>${esc(v.quote)}<div class="k">Advice only; the rule checks above stay the judge of record.</div></div>`}catch(e){toast(e.message)}};
+  $("#rec").scrollIntoView({behavior:"smooth"})}
+route();
+</script></body></html>

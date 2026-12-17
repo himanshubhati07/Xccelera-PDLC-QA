@@ -1,0 +1,26 @@
+# QA Atlas
+
+Connect a website once (address + login). Atlas finds every API it uses, sorts them by tab, makes read-only tests,
+records agent runs and explains every failure in plain words. Standalone: it shares no code with the older QA Testing dashboard.
+Design and research: `docs/QA_PLATFORM_RND.md`.
+
+## Run
+```
+.venv\Scripts\python.exe atlas/server.py        # http://127.0.0.1:8910/
+cd atlas && ..\.venv\Scripts\python.exe -m pytest -c pytest.ini -q    # 8 tests against a fake product, no real site touched
+```
+Needs: Python 3.10+, `playwright` (+ `playwright install chromium`). Nothing else (standard library server).
+
+## Flow
+1. **Connect**: name, address, email + password (memory only) or a `.env` prefix (`TENDER` reads `TENDER_ADMIN_EMAIL` / `TENDER_ADMIN_PASSWORD`).
+2. **Explore** (`discover.py`): OpenAPI file if the site has one, plus a browser pass that signs in, opens every menu page (navigation only) and records each API call. Result: Tab > Feature > API (`atlas.py`). Move an API to another tab by hand; it is remembered.
+3. **Tests** (`testgen.py`): per GET API, up to 7 checks (no-login refused, works signed in, valid JSON, same fields, under 3 s, no leaked secrets, bad paging rejected). IDs `TC-<TAB>-nnn`. APIs that change data are never called.
+4. **Explain** (`explain.py`): tester sentence (English + Hinglish), class, who to send it to, ranked causes, where (tab/feature/API), developer facts, copy-ready report.
+5. **Agent runs** (`recorder.py`): type a prompt, record every API call behind it, free rule checks, compare two runs. Needs an explicit tick (it sends a real prompt and may cost money). Optional AI judge (`judge.py`, needs `ANTHROPIC_API_KEY`) gives advice only.
+
+## Safety
+Read-only except the login POST and a recorded prompt. Passwords never touch disk. Stored text is redacted. `atlas/data/` is git-ignored.
+Deleting a project asks twice. Recording a prompt and the AI judge need `confirm`.
+
+## Known limits
+Only APIs the UI calls are seen (OpenAPI fills the rest). Login must be an email + password form. Paths with ids are tested only when the browser saw an example id.

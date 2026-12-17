@@ -1,0 +1,258 @@
+"""QA Atlas server (standard library only). Run:  python atlas/server.py   then open http://127.0.0.1:8910/
+
+All state is in atlas/data/ (git-ignored). Passwords are kept in memory only. Anything that could cost money or create
+data (recording a prompt, the AI judge) needs `confirm: true` in the request body.
+"""
+import json
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import atlas as atlas_mod                       # noqa: E402
+import discover, explain, judge, recorder, testgen   # noqa: E402,E401
+from core import DATA, ROOT, creds_from_env, load_json, redact, save_json, slug   # noqa: E402
+
+PORT = 8910
+CONN_FILE = DATA / "connections.json"
+PASSWORDS, JOBS, LOCK = {}, {}, threading.Lock()
+
+
+# ------------------------------------------------------------------ storage
+def conns():
+    return load_json(CONN_FILE, [])
+
+
+def conn(cid):
+    return next((c for c in conns() if c["id"] == cid), None)
+
+
+def creds(c):
+    """Memory first (typed in the UI), then <cred_prefix>_ADMIN_EMAIL/PASSWORD from .env or the environment."""
+    if PASSWORDS.get(c["id"]):
+        return c.get("email", ""), PASSWORDS[c["id"]]
+    if c.get("cred_prefix"):
+        e, p = creds_from_env(c["cred_prefix"])
+        return e or c.get("email", ""), p
+    return c.get("email", ""), ""
+
+
+def cdir(cid):
+    d = DATA / cid
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def public(c):
+    d = load_json(cdir(c["id"]) / "discovery.json", None)
+    r = load_json(cdir(c["id"]) / "results.json", None)
+    e, p = creds(c)
+    return {**c, "has_password": bool(p), "discovered": bool(d), "discovered_at": d and d.get("at"),
+            "summary": d and d.get("summary"), "last_run": r and {"at": r["at"], "passed": r["passed"], "failed": r["failed"], "skipped": r["skipped"]}}
+
+
+# ------------------------------------------------------------------ jobs
+def start_job(cid, kind, fn):
+    with LOCK:
+        j = JOBS.get(cid)
+        if j and j["state"] == "running":
+            return None, f"a {j['kind']} job is already running for this connection"
+        JOBS[cid] = {"id": uuid.uuid4().hex[:6], "kind": kind, "state": "running", "msg": "Starting", "started": time.time(), "result": None}
+    job = JOBS[cid]
+
+    def work():
+        try:
+            job["result"] = fn(lambda m: job.__setitem__("msg", m))
+            job["state"], job["msg"] = "done", "Finished"
+        except Exception as exc:                                                    # noqa: BLE001
+            job["state"], job["msg"] = "error", redact(exc, 300)
+    threading.Thread(target=work, daemon=True).start()
+    return job, None
+
+
+def do_discover(c):
+    def fn(progress):
+        email, pw = creds(c)
+        if not email or not pw:
+            raise RuntimeError("no login for this connection - add an email and password (or a .env prefix)")
+        base = c["url"].rstrip("/")
+        progress("Looking for an OpenAPI file")
+        url, spec = discover.find_openapi(base)
+        api_eps = discover.from_openapi(spec) if spec else []
+        b = discover.browse(base, email, pw, max_pages=c.get("max_pages", 30), progress=progress)
+        if not b["signed_in"]:
+            raise RuntimeError("the login form did not accept this email and password")
+        eps = discover.merge(api_eps, b["endpoints"])
+        tabs = atlas_mod.build(eps, b["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
+        d = {"at": int(time.time()), "openapi_url": url, "endpoints": eps, "screens": b["screens"], "login": b["login"],
+             "summary": atlas_mod.summary(tabs, eps)}
+        save_json(cdir(c["id"]) / "discovery.json", d)
+        return d["summary"]
+    return fn
+
+
+def do_tests(c, ids):
+    def fn(progress):
+        d = load_json(cdir(c["id"]) / "discovery.json", None)
+        if not d:
+            raise RuntimeError("run discovery first")
+        email, pw = creds(c)
+        tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
+        cases = testgen.make_cases(tabs)
+        if ids:
+            cases = [x for x in cases if x["id"] in set(ids)]
+        shapes = {e["key"]: e["shape"] for t in tabs for f in t["features"] for e in f["endpoints"] if e.get("shape")}
+        res = testgen.run_cases(c["url"], d["login"], email, pw, cases, shapes, progress)
+        out = {"at": int(time.time()), "results": res, "passed": sum(r["status"] == "passed" for r in res),
+               "failed": sum(r["status"] == "failed" for r in res), "skipped": sum(r["status"] == "skipped" for r in res)}
+        save_json(cdir(c["id"]) / "results.json", out)
+        return {k: out[k] for k in ("passed", "failed", "skipped")}
+    return fn
+
+
+def cards(c):
+    r = load_json(cdir(c["id"]) / "results.json", None)
+    if not r:
+        return None
+    for x in r["results"]:
+        if x["status"] == "failed":
+            x["explain"] = explain.explain(x, base=c["url"].rstrip("/"))
+    return r
+
+
+# ------------------------------------------------------------------ http
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, obj, ctype="application/json"):
+        body = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype != "application/json" else ""))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return {}
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        p = u.path
+        if p in ("/", "/index.html"):
+            return self.send(200, (ROOT / "ui" / "index.html").read_bytes(), "text/html")
+        if p == "/api/health":
+            return self.send(200, {"ok": True, "judge_available": judge.available()})
+        if p == "/api/connections":
+            return self.send(200, [public(c) for c in conns()])
+        c = conn(q.get("id", ""))
+        if p == "/api/job":
+            return self.send(200, JOBS.get(q.get("id", ""), {"state": "idle"}))
+        if p == "/api/compare":
+            a, b = recorder.load(q.get("a", "")), recorder.load(q.get("b", ""))
+            return self.send(200, recorder.compare(a, b)) if a and b else self.send(404, {"error": "record not found"})
+        if p == "/api/record":
+            r = recorder.load(q.get("rid", ""))
+            if not r:
+                return self.send(404, {"error": "record not found"})
+            r["cards"] = [explain.explain(f, base=r["base"].rstrip("/")) for f in r["findings"]]
+            return self.send(200, r)
+        if not c:
+            return self.send(404, {"error": "connection not found"})
+        if p == "/api/atlas":
+            d = load_json(cdir(c["id"]) / "discovery.json", None)
+            if not d:
+                return self.send(200, {"discovered": False})
+            tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
+            return self.send(200, {"discovered": True, "at": d["at"], "openapi_url": d["openapi_url"], "login_known": bool(d["login"]),
+                                   "summary": atlas_mod.summary(tabs, d["endpoints"]), "tabs": tabs, "screens": d["screens"]})
+        if p == "/api/tests":
+            d = load_json(cdir(c["id"]) / "discovery.json", None)
+            if not d:
+                return self.send(200, {"discovered": False, "cases": []})
+            tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
+            return self.send(200, {"discovered": True, "cases": testgen.make_cases(tabs), "checks": testgen.CHECKS})
+        if p == "/api/results":
+            return self.send(200, cards(c) or {"results": []})
+        if p == "/api/records":
+            return self.send(200, [r for r in recorder.list_records() if (recorder.load(r["id"]) or {}).get("conn") == c["id"]])
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        p, b = urlparse(self.path).path, self.body()
+        if p == "/api/connections":
+            name, url = (b.get("name") or "").strip(), (b.get("url") or "").strip()
+            if not name or not url.startswith(("http://", "https://")):
+                return self.send(400, {"error": "a name and a full address (https://...) are needed"})
+            cid = b.get("id") or slug(name)
+            c = {"id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
+                 "cred_prefix": (b.get("cred_prefix") or "").strip(), "max_pages": int(b.get("max_pages") or 30)}
+            if b.get("password"):
+                PASSWORDS[cid] = b["password"]
+            allc = [x for x in conns() if x["id"] != cid] + [c]
+            save_json(CONN_FILE, allc)
+            return self.send(200, public(c))
+        if p == "/api/connections/delete":
+            if not b.get("confirm"):
+                return self.send(400, {"error": "confirm is required"})
+            save_json(CONN_FILE, [x for x in conns() if x["id"] != b.get("id")])
+            PASSWORDS.pop(b.get("id"), None)
+            return self.send(200, {"ok": True})
+        if p == "/api/judge":
+            if not b.get("confirm"):
+                return self.send(400, {"error": "confirm is required (this costs money)"})
+            r = recorder.load(b.get("rid", ""))
+            try:
+                return self.send(200, judge.judge(r)) if r else self.send(404, {"error": "record not found"})
+            except RuntimeError as e:
+                return self.send(400, {"error": str(e)})
+        c = conn(b.get("id", ""))
+        if not c:
+            return self.send(404, {"error": "connection not found"})
+        if p == "/api/discover":
+            job, err = start_job(c["id"], "discover", do_discover(c))
+            return self.send(409 if err else 200, {"error": err} if err else job)
+        if p == "/api/atlas/move":
+            ov = load_json(cdir(c["id"]) / "overrides.json", {})
+            if b.get("tab"):
+                ov[b["key"]] = b["tab"]
+            else:
+                ov.pop(b.get("key"), None)
+            save_json(cdir(c["id"]) / "overrides.json", ov)
+            return self.send(200, {"ok": True})
+        if p == "/api/tests/run":
+            job, err = start_job(c["id"], "tests", do_tests(c, b.get("ids")))
+            return self.send(409 if err else 200, {"error": err} if err else job)
+        if p == "/api/record":
+            if not b.get("confirm"):
+                return self.send(400, {"error": "confirm is required: recording sends a real prompt and may cost money"})
+            email, pw = creds(c)
+
+            def fn(progress):
+                rec = recorder.record(c["url"], email, pw, b.get("page") or "/", b.get("prompt") or "", int(b.get("wait_s") or 60), b.get("box"), progress)
+                rec["conn"] = c["id"]
+                save_json(recorder.RECORDS / f"{rec['id']}.json", rec)
+                return {"rid": rec["id"], "findings": len(rec["findings"])}
+            job, err = start_job(c["id"], "record", fn)
+            return self.send(409 if err else 200, {"error": err} if err else job)
+        self.send(404, {"error": "not found"})
+
+
+def main():
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    print(f"QA Atlas on http://127.0.0.1:{PORT}/  (data in {DATA})")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

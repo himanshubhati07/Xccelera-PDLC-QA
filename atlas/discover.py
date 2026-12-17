@@ -1,0 +1,223 @@
+"""Step 1 - DISCOVER. Find every API a site uses, in two ways that are merged:
+
+  A. OpenAPI file (if the site publishes one): the full list of operations with tags and parameters.
+  B. Browser capture: sign in through the real login form, open every page reachable from the menu (navigation only,
+     nothing is clicked), and record each API call the page makes. This also tells us WHICH TAB calls which API and
+     captures the login call so the test runner can sign in without a browser.
+"""
+import json
+import re
+from urllib.parse import urlparse
+
+from core import Http, host_of, norm_path, redact
+
+OPENAPI_PATHS = ["/api/v1/openapi.json", "/openapi.json", "/api/openapi.json", "/swagger.json", "/api/swagger.json", "/v1/openapi.json"]
+SKIP_LINK = re.compile(r"log.?out|sign.?out|delete|remove|/download|\.(pdf|png|jpe?g|zip|xlsx?|csv|docx?)$", re.I)
+METHODS = ("get", "post", "put", "patch", "delete")
+
+
+# ------------------------------------------------------------------ A. OpenAPI
+def find_openapi(base):
+    """(url, spec) of the first OpenAPI document found, else (None, None). A SPA that answers HTML for every path is rejected."""
+    h = Http(base, timeout=20)
+    for p in OPENAPI_PATHS:
+        r = h.call("GET", p)
+        if r["status"] == 200 and isinstance(r["json"], dict) and isinstance(r["json"].get("paths"), dict):
+            return base.rstrip("/") + p, r["json"]
+    return None, None
+
+
+def from_openapi(spec):
+    out = []
+    for path, ops in spec.get("paths", {}).items():
+        shared = ops.get("parameters", []) if isinstance(ops, dict) else []
+        for m, op in (ops.items() if isinstance(ops, dict) else []):
+            if m not in METHODS or not isinstance(op, dict):
+                continue
+            params = [{"name": p.get("name"), "in": p.get("in"), "required": bool(p.get("required"))}
+                      for p in shared + op.get("parameters", []) if isinstance(p, dict)]
+            out.append({"method": m.upper(), "path": norm_path(path), "raw_path": path, "tag": (op.get("tags") or ["(untagged)"])[0],
+                        "summary": op.get("summary") or op.get("operationId") or "", "params": params,
+                        "has_body": "requestBody" in op, "sources": ["openapi"], "screens": [], "sample_path": None, "shape": None})
+    return out
+
+
+# ------------------------------------------------------------------ B. Browser capture
+def _shape(body):
+    if isinstance(body, dict):
+        return {"type": "object", "keys": sorted(body.keys())[:40]}
+    if isinstance(body, list):
+        first = body[0] if body and isinstance(body[0], dict) else {}
+        return {"type": "list", "item_keys": sorted(first.keys())[:40], "len": len(body)}
+    return None
+
+
+def ui_login(page, base, email, password):
+    """Fill the login form. Works for the usual email + password form; returns True when no password box is left."""
+    page.goto(base, wait_until="domcontentloaded")
+    page.wait_for_timeout(900)
+    pw = page.locator('input[type="password"]:visible')
+    if not pw.count():
+        for p in ("/login", "/signin", "/sign-in", "/auth/login"):
+            page.goto(base + p, wait_until="domcontentloaded")
+            page.wait_for_timeout(700)
+            if page.locator('input[type="password"]:visible').count():
+                break
+    pw = page.locator('input[type="password"]:visible').first
+    if not page.locator('input[type="password"]:visible').count():
+        return False
+    em = page.locator('input[type="email"]:visible, input[name*="mail" i]:visible, input[name*="user" i]:visible, input[type="text"]:visible').first
+    em.fill(email)
+    pw.fill(password)
+    pw.press("Enter")
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+    page.wait_for_timeout(700)
+    return page.locator('input[type="password"]:visible').count() == 0
+
+
+def _links(page, origin):
+    """(nav_links, content_links) as [(path, label)]. Menu links keep their text; a content link (a row, a card) is labelled by its path pattern."""
+    raw = page.evaluate("Array.from(document.querySelectorAll('a[href]')).map(a=>({h:a.getAttribute('href'),t:(a.innerText||'').trim().split('\\n')[0].slice(0,40),n:!!a.closest('nav,aside,[role=navigation]')}))")
+    seen, nav, other = set(), [], []
+    for l in raw:
+        href = (l["h"] or "").split("#")[0]
+        if not href or href.startswith(("mailto:", "tel:", "javascript:")) or SKIP_LINK.search(href):
+            continue
+        u = urlparse(href)
+        if u.netloc and u.netloc.lower() != origin:
+            continue
+        path = u.path or "/"
+        key = norm_path(path)
+        if key in seen or key.startswith("/api/"):
+            continue
+        seen.add(key)
+        (nav if l["n"] and l["t"] else other).append((path, l["t"] if l["n"] and l["t"] else pattern_label(path)))
+    return nav, other
+
+
+def pattern_label(path):
+    segs = [("detail" if s == "{id}" else s.replace("-", " ").replace("_", " ").title()) for s in norm_path(path).split("/") if s]
+    return " › ".join(segs) or "Home"
+
+
+def is_login_page(page):
+    """Bounced to the login page? Judge by the address, not by a password box: Account and API-key pages have password boxes too."""
+    p = urlparse(page.url).path.lower()
+    return any(w in p for w in ("/login", "/signin", "/sign-in", "/auth"))
+
+
+def browse(base, email, password, max_pages=30, progress=lambda m: None):
+    """Sign in and open pages. Returns {'screens': [...], 'endpoints': [...], 'login': {...}|None, 'signed_in': bool}."""
+    from playwright.sync_api import sync_playwright
+    origin, calls, login, cur = host_of(base), {}, {}, {"name": "(login page)"}
+    screens, signed_in = [], False
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(headless=True)
+        ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
+        page.route("**/fonts.gstatic.com/**", lambda r: r.abort())
+
+        def on_request(req):
+            if req.method == "POST" and req.resource_type in ("fetch", "xhr") and host_of(req.url) == origin and not login:
+                try:
+                    body = json.loads(req.post_data or "{}")
+                except ValueError:
+                    return
+                if isinstance(body, dict):
+                    pk = next((k for k in body if re.search(r"pass", k, re.I)), None)
+                    ek = next((k for k in body if re.search(r"mail|user|login", k, re.I)), None)
+                    if pk and ek:
+                        login.update({"path": urlparse(req.url).path, "method": "POST", "email_key": ek, "password_key": pk,
+                                      "extra": {k: v for k, v in body.items() if k not in (pk, ek) and isinstance(v, (str, bool, int))}})
+
+        def on_response(resp):
+            req = resp.request
+            if req.resource_type not in ("fetch", "xhr") or host_of(resp.url) != origin:
+                return
+            u = urlparse(resp.url)
+            if req.method == "POST" and login and u.path == login.get("path"):
+                return                                   # the login call is stored separately
+            key = (req.method, norm_path(u.path))
+            e = calls.setdefault(key, {"method": req.method, "path": key[1], "sources": ["browser"], "screens": [], "statuses": [],
+                                       "sample_path": u.path + (("?" + u.query) if u.query else ""), "shape": None, "params": [],
+                                       "tag": None, "summary": "", "has_body": req.method != "GET"})
+            if cur["name"] not in e["screens"]:
+                e["screens"].append(cur["name"])
+            if resp.status not in e["statuses"]:
+                e["statuses"].append(resp.status)
+            if e["shape"] is None and 200 <= resp.status < 300 and "json" in (resp.headers.get("content-type") or ""):   # never learn a shape from an error reply
+                try:
+                    e["shape"] = _shape(resp.json())
+                except Exception:
+                    pass
+            for q in u.query.split("&"):
+                n = q.split("=")[0]
+                if n and not any(p["name"] == n for p in e["params"]):
+                    e["params"].append({"name": n, "in": "query", "required": False})
+
+        page.on("request", on_request)
+        page.on("response", on_response)
+        progress("Signing in through the login form")
+        signed_in = ui_login(page, base.rstrip("/"), email, password)
+        if signed_in:
+            progress("Signed in - reading the menu")
+            land = urlparse(page.url).path or "/"
+            nav, other = _links(page, origin)
+            links = nav
+            land_label = next((t for lp, t in nav if norm_path(lp) == norm_path(land)), None) or "Home"
+            for e in calls.values():                          # calls made while the landing page loaded belong to it
+                e["screens"] = [land_label if x == "(login page)" else x for x in e["screens"]]
+            queue, content_budget = [(land, land_label)] + links + other[:3], 8
+            done = set()
+            while queue and len(screens) < max_pages:
+                path, label = queue.pop(0)
+                k = norm_path(path)
+                if k in done:
+                    continue
+                done.add(k)
+                cur["name"] = label if label and len(label) > 1 else path
+                progress(f"Opening {cur['name']} ({len(screens) + 1})")
+                try:
+                    page.goto(base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=15000)
+                    except Exception:
+                        pass
+                    page.wait_for_timeout(600)
+                except Exception as exc:
+                    screens.append({"name": cur["name"], "path": path, "error": redact(str(exc).split(chr(10))[0], 120)})
+                    continue
+                if is_login_page(page):                                          # bounced back to login
+                    screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
+                    continue
+                screens.append({"name": cur["name"], "path": path, "title": page.title()[:80]})
+                nav2, other2 = _links(page, origin)
+                for lp, lt in nav2 + (other2 if content_budget > 0 else []):
+                    if norm_path(lp) not in done and all(norm_path(q[0]) != norm_path(lp) for q in queue):
+                        queue.append((lp, lt))
+                        content_budget -= 0 if (lp, lt) in nav2 else 1
+        br.close()
+    return {"screens": screens, "endpoints": list(calls.values()), "login": login or None, "signed_in": signed_in}
+
+
+# ------------------------------------------------------------------ merge
+def merge(openapi_eps, browser_eps):
+    """Same method + normalised path = same endpoint. OpenAPI supplies tag/summary/params, the browser supplies tabs and samples."""
+    by = {(e["method"], e["path"]): e for e in openapi_eps}
+    for b in browser_eps:
+        k = (b["method"], b["path"])
+        if k in by:
+            e = by[k]
+            e["screens"], e["sample_path"], e["shape"] = b["screens"], b["sample_path"], b["shape"]
+            e["statuses"] = b.get("statuses", [])
+            e["sources"] = ["openapi", "browser"]
+            for p in b["params"]:
+                if not any(x["name"] == p["name"] for x in e["params"]):
+                    e["params"].append(p)
+        else:
+            by[k] = b
+    return list(by.values())
