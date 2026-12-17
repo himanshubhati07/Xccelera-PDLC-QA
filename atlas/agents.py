@@ -32,6 +32,7 @@ API_SKIP = re.compile(r"(auth|login|logout|password|token|session|invite|signup|
 PROMPT_KEYS = {"prompt", "message", "query", "question", "input", "text", "content", "instruction", "messages"}
 CHAT_LAUNCH = re.compile(r"(start|begin|open)( a| new| the)? (conversation|chat)|new (chat|conversation)|ask (the )?(assistant|ai|agent|copilot)", re.I)
 NOT_AGENT_FILE = re.compile(r"logo|avatar|photo|picture|icon|favicon|profile|signature|banner", re.I)
+ALL_STAGES = "All stages (stops at the first approval)"
 RANK = {"workflow": -1, "chat": 0, "upload": 1, "form": 2, "action": 3, "api": 4}
 
 
@@ -244,12 +245,10 @@ def plan(entry):
                            "hint": (f"Atlas makes a small sample .{fmt} (smoke test only)." if fmt else f"Atlas cannot make {f['accept'] or 'this type'}: upload a real file.")})
         names = [st["name"] for st in entry["stages"]]
         after = names[entry.get("inputs_stage", 0) + 1:] or names
-        inputs.append({"name": "target", "label": "Test tender page (address path, e.g. /tenders/123)", "kind": "text", "mode": "auto", "value": "", "required": True,
-                       "hint": "A tender made only for testing. Atlas uploads files into it and starts its stages. Never use a real customer tender."})
-        inputs.append({"name": "stop_after", "label": "Run up to stage", "kind": "choice", "mode": "auto", "options": after, "value": after[0],
-                       "hint": "Atlas stops there, or earlier at a human gate (it never approves)."})
-        inputs.append({"name": "overwrite", "label": "This tender is disposable (files already in it may be replaced)", "kind": "choice", "mode": "auto", "options": ["no", "yes"], "value": "no",
-                       "hint": "Keep 'no' unless the tender is empty or a throw-away."})
+        inputs.append({"name": "target", "label": "Test page address (for example /tenders/123)", "kind": "text", "mode": "auto", "value": "", "required": True,
+                       "hint": "Use a page made only for testing and still empty. Never a real customer page."})
+        inputs.append({"name": "stop_after", "label": "Run up to", "kind": "choice", "mode": "auto", "options": [ALL_STAGES] + after, "value": ALL_STAGES,
+                       "hint": "Normally leave this. Atlas always stops at the first approval or sign-off (it never approves)."})
         notes.append("Stage by stage, Atlas records time, API calls, tokens and the result line of each stage, and checks the input against what the page says it read "
                      f"(for example the BOQ sample has {SAMPLE_BOQ_ROWS} item rows). Human gates (approvals, sign-off) are never clicked.")
     if k == "action":

@@ -187,7 +187,7 @@ def test_staged_workflow_is_detected_and_planned(found):
     assert not any(e["kind"] in ("upload", "action") and e["path"] == wf[0]["path"] for e in found["entries"]), "the stages must not also show as a plain upload"
     pl = agents.plan(wf[0])
     names = {i["name"]: i for i in pl["inputs"]}
-    assert names["target"]["required"] and {"stop_after", "overwrite"} <= set(names)
+    assert names["target"]["required"] and "stop_after" in names and "overwrite" not in names
 
 
 def test_staged_workflow_runs_stage_by_stage_and_stops_at_the_gate(site, found, tmp_path):
@@ -211,3 +211,22 @@ def test_workflow_needs_a_target_page(site, found, tmp_path):
     wf = next(e for e in found["entries"] if e["kind"] == "workflow")
     with pytest.raises(RuntimeError, match="test page"):
         agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target=""), [], 20, [], True, lambda m: None, "t")
+
+
+def test_a_run_cut_short_still_produces_a_report(site, found, tmp_path, monkeypatch):
+    """If something breaks after stage 1, the stages already measured must still be saved with a plain note (never a lost run)."""
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    monkeypatch.setattr(agentrun, "_wait_for_continue", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("the page closed unexpectedly")))
+    fake_site.STATE["flow_inputs"] = False
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1", overwrite="yes"), [], 20, [], True, lambda m: None, "t")
+    assert len(bt["runs"]) == 1 and bt["runs"][0]["label"].endswith("Inputs")
+    assert any("cut short" in n for n in bt["notes"]), bt["notes"]
+    assert agentrun.load_batch(bt["id"])["notes"] == bt["notes"], "the partial batch must be saved and readable"
+
+
+def test_no_continue_button_is_explained_not_crashed(site, found, tmp_path, monkeypatch):
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    monkeypatch.setattr(agentrun, "_wait_for_continue", lambda *a, **k: (None, "buttons on the page: Approve Gate 1"))
+    fake_site.STATE["flow_inputs"] = False
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1", overwrite="yes"), [], 20, [], True, lambda m: None, "t")
+    assert any("never became available" in n for n in bt["notes"]) and any(f["symptom"] == "agent_input_rejected" for f in bt["runs"][0]["findings"])

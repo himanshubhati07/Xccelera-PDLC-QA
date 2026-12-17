@@ -364,6 +364,33 @@ NEEDS_HUMAN = re.compile(r"approv|sign.?off|needs (your|a) |waiting for (you|rev
 ROWS = re.compile(r"(\d[\d,]*)\s+rows?\b", re.I)
 
 
+CONTINUE_BTN = re.compile(r"^\s*(continue to|proceed|analy[sz]e|start|run|next)\b", re.I)
+
+
+def _wait_for_continue(page, hint, wait_s):
+    """Find the button that starts the next stage. Returns (locator or None, what the page offered instead)."""
+    pats = [re.compile(re.escape(hint), re.I)] if hint else []
+    deadline = time.time() + min(wait_s, 25)
+    while time.time() < deadline:
+        for pat in pats + [CONTINUE_BTN]:
+            loc = page.get_by_role("button", name=pat)
+            for i in range(loc.count()):
+                b = loc.nth(i)
+                try:
+                    if b.is_visible() and b.is_enabled():
+                        return b, ""
+                except Exception:
+                    pass
+        page.wait_for_timeout(1000)
+    try:
+        seen = [t.strip() for t in page.locator("button:visible").all_inner_texts() if t.strip()][:12]
+        lines = [l.strip() for l in page.inner_text("body").splitlines() if l.strip()]
+        say = [l for l in lines if re.search(r"reject|error|invalid|unsupported|could not|failed|must|required|only", l, re.I)][:3]
+    except Exception:
+        seen, say = [], []
+    return None, f"buttons on the page: {', '.join(seen) or 'none'}" + (f". The page says: {' | '.join(say)}" if say else "")
+
+
 def _settle(page, calls, inflight, cap, quiet=3.0, floor=2.0):
     """Wait until no API call is open and nothing new has appeared for `quiet` seconds. Returns True when it settled before `cap`."""
     t0, last, sig0 = time.time(), time.time(), None
@@ -512,58 +539,68 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
         close_stage(ii, f"1. {names[ii]}", t_start, c_start, usage_before, f"{st[ii]['state']} · {st[ii]['summary']}".strip(" ·"), before_lines, settled, extra)
 
         # ---- later stages, one 'Continue to ...' at a time
-        stop_idx = names.index(stop_after) if stop_after in names else min(ii + 1, len(names) - 1)
+        stop_idx = names.index(stop_after) if stop_after in names else len(names) - 1
         idx, trigger = ii, entry["trigger"]["text"]
-        while idx < stop_idx:
-            nxt = idx + 1
-            btn = trigger if idx == ii and trigger else next((b["text"] for b in [] ), "")
-            if not btn:
-                found = page.get_by_role("button", name=re.compile(r"^continue to", re.I))
-                btn = found.first.inner_text().strip() if found.count() else ""
-            if not btn:
-                notes.append(f"Stopped after '{names[idx]}': no 'Continue to ...' button was found.")
-                break
-            if GATE.search(btn) and not btn.lower().startswith("continue to"):
-                notes.append(f"Stopped before '{btn}': it is a human gate. Atlas never approves.")
-                break
-            progress(f"Stage {nxt + 1}: {names[nxt]} - running ('{btn}')")
-            if hasattr(progress, "emit"):
-                progress.emit({"kind": "run", "n": nxt + 1, "of": len(names), "label": names[nxt], "prompt": f"press '{btn}'"})
-            t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
-            before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
-            page.get_by_role("button", name=re.compile(re.escape(btn), re.I)).last.click(timeout=8000)
-            done, failed, state = False, False, None
-            while time.time() - t_start < wait_s:
-                page.wait_for_timeout(2000)
-                cur = stepper_info(page)
-                if hasattr(progress, "shot") and int(time.time() - t_start) % 6 < 2:
-                    try:
-                        progress.shot(page.screenshot(type="jpeg", quality=55), f"{names[nxt]} · {int(time.time() - t_start)}s")
-                    except Exception:
-                        pass
-                if cur:
-                    state = cur[nxt]
-                    if state["done"]:
-                        done = True
-                        break
-                    if FAILED.search(state["state"]):
-                        failed = True
-                        break
-            extra = []
-            if failed:
-                extra.append({"symptom": "agent_stage_failed", "detail": f"stage '{names[nxt]}' says '{state['state']}' {state['summary']}".strip(), "priority": "P1",
-                              "title": f"Stage failed: {names[nxt]}", "check": "AGENT", "http": 0})
-            if not done and not failed and state and NEEDS_HUMAN.search(state["state"]):
-                notes.append(f"'{names[nxt]}' is waiting for a person ('{state['state']}'). Atlas never approves.")
-            close_stage(nxt, f"{nxt + 1}. {names[nxt]}", t_start, c_start, usage_before, f"{(state or {}).get('state', '?')} · {(state or {}).get('summary', '')}".strip(" ·"),
-                        before_lines, done or failed, extra)
-            idx = nxt
-            if failed or not done:
-                break
-            after_state = stepper_info(page)
-            if after_state and idx + 1 < len(names) and NEEDS_HUMAN.search(after_state[idx + 1]["state"]) and idx < stop_idx:
-                notes.append(f"Stopped: '{names[idx + 1]}' now says '{after_state[idx + 1]['state']}'. That is a human gate; Atlas never approves.")
-                break
+        try:
+            while idx < stop_idx:
+                nxt = idx + 1
+                btn_loc, why = _wait_for_continue(page, trigger if idx == ii else "", wait_s)
+                if btn_loc is None:
+                    runs[-1]["findings"].append({"symptom": "agent_input_rejected", "priority": "P1", "check": "AGENT", "http": 0,
+                                                 "title": f"Could not move on from '{names[idx]}'", "detail": "no usable 'Continue' button appeared after the files were added - " + why})
+                    notes.append(f"Stopped after '{names[idx]}': the next-stage button never became available ({why}). The sample files may not be accepted by this page - try your own real files.")
+                    break
+                btn = btn_loc.inner_text().strip()
+                if GATE.search(btn) and not btn.lower().startswith("continue to"):
+                    notes.append(f"Stopped before '{btn}': it is a human gate. Atlas never approves.")
+                    break
+                progress(f"Stage {nxt + 1}: {names[nxt]} - running ('{btn}')")
+                if hasattr(progress, "emit"):
+                    progress.emit({"kind": "run", "n": nxt + 1, "of": len(names), "label": names[nxt], "prompt": f"press '{btn}'"})
+                t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
+                before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
+                btn_loc.click(timeout=8000)
+                done, failed, state = False, False, None
+                while time.time() - t_start < wait_s:
+                    page.wait_for_timeout(2000)
+                    cur = stepper_info(page)
+                    if hasattr(progress, "shot") and int(time.time() - t_start) % 6 < 2:
+                        try:
+                            progress.shot(page.screenshot(type="jpeg", quality=55), f"{names[nxt]} · {int(time.time() - t_start)}s")
+                        except Exception:
+                            pass
+                    if cur:
+                        state = cur[nxt]
+                        if state["done"]:
+                            done = True
+                            break
+                        if FAILED.search(state["state"]):
+                            failed = True
+                            break
+                extra = []
+                if failed:
+                    extra.append({"symptom": "agent_stage_failed", "detail": f"stage '{names[nxt]}' says '{state['state']}' {state['summary']}".strip(), "priority": "P1",
+                                  "title": f"Stage failed: {names[nxt]}", "check": "AGENT", "http": 0})
+                if not done and not failed:
+                    extra.append({"symptom": "agent_timeout", "priority": "P2", "check": "AGENT", "http": 0, "title": f"'{names[nxt]}' did not finish in {int(wait_s)} s",
+                                  "detail": f"last state: {(state or {}).get('state', 'unknown')}"})
+                    if state and NEEDS_HUMAN.search(state["state"]):
+                        notes.append(f"'{names[nxt]}' is waiting for a person ('{state['state']}'). Atlas never approves.")
+                close_stage(nxt, f"{nxt + 1}. {names[nxt]}", t_start, c_start, usage_before, f"{(state or {}).get('state', '?')} · {(state or {}).get('summary', '')}".strip(" ·"),
+                            before_lines, done or failed, extra)
+                idx = nxt
+                if failed or not done:
+                    break
+                after_state = stepper_info(page)
+                if after_state and idx + 1 < len(names) and NEEDS_HUMAN.search(after_state[idx + 1]["state"]) and idx < stop_idx:
+                    notes.append(f"Stopped: '{names[idx + 1]}' now says '{after_state[idx + 1]['state']}'. That is a human gate; Atlas never approves.")
+                    break
+        except Exception as exc:                                                    # noqa: BLE001
+            # never lose what was already measured: keep the stages that finished and say what happened
+            msg = redact(str(exc).split(chr(10))[0], 200)
+            notes.append(f"The run was cut short: {msg}. Everything measured before this point is kept below.")
+            if runs:
+                runs[-1]["findings"].append({"symptom": "agent_stage_failed", "priority": "P2", "check": "AGENT", "http": 0, "title": "The run was cut short", "detail": msg})
         br.close()
     if not notes:
         notes.append(f"Ran up to '{names[min(idx, len(names) - 1)]}' as chosen.")
