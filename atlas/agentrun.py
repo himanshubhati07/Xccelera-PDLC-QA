@@ -364,6 +364,8 @@ NEEDS_HUMAN = re.compile(r"approv|sign.?off|needs (your|a) |waiting for (you|rev
 ROWS = re.compile(r"(\d[\d,]*)\s+rows?\b", re.I)
 
 
+RUN_BTN = re.compile(r"^\s*(run|analy[sz]e|read|design|extract|start|generate|reconcile|compare|check)\b(?!.*\bagain\b)", re.I)
+IDLE = re.compile(r"to do|not run|waiting|ready|pending|idle|not started", re.I)
 CONTINUE_BTN = re.compile(r"^\s*(continue to|proceed|analy[sz]e|start|run|next)\b", re.I)
 
 
@@ -560,10 +562,25 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
                 before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
                 btn_loc.click(timeout=8000)
-                done, failed, state = False, False, None
+                done, failed, state, ran = False, False, None, False
                 while time.time() - t_start < wait_s:
                     page.wait_for_timeout(2000)
                     cur = stepper_info(page)
+                    if not ran and cur and not cur[nxt]["done"] and IDLE.search(cur[nxt]["state"] or "idle") and time.time() - t_start > 3:
+                        # the stage is open but nothing started: press its own start button (never an approval)
+                        cand = page.get_by_role("button", name=RUN_BTN)
+                        for k in range(cand.count()):
+                            b2 = cand.nth(k)
+                            try:
+                                label = b2.inner_text().strip()
+                                if b2.is_visible() and b2.is_enabled() and not GATE.search(label):
+                                    progress(f"Stage {nxt + 1}: {names[nxt]} - pressing '{label}'")
+                                    b2.click(timeout=6000)
+                                    ran = True
+                                    notes.append(f"'{names[nxt]}' did not start by itself, so Atlas pressed '{label}'.")
+                                    break
+                            except Exception:
+                                pass
                     if hasattr(progress, "shot") and int(time.time() - t_start) % 6 < 2:
                         try:
                             progress.shot(page.screenshot(type="jpeg", quality=55), f"{names[nxt]} · {int(time.time() - t_start)}s")
