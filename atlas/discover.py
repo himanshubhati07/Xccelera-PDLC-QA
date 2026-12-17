@@ -117,13 +117,13 @@ def is_login_page(page):
     return any(w in p for w in ("/login", "/signin", "/sign-in", "/auth"))
 
 
-def browse(base, email, password, max_pages=30, progress=lambda m: None):
+def browse(base, email, password, max_pages=30, progress=lambda m: None, headless=True):
     """Sign in and open pages. Returns {'screens': [...], 'endpoints': [...], 'login': {...}|None, 'signed_in': bool}."""
     from playwright.sync_api import sync_playwright
     origin, calls, login, cur = host_of(base), {}, {}, {"name": "(login page)"}
     screens, signed_in = [], False
     with sync_playwright() as pw:
-        br = pw.chromium.launch(headless=True)
+        br = pw.chromium.launch(headless=headless, slow_mo=0 if headless else 350)
         ctx = br.new_context(viewport={"width": 1440, "height": 900})
         page = ctx.new_page()
         page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
@@ -169,8 +169,15 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None):
 
         page.on("request", on_request)
         page.on("response", on_response)
+        def snap(label):
+            if hasattr(progress, "shot"):
+                try:
+                    progress.shot(page.screenshot(type="jpeg", quality=55), label)
+                except Exception:
+                    pass
         progress("Signing in through the login form")
         signed_in = ui_login(page, base.rstrip("/"), email, password)
+        snap("Signed in" if signed_in else "Login did not work")
         if signed_in:
             progress("Signed in - reading the menu")
             land = urlparse(page.url).path or "/"
@@ -207,6 +214,9 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None):
                     screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
                     continue
                 screens.append({"name": cur["name"], "path": path, "title": page.title()[:80]})
+                snap(f"{cur['name']}  ·  {len(calls)} APIs so far")
+                if hasattr(progress, "emit"):
+                    progress.emit({"kind": "page", "label": cur["name"], "path": path, "apis": len(calls)})
                 nav2, other2 = _links(page, origin)
                 for lp, lt in nav2 + (other2 if content_budget > 0 else []):
                     is_nav = (lp, lt) in nav2

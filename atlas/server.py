@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
 import discover, explain, judge, recorder, testgen   # noqa: E402,E401
-from core import DATA, ROOT, creds_from_env, load_json, redact, save_json, slug   # noqa: E402
+from core import DATA, ROOT, Progress, creds_from_env, load_json, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
 CONN_FILE = DATA / "connections.json"
@@ -61,12 +61,12 @@ def start_job(cid, kind, fn):
         j = JOBS.get(cid)
         if j and j["state"] == "running":
             return None, f"a {j['kind']} job is already running for this connection"
-        JOBS[cid] = {"id": uuid.uuid4().hex[:6], "kind": kind, "state": "running", "msg": "Starting", "started": time.time(), "result": None}
+        JOBS[cid] = {"id": uuid.uuid4().hex[:6], "kind": kind, "state": "running", "msg": "Starting", "started": time.time(), "result": None, "events": []}
     job = JOBS[cid]
 
     def work():
         try:
-            job["result"] = fn(lambda m: job.__setitem__("msg", m))
+            job["result"] = fn(Progress(job, cdir(cid) / "live.jpg"))
             job["state"], job["msg"] = "done", "Finished"
         except Exception as exc:                                                    # noqa: BLE001
             job["state"], job["msg"] = "error", redact(exc, 300)
@@ -74,7 +74,7 @@ def start_job(cid, kind, fn):
     return job, None
 
 
-def do_discover(c):
+def do_discover(c, show=False):
     def fn(progress):
         email, pw = creds(c)
         if not email or not pw:
@@ -83,7 +83,7 @@ def do_discover(c):
         progress("Looking for an OpenAPI file")
         url, spec = discover.find_openapi(base)
         api_eps = discover.from_openapi(spec) if spec else []
-        b = discover.browse(base, email, pw, max_pages=c.get("max_pages", 30), progress=progress)
+        b = discover.browse(base, email, pw, max_pages=c.get("max_pages", 30), progress=progress, headless=not show)
         if not b["signed_in"]:
             raise RuntimeError("the login form did not accept this email and password")
         eps = discover.merge(api_eps, b["endpoints"])
@@ -157,7 +157,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, [public(c) for c in conns()])
         c = conn(q.get("id", ""))
         if p == "/api/job":
-            return self.send(200, JOBS.get(q.get("id", ""), {"state": "idle"}))
+            j = JOBS.get(q.get("id", ""))
+            if not j:
+                return self.send(200, {"state": "idle"})
+            since = int(q.get("since") or 0)
+            ev = j.get("events", [])
+            first = ev[0]["n"] if ev else 0
+            return self.send(200, {**{k: v for k, v in j.items() if k != "events"}, "events": [e for e in ev if e["n"] >= since], "total": (ev[-1]["n"] + 1) if ev else 0, "first": first})
+        if p == "/api/live.jpg":
+            f = cdir(q.get("id", "x")) / "live.jpg"
+            return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no picture yet"})
         if p == "/api/compare":
             a, b = recorder.load(q.get("a", "")), recorder.load(q.get("b", ""))
             return self.send(200, recorder.compare(a, b)) if a and b else self.send(404, {"error": "record not found"})
@@ -220,7 +229,7 @@ class H(BaseHTTPRequestHandler):
         if not c:
             return self.send(404, {"error": "connection not found"})
         if p == "/api/discover":
-            job, err = start_job(c["id"], "discover", do_discover(c))
+            job, err = start_job(c["id"], "discover", do_discover(c, bool(b.get("show"))))
             return self.send(409 if err else 200, {"error": err} if err else job)
         if p == "/api/atlas/move":
             ov = load_json(cdir(c["id"]) / "overrides.json", {})
@@ -239,7 +248,7 @@ class H(BaseHTTPRequestHandler):
             email, pw = creds(c)
 
             def fn(progress):
-                rec = recorder.record(c["url"], email, pw, b.get("page") or "/", b.get("prompt") or "", int(b.get("wait_s") or 60), b.get("box"), progress)
+                rec = recorder.record(c["url"], email, pw, b.get("page") or "/", b.get("prompt") or "", int(b.get("wait_s") or 60), b.get("box"), progress, not b.get("show"))
                 rec["conn"] = c["id"]
                 save_json(recorder.RECORDS / f"{rec['id']}.json", rec)
                 return {"rid": rec["id"], "findings": len(rec["findings"])}

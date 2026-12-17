@@ -16,7 +16,8 @@ Needs: Python 3.10+, `playwright` (+ `playwright install chromium`). Nothing els
 2. **Explore** (`discover.py`): OpenAPI file if the site has one, plus a browser pass that signs in, opens every menu page (navigation only) and records each API call. Result: Tab > Feature > API (`atlas.py`). Move an API to another tab by hand; it is remembered.
 3. **Tests** (`testgen.py`): per GET API, up to 7 checks (no-login refused, works signed in, valid JSON, same fields, under 3 s, no leaked secrets, bad paging rejected). IDs `TC-<TAB>-nnn`. APIs that change data are never called.
 4. **Explain** (`explain.py`): tester sentence (English + Hinglish), class, who to send it to, ranked causes, where (tab/feature/API), developer facts, copy-ready report.
-5. **Agent runs** (`recorder.py`): type a prompt, record every API call behind it, free rule checks, compare two runs. Needs an explicit tick (it sends a real prompt and may cost money). Optional AI judge (`judge.py`, needs `ANTHROPIC_API_KEY`) gives advice only.
+5. **Watch live**: while a job runs, the "Watch live" button opens a window with the browser picture (Explore, Agent runs) and a feed of every check or API call as it happens. Tick "show the browser window on my screen" to see the real browser instead.
+6. **Agent runs** (`recorder.py`): type a prompt, record every API call behind it, free rule checks, compare two runs. Needs an explicit tick (it sends a real prompt and may cost money). Optional AI judge (`judge.py`, needs `ANTHROPIC_API_KEY`) gives advice only.
 
 ## Safety
 Read-only except the login POST and a recorded prompt. Passwords never touch disk. Stored text is redacted. `atlas/data/` is git-ignored.

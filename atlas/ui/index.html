@@ -51,7 +51,7 @@ pre{background:#0f172a;color:#e2e8f0;border-radius:9px;padding:10px;overflow:aut
 .explain h4{margin:0 0 4px}.k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin-top:10px}
 .modal{position:fixed;inset:0;background:#0f172acc;display:grid;place-items:center;z-index:9}.modal>div{background:#fff;border-radius:14px;padding:20px;width:min(440px,92vw)}
 .toast{position:fixed;right:18px;bottom:18px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;z-index:10}
-.empty{color:var(--mut);text-align:center;padding:40px 10px}
+.live{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}.live img{width:100%;border-radius:10px;border:1px solid var(--line);background:#0f172a;display:block}.feedbox{max-height:56vh;overflow:auto;display:flex;flex-direction:column;gap:5px}.ev{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:start;padding:5px 7px;border-radius:8px;background:#f8fafc;font-size:13px}.ev.f{background:var(--badbg)}.livedot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#ef4444;margin-right:6px;animation:p 1s infinite}.empty{color:var(--mut);text-align:center;padding:40px 10px}
 .prog{display:flex;gap:10px;align-items:center}.dot{width:10px;height:10px;border-radius:50%;background:var(--acc2);animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
 </style></head><body>
 <aside>
@@ -94,10 +94,30 @@ async function home(){$("#title").textContent="Projects";$("#hint").textContent=
   $("#f_go").onclick=async()=>{try{const c=await api("/api/connections",{name:$("#f_name").value,url:$("#f_url").value,email:$("#f_email").value,password:$("#f_pw").value,cred_prefix:$("#f_pre").value});go("overview",c.id)}catch(e){toast(e.message)}}}
 // ---------------------------------------------------------------- jobs
 async function watch(kind,done){clearInterval(JOBT);const box=$("#jobbox");const tick=async()=>{const j=await api("/api/job?id="+CUR.id);if(!box)return;
-  if(j.state==="running"){box.innerHTML=`<div class="prog"><span class="dot"></span><b>${esc(kind)}</b> ${esc(j.msg)}</div>`}
-  else if(j.state==="error"){clearInterval(JOBT);box.innerHTML=`<div class="explain"><h4>Could not finish</h4>${esc(j.msg)}</div>`}
-  else if(j.state==="done"){clearInterval(JOBT);box.innerHTML="";toast(kind+" finished");done&&done(j)}};
+  if(j.state==="running"){$("#hact").innerHTML=`<button class="btn pri" onclick="openLive()"><span class="livedot" style="background:#fff"></span>Watch live</button>`;box.innerHTML=`<div class="prog"><span class="dot"></span><b>${esc(kind)}</b> ${esc(j.msg)} <span style="flex:1"></span><button class="btn" onclick="openLive()">Watch live</button></div>`}
+  else if(j.state==="error"){clearInterval(JOBT);$("#hact").innerHTML="";box.innerHTML=`<div class="explain"><h4>Could not finish</h4>${esc(j.msg)}</div>`}
+  else if(j.state==="done"){clearInterval(JOBT);$("#hact").innerHTML="";box.innerHTML="";toast(kind+" finished");done&&done(j)}};
   await tick();JOBT=setInterval(tick,1200)}
+// live overlay: browser picture (when the job uses a browser) + a feed of everything as it happens
+let LIVE=null;
+function openLive(){if(LIVE)return;const m=document.createElement("div");m.className="modal";
+  m.innerHTML=`<div style="width:min(1120px,96vw);max-height:94vh;overflow:auto"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><span class="livedot"></span><b style="font-size:17px" id="lv_t">Live</b><span style="flex:1"></span><span id="lv_c"></span><button class="btn" id="lv_x">Close</button></div>
+  <div class="bar" style="margin-bottom:10px"><i id="lv_b" style="width:0;background:var(--acc2)"></i></div><div class="live" id="lv_g"><div id="lv_p"><img id="lv_i" alt="" style="display:none"><div id="lv_l" style="color:var(--mut);margin-top:6px"></div><div id="lv_n" class="note" style="display:none">Tests are API calls, so there is no browser picture. Each check appears on the right the moment it runs.</div></div><div><b>What is happening</b><div class="feedbox" id="lv_f" style="margin-top:6px"></div></div></div></div>`;
+  document.body.append(m);const L=LIVE={m,since:0,shot:0,pass:0,fail:0,skip:0,n:0};
+  const close=()=>{clearInterval(L.t);m.remove();LIVE=null};$("#lv_x",m).onclick=close;m.onclick=e=>{if(e.target===m)close()};
+  const tick=async()=>{if(LIVE!==L)return;let j;try{j=await api(`/api/job?id=${CUR.id}&since=${L.since}`)}catch(e){return}
+    $("#lv_t",m).textContent=({discover:"Exploring the site",tests:"Running tests",record:"Recording an agent run"}[j.kind]||"Live")+(j.state==="running"?"":" — finished");
+    if(j.shot&&j.shot.n!==L.shot){L.shot=j.shot.n;const i=$("#lv_i",m);i.style.display="block";i.src=`/api/live.jpg?id=${CUR.id}&t=${j.shot.n}`;$("#lv_l",m).textContent=j.shot.label}
+    else if(!j.shot&&j.kind==="tests"){$("#lv_n",m).style.display="block";$("#lv_g",m).style.gridTemplateColumns="1fr";$("#lv_f",m).style.maxHeight="50vh"}
+    const f=$("#lv_f",m);for(const e of j.events||[]){L.since=e.n+1;let h="";
+      if(e.kind==="test"){L.n=e.i;L[e.status==="passed"?"pass":e.status==="failed"?"fail":"skip"]++;$("#lv_b",m).style.width=Math.round(100*e.i/e.of)+"%";
+        h=`<div class="ev ${e.status==="failed"?"f":""}"><span class="chip ${e.status}">${e.status}</span><div><b>${e.id}</b> ${esc(e.check)} · <code>${esc(e.endpoint)}</code><div style="color:var(--mut);font-size:12px">${esc(e.detail||"")} ${e.ms!=null?"· "+e.ms+" ms":""}</div></div></div>`}
+      else if(e.kind==="page")h=`<div class="ev"><span class="chip screen">page</span><div><b>${esc(e.label)}</b> <span style="color:var(--mut)">${e.apis} APIs so far</span><div><code>${esc(e.path)}</code></div></div></div>`;
+      else if(e.kind==="call")h=`<div class="ev"><span class="chip ${e.status>=500?"failed":"passed"}">${e.status}</span><div><code>${esc(e.label)}</code> <span style="color:var(--mut)">at ${e.t}s</span></div></div>`;
+      f.insertAdjacentHTML("afterbegin",h)}
+    $("#lv_c",m).innerHTML=L.n?`<span class="chip passed">${L.pass} passed</span> <span class="chip failed">${L.fail} failed</span> <span class="chip skipped">${L.skip} skipped</span>`:`<span style="color:var(--mut)">${esc(j.msg||"")}</span>`;
+    if(j.state!=="running"){clearInterval(L.t);$("#lv_b",m).style.width="100%"}};
+  L.t=setInterval(tick,900);tick()}
 async function startJob(path,body,label,done){try{await api(path,{id:CUR.id,...body});await watch(label,done)}catch(e){toast(e.message)}}
 // ---------------------------------------------------------------- overview
 async function overview(){$("#title").textContent=CUR.name;$("#hint").textContent=CUR.url;
@@ -109,14 +129,14 @@ async function overview(){$("#title").textContent=CUR.name;$("#hint").textConten
   <div class="card tile t3"><b>${t.cases.length||"–"}</b><span>Test cases</span></div>
   <div class="card tile t4"><b>${rate===null?"–":rate+"%"}</b><span>Passed last run</span></div></div>
   <div class="grid g2" style="margin-top:14px"><div class="card"><b>1 · Explore the site</b><p style="color:var(--mut)">Signs in, opens every page in the menu and records the APIs each tab calls. ${a.discovered?`Last explored ${ago(a.at)}.`:"Not explored yet."}</p>
-  <button class="btn pri" id="b_disc">${a.discovered?"Explore again":"Explore now"}</button></div>
+  <button class="btn pri" id="b_disc">${a.discovered?"Explore again":"Explore now"}</button> <label style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;font-weight:400"><input type="checkbox" id="show" style="width:auto"> show the browser window on my screen</label></div>
   <div class="card"><b>2 · Run the tests</b><p style="color:var(--mut)">${t.cases.length?`${t.cases.length} read-only tests were made from the atlas.`:"Explore first; tests are made from what is found."} ${res.length?`Last run ${ago(r.at)}: <span class="chip passed">${pass} passed</span> <span class="chip failed">${fail} failed</span> <span class="chip skipped">${skip} skipped</span>`:""}</p>
   <button class="btn pri" id="b_run" ${t.cases.length?"":"disabled"}>Run all tests</button></div></div>
   <div id="jobbox" class="card" style="margin-top:14px;display:none"></div>
   ${fail?`<div class="card" style="margin-top:14px"><b>Needs attention (${fail})</b><table><tr><th>ID</th><th>Priority</th><th>Tab</th><th>What went wrong</th></tr>${res.filter(x=>x.status==="failed").slice(0,8).map(x=>`<tr class="click" onclick="SEL.case='${x.id}';go('tests')"><td>${x.id}</td><td><span class="chip ${x.priority}">${x.priority}</span></td><td>${esc(x.tab)}</td><td>${esc(LANG==="hi"?x.explain.tester_hi:x.explain.tester)}</td></tr>`).join("")}</table></div>`:""}
   <div class="card" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center"><span style="color:var(--mut)">Remove this project and everything stored for it.</span><button class="btn dan" id="b_del">Delete project…</button></div>`;
   const jb=$("#jobbox");jb.style.display="block";
-  $("#b_disc").onclick=()=>startJob("/api/discover",{},"Exploring",()=>overview());
+  $("#b_disc").onclick=()=>startJob("/api/discover",{show:$("#show").checked},"Exploring",()=>overview());
   $("#b_run").onclick=()=>startJob("/api/tests/run",{},"Running tests",()=>overview());
   $("#b_del").onclick=()=>confirmDelete();
   const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>overview())}
@@ -172,12 +192,12 @@ async function agent(){$("#title").textContent="Agent runs";$("#hint").textConte
   <label>Prompt</label><textarea id="a_prompt" rows="4" placeholder="Type exactly what a user would type"></textarea>
   <label>Listen for (seconds)</label><input id="a_wait" type="number" value="60" min="5" max="600">
   <div class="note" style="margin:10px 0"><label style="margin:0;color:inherit;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="a_ok" style="width:auto;margin-top:3px"><span>I understand this sends a <b>real prompt</b> to ${esc(CUR.name)}. It may cost money and may create data there.</span></label></div>
-  <button class="btn pri" id="a_go" disabled>Record this run</button><div id="jobbox" style="margin-top:10px"></div></div>
+  <label style="display:flex;gap:6px;align-items:center;font-weight:400;margin-bottom:8px"><input type="checkbox" id="a_show" style="width:auto"> show the browser window on my screen</label><button class="btn pri" id="a_go" disabled>Record this run</button><div id="jobbox" style="margin-top:10px"></div></div>
   <div class="card"><b style="font-size:16px">Recorded runs</b><p style="color:var(--mut);margin:4px 0">Tick two to compare them.</p>
   <table>${recs.map(r=>`<tr><td><input type="checkbox" class="cmp" value="${r.id}" style="width:auto"></td><td class="click" onclick="showRec('${r.id}')" style="cursor:pointer"><b>${esc(r.prompt)||"(empty)"}</b><div style="color:var(--mut);font-size:12px">${ago(r.started)} · ${r.calls} calls · ${r.findings?`<span class="chip failed">${r.findings} findings</span>`:`<span class="chip passed">clean</span>`}</div></td></tr>`).join("")||`<tr><td class="empty">No recorded run yet.</td></tr>`}</table>
   <button class="btn" id="a_cmp" style="margin-top:8px">Compare the two ticked runs</button></div></div><div id="rec" style="margin-top:14px"></div>`;
   $("#a_ok").onchange=e=>$("#a_go").disabled=!e.target.checked;
-  $("#a_go").onclick=()=>startJob("/api/record",{page:$("#a_page").value,prompt:$("#a_prompt").value,wait_s:+$("#a_wait").value,confirm:$("#a_ok").checked},"Recording",()=>agent());
+  $("#a_go").onclick=()=>startJob("/api/record",{page:$("#a_page").value,prompt:$("#a_prompt").value,wait_s:+$("#a_wait").value,show:$("#a_show").checked,confirm:$("#a_ok").checked},"Recording",()=>agent());
   $("#a_cmp").onclick=async()=>{const v=[...document.querySelectorAll(".cmp:checked")].map(x=>x.value);if(v.length!==2)return toast("Tick exactly two runs");const c=await api(`/api/compare?a=${v[0]}&b=${v[1]}`);
     const col=x=>`<div class="card"><b>${esc(x.prompt)}</b><div class="k">Calls</div>${x.calls}<div class="k">Statuses</div>2xx ${x.status[200]} · 4xx ${x.status[400]} · 5xx ${x.status[500]}<div class="k">Data returned</div>${x.bytes} bytes<div class="k">Last call at</div>${x.seconds}s</div>`;
     $("#rec").innerHTML=`<div class="card"><b style="font-size:16px">Comparison</b> ${c.same_sequence?`<span class="chip passed">same sequence of calls</span>`:`<span class="chip failed">different sequence (${Math.round(c.sequence_similarity*100)}% alike)</span>`} <span class="chip skipped">answer ${Math.round(c.answer_similarity*100)}% alike</span>

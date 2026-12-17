@@ -19,13 +19,13 @@ RECORDS = DATA / "records"
 BOX = ['textarea:visible', 'input[type="text"]:visible', '[contenteditable="true"]:visible', 'input:not([type]):visible']
 
 
-def record(base, email, password, page_path, prompt, wait_s=60, box=None, progress=lambda m: None):
+def record(base, email, password, page_path, prompt, wait_s=60, box=None, progress=lambda m: None, headless=True):
     from playwright.sync_api import sync_playwright
     from discover import ui_login
     origin, calls, t0 = host_of(base), [], time.time()
     note = ""
     with sync_playwright() as pw:
-        br = pw.chromium.launch(headless=True)
+        br = pw.chromium.launch(headless=headless, slow_mo=0 if headless else 250)
         page = br.new_context(viewport={"width": 1440, "height": 900}).new_page()
         page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
         page.route("**/fonts.gstatic.com/**", lambda r: r.abort())
@@ -67,6 +67,11 @@ def record(base, email, password, page_path, prompt, wait_s=60, box=None, progre
             for i in range(int(wait_s)):
                 page.wait_for_timeout(1000)
                 progress(f"Listening {i + 1}/{int(wait_s)}s - {len(calls)} calls")
+                if hasattr(progress, "shot") and i % 3 == 0:
+                    progress.shot(page.screenshot(type="jpeg", quality=55), f"Listening {i + 1}s · {len(calls)} calls")
+                if hasattr(progress, "emit") and calls and i % 3 == 0:
+                    c = calls[-1]
+                    progress.emit({"kind": "call", "label": f"{c['method']} {c['norm']}", "status": c["status"], "t": c["t"]})
         answer = redact(page.inner_text("body")[-1500:], 1500)
         br.close()
     rec = {"id": uuid.uuid4().hex[:8], "prompt": prompt, "page": page_path, "base": base, "started": int(t0), "wait_s": wait_s,

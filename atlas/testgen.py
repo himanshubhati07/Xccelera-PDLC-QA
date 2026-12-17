@@ -103,6 +103,10 @@ def run_cases(base, login_spec, email, password, cases, shapes=None, progress=la
             continue
         progress(f"{i + 1}/{len(cases)} {c['id']}")
         results.append({**_slim(c), **_check(c, anon, auth, cache, shapes or {})})
+        if hasattr(progress, "emit"):
+            r = results[-1]
+            progress.emit({"kind": "test", "id": c["id"], "check": c["check"], "endpoint": c["endpoint"], "status": r["status"],
+                           "ms": r.get("ms"), "http": r.get("http"), "detail": r.get("detail") or r.get("reason", ""), "i": i + 1, "of": len(cases)})
         time.sleep(0.05)
     return results
 

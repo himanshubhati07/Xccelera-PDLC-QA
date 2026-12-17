@@ -118,3 +118,24 @@ class Http:
 
 def host_of(url: str) -> str:
     return urlparse(url).netloc.lower()
+
+
+class Progress:
+    """What a background job reports to the UI: a status line, a live feed of events, and the latest browser screenshot."""
+
+    def __init__(self, job, shot_path=None):
+        self.job, self.shot_path = job, shot_path
+
+    def __call__(self, msg):
+        self.job["msg"] = str(msg)
+
+    def emit(self, event):
+        ev = self.job.setdefault("events", [])
+        ev.append({"n": len(ev), **event})
+        if len(ev) > 3000:
+            del ev[:500]
+
+    def shot(self, jpeg_bytes, label=""):
+        if self.shot_path:
+            self.shot_path.write_bytes(jpeg_bytes)
+        self.job["shot"] = {"label": label, "n": self.job.get("shot", {}).get("n", 0) + 1}

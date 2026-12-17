@@ -140,6 +140,9 @@ def test_server_flow_and_safety(site):
                 break
             time.sleep(1)
         assert j["state"] == "done", j
+        assert j["shot"]["n"] >= 2 and any(e["kind"] == "page" for e in j["events"]), "discovery must publish live pages and screenshots"
+        with urllib.request.urlopen(f"{base}/api/live.jpg?id={cid}", timeout=20) as img:
+            assert img.status == 200 and img.read(3) == b"\xff\xd8\xff", "the live picture must be a JPEG"
         st, a = call(f"/api/atlas?id={cid}")
         assert a["discovered"] and a["summary"]["tabs"] >= 4 and a["login_known"]
         call("/api/tests/run", {"id": cid})
@@ -149,6 +152,9 @@ def test_server_flow_and_safety(site):
                 break
             time.sleep(1)
         assert j["state"] == "done", j
+        tests_ev = [e for e in j["events"] if e["kind"] == "test"]
+        assert tests_ev and tests_ev[-1]["i"] == tests_ev[-1]["of"], "every check must appear in the live feed"
+        st, _ = call(f"/api/job?id={cid}&since={tests_ev[-1]['n']}")
         st, r = call(f"/api/results?id={cid}")
         fails = [x for x in r["results"] if x["status"] == "failed"]
         assert fails and all(x["explain"]["causes"] for x in fails)
