@@ -283,7 +283,7 @@ def _suite_card(cid, suite, brief):
         + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:40]
         + ([f"Not covered yet (from the documents): {g}" for g in (brief or {}).get("gaps", [])[:8]] if brief else [])
         + ["You can start everything, or tell me what to test, for example: “test the Rules tab” or “check the new features”."],
-        buttons=[btn("Start testing everything", "run", "pri"), btn("Rebuild the suite", "build")])
+        buttons=[btn("Start testing everything", "run", "pri"), btn("Documents versus the application", "gap_report"), btn("Rebuild the suite", "build")])
 
 
 # ------------------------------------------------------------------ what is new on the site
@@ -353,6 +353,109 @@ def build_new_items(cid, progress):
     save(cid)
     say(cid, f"I added {len(new_items)} new test item{'s' if len(new_items) != 1 else ''} for the new things and start them now.", "text")
     return [i["id"] for i in new_items]
+
+
+# ------------------------------------------------------------------ documents versus the real application
+GAP_SYSTEM = ("You are a senior QA lead who compares product documents with the real application. "
+              "You only use pages that appear in the SITE MAP and test items that appear in the TEST ITEMS list. You never invent either.")
+
+
+def _gap_file(cid):
+    return API.cdir(cid) / "gap_report.json"
+
+
+def gap_report_of(cid):
+    return load_json(_gap_file(cid), None)
+
+
+def _gap_prompt(c, d, suite, docs):
+    screens = "\n".join(f"- {x['name']}  {x['path']}" for x in d.get("screens", [])[:80])
+    items = "\n".join(f"- {i['id']} | {i.get('tc', '')} | {i['title']} | area: {i.get('area', '')} | checks: {i.get('promise', '')}" for i in suite[:90])
+    return f"""Product: {c['name']} ({c['url']}).
+
+SITE MAP (pages found by exploring the logged-in site):
+{screens}
+
+TEST ITEMS (what the suite tests today):
+{items or '(none)'}
+
+DOCUMENTS:
+{docs_mod.pack(docs)}
+
+List every feature, page or flow the DOCUMENTS describe, and compare each with the site. Return JSON:
+{{"features": [   // at most 40, in the order of the documents
+   {{"name": "short plain name", "document": "which document or section describes it", "screen": "the exact path from the SITE MAP that shows this feature, or null if no page matches",
+     "covered_by": ["ids of TEST ITEMS that really test this feature; empty list if none"], "note": "one short plain sentence"}} ]}}"""
+
+
+def docs_vs_app(cid, progress):
+    c = API.conn(cid)
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    docs = docs_of(cid)
+    if not d:
+        say(cid, "I have no picture of the site yet. Build the test suite first.", "text", buttons=[btn("Build my test suite", "build", "pri")])
+        return {}
+    suite = state(cid)["suite"]
+    paths = {x["path"]: x["name"] for x in d.get("screens", [])}
+    feats = []
+    if docs and brain.available():
+        progress("Comparing the documents with the application")
+        r = brain.ask_json(_gap_prompt(c, d, suite, docs), GAP_SYSTEM, timeout=300)
+        ids = {i["id"] for i in suite}
+        for f in (r.get("features") or [])[:40]:
+            name = (f.get("name") or "").strip()
+            if not name:
+                continue
+            scr = f.get("screen") if f.get("screen") in paths else None
+            cov = [i for i in (f.get("covered_by") or []) if i in ids]
+            feats.append({"name": name, "document": f.get("document", ""), "screen": scr, "screen_name": paths.get(scr, ""), "covered_by": cov, "note": f.get("note", ""),
+                          "status": "missing_in_app" if not scr else ("tested" if cov else "not_tested")})
+    used = {f["screen"] for f in feats if f["screen"]}
+    if feats:
+        undocumented = [{"path": p, "name": n} for p, n in paths.items() if p not in used and p not in ("/", "/login")]
+    else:                                                   # no AI or no documents: a plain word check only
+        text = " ".join(x.get("text", "") for x in docs).lower()
+        undocumented = [{"path": p, "name": n} for p, n in paths.items() if docs and not any(w in text for w in re.findall(r"[a-z]{4,}", n.lower()))]
+    rep = {"at": int(time.time()), "features": feats, "undocumented": undocumented, "docs": [x["name"] for x in docs], "pages": len(paths),
+           "counts": {k: sum(1 for f in feats if f["status"] == k) for k in ("tested", "not_tested", "missing_in_app")}}
+    save_json(_gap_file(cid), rep)
+    n = rep["counts"]
+    if not feats:
+        why = "There are no documents yet, so there is nothing to compare." if not docs else "The AI part is not available on this computer, so I could only do a word check."
+        say(cid, why, "card", title="Documents versus the application", lines=[f"{len(undocumented)} page(s) of the site are not mentioned in the documents: " + ", ".join(u["name"] for u in undocumented[:10])] if undocumented else [why])
+        return rep
+    lines = [f"The documents describe {len(feats)} features: {n['tested']} are tested, {n['not_tested']} exist on the site but have no test, {n['missing_in_app']} were not found on the site."]
+    lines += [f"No test yet: {f['name']} ({f['screen_name']})" for f in feats if f["status"] == "not_tested"][:10]
+    lines += [f"In the documents but not found on the site: {f['name']}. Ask the team: removed, renamed, or not built?" for f in feats if f["status"] == "missing_in_app"][:10]
+    lines += [f"On the site but not in the documents: {u['name']} ({u['path']})" for u in undocumented[:8]]
+    say(cid, "Here is how the documents and the real application compare.", "card", title="Documents versus the application", lines=lines,
+        buttons=([btn("Write tests for the untested features", "gap_tests", "pri")] if n["not_tested"] else []) + [btn("Start testing everything", "run")])
+    return rep
+
+
+def build_gap_items(cid, progress):
+    """Scenarios only for the documented features that exist on the site but have no test yet; appended to the suite."""
+    s = state(cid)
+    rep = gap_report_of(cid) or {}
+    todo = [f for f in rep.get("features", []) if f["status"] == "not_tested"]
+    if not todo:
+        say(cid, "Every documented feature that exists on the site already has a test.", "text")
+        return []
+    c = API.conn(cid)
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
+    entries = agents.detect(d["screens"], d["endpoints"])
+    focus = "\n".join(f"- {f['name']} (page {f['screen']}; the documents say: {f['note'] or f['document']})" for f in todo[:20])
+    progress("Writing tests for the untested features")
+    brief = brain.ask_json(_brief_prompt(c, d, tabs, docs_of(cid), entries, focus), BRIEF_SYSTEM)
+    new_items = _items_from_brief(brief, "GAP-")
+    for i in new_items:
+        i["new"] = True
+    s["suite"] = [i for i in s["suite"] if not str(i["id"]).startswith("GAP-")] + new_items
+    save(cid)
+    say(cid, f"I wrote {len(new_items)} new test case{'s' if len(new_items) != 1 else ''} for the untested features and start them now.", "text")
+    return [i["id"] for i in new_items]
+
 
 
 # ------------------------------------------------------------------ running
@@ -814,6 +917,8 @@ def _route(cid, text):
     """Free text from the tester: decide what they want (test all / a part / what is new / a question) and do it."""
     s, c = state(cid), API.conn(cid)
     t = text.lower()
+    if re.search(r"\b(gap|gaps|coverage|not covered|documents? (vs|versus|against)|compare (the )?(docs|documents|guide)|guide (vs|versus|against))\b", t):
+        return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
     if re.search(r"\b(all|whole|entire|everything|poora|saara|sab)\b", t) and re.search(r"\b(test|run|start|check|chalao)\b", t) and s["suite"]:
@@ -1011,6 +1116,13 @@ def handle(cid, ev, quiet=False):
                 ids = build_new_items(cid, p)
                 return run_suite(cid, p, only=ids)
             _start(cid, "studio", go, "Test the new things", echo=not quiet)
+        elif a == "gap_report":
+            _start(cid, "studio", lambda p: docs_vs_app(cid, p), "Compare the documents with the application", echo=not quiet)
+        elif a == "gap_tests":
+            def go_gap(p):
+                ids = build_gap_items(cid, p)
+                return run_suite(cid, p, only=ids) if ids else {}
+            _start(cid, "studio", go_gap, "Write tests for the untested features", echo=not quiet)
         elif a == "not_now":
             say(cid, "Not now", "text", who="user")
             s["pending_new"] = None

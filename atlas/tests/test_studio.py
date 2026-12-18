@@ -147,3 +147,27 @@ def test_tester_can_pause_skip_stop_and_ask_while_a_run_is_alive(tmp_path):
     assert studio.talk_live(cid, "stop") and studio.CTL[cid]["stop"]
     studio.CTL.pop(cid)
     assert studio.talk_live(cid, "pause") is False, "no live run: the words are left for the normal chat"
+
+
+def test_documents_versus_application_report(tmp_path, monkeypatch):
+    import json
+    import types
+    import brain
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "Shop", "url": "https://x.test"})
+    (tmp_path / "discovery.json").write_text(json.dumps({"screens": [{"name": "Dashboard", "path": "/dashboard"}, {"name": "Team", "path": "/team"}, {"name": "Secret admin", "path": "/secret"}], "endpoints": []}), encoding="utf-8")
+    (tmp_path / "docs.json").write_text(json.dumps([{"name": "guide.md", "kind": "user_guide", "text": "Dashboard shows numbers. Team lists members. Billing shows invoices."}]), encoding="utf-8")
+    st = studio.state(cid)
+    st["suite"] = [{"id": "flow-1", "tc": "TC-DSH-001", "title": "Dashboard numbers", "type": "flow", "area": "Dashboard"}]
+    answer = {"features": [{"name": "Dashboard numbers", "document": "guide", "screen": "/dashboard", "covered_by": ["flow-1", "ghost-id"], "note": "shows numbers"},
+                           {"name": "Team list", "document": "guide", "screen": "/team", "covered_by": [], "note": "lists members"},
+                           {"name": "Billing invoices", "document": "guide", "screen": "/billing-invented", "covered_by": [], "note": "invoices"}]}
+    monkeypatch.setattr(brain, "IMPL", lambda p, sys_: json.dumps(answer))
+    rep = studio.docs_vs_app(cid, lambda m: None)
+    by = {f["name"]: f for f in rep["features"]}
+    assert by["Dashboard numbers"]["status"] == "tested" and by["Dashboard numbers"]["covered_by"] == ["flow-1"], "unknown item ids are dropped"
+    assert by["Team list"]["status"] == "not_tested"
+    assert by["Billing invoices"]["status"] == "missing_in_app", "a page the AI invented is not trusted"
+    assert [u["path"] for u in rep["undocumented"]] == ["/secret"] and rep["counts"] == {"tested": 1, "not_tested": 1, "missing_in_app": 1}
+    assert studio.gap_report_of(cid)["counts"]["tested"] == 1
