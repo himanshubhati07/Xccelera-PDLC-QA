@@ -270,6 +270,14 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.td_of(q["id"]))
+        if p == "/api/studio/testdata/generate":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.td_generate(q["id"], q.get("n", 10)))
+        if p == "/api/studio/testdata/records.csv":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.td_records_csv(q["id"], int(q.get("form", 0)), q.get("n", 10)).encode("utf-8"), "text/csv")
         if p == "/api/studio/testdata.csv":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})

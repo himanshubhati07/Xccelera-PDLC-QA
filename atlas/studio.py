@@ -12,11 +12,13 @@ import shutil
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import agentrun
 import agents
 import apiagent
 import pagecheck
+import testdatagen
 import atlas as atlas_mod
 import brain
 import discover
@@ -820,10 +822,21 @@ def _hooks(cid):
             td_created(cid, "file made", name, f"sample .{fmt} file for “{label}” (on this computer; it was added to the site only if the test uploaded it)", run_id=state(cid)["run"].get("id", ""))
             say(cid, f"I made a small sample .{fmt} file for “{label}” myself.", "text")
             return str(folder / name)
-        say(cid, f"I need a real file for “{label}”" + (f" (.{fmt})" if fmt else "") + ". I cannot make this type myself. Upload one, or skip this test.", "need_file",
+        tf = API.cdir(cid) / "testfiles"
+        have = sorted(tf.glob(f"*.{fmt}")) if fmt and tf.exists() else []
+        if have:
+            say(cid, f"I used the .{fmt} file you gave me earlier ({have[0].name}) for “{label}”.", "text")
+            return str(have[0])
+        say(cid, f"I need a real file for “{label}”" + (f" (.{fmt})" if fmt else "") + ". I cannot make this type myself. Upload one, or skip this test. I keep it and reuse it next time.", "need_file",
             label=label, buttons=[btn("Skip this test", "skip")])
         cmd = _wait(cid)
         if cmd.get("cmd") == "file":
+            try:
+                tf.mkdir(exist_ok=True)
+                src = Path(cmd["path"])
+                shutil.copy(src, tf / src.name)
+            except Exception:                                      # noqa: BLE001
+                pass
             return cmd["path"]
         return None
 
@@ -1464,6 +1477,20 @@ def td_vars(steps, vals):
     def sub(x):
         return re.sub(r"\{\{\s*([^}]+?)\s*\}\}", lambda m: vals.get(m.group(1), m.group(0)), x) if isinstance(x, str) else x
     return [{k: sub(v) for k, v in st.items()} for st in steps]
+
+
+def td_generate(cid, n=10):
+    """Generated good/bad values and sample records for every form found, plus what the tester still has to provide."""
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    forms = testdatagen.forms_of(d)
+    tf = API.cdir(cid) / "testfiles"
+    have = sorted({f.suffix.lstrip(".").lower() for f in tf.glob("*")}) if tf.exists() else []
+    return {"forms": testdatagen.dataset(forms, max(1, min(int(n or 10), 50))), "missing": testdatagen.missing(forms, [v["key"] for v in td_of(cid)["values"]], have), "have_files": have}
+
+
+def td_records_csv(cid, idx, n=10):
+    g = td_generate(cid, n)["forms"]
+    return testdatagen.records_csv(g[idx]) if 0 <= idx < len(g) else ""
 
 
 def td_created(cid, kind, name, note="", item="", run_id=""):
