@@ -182,20 +182,47 @@ DOCUMENTS (the user guide is the main source; the others add detail):
 Write the test plan as JSON:
 {{"summary": "2-3 plain sentences: what this product does and who uses it",
  "scenarios": [   // at most {FLOWS_MAX}; the user journeys and screens the documents promise, in the order a user meets them
-   {{"id": "S1", "title": "short plain title", "area": "tab or section name", "promise": "the sentence or feature in the documents this checks (short)", "writes": false,
+   {{"id": "S1", "title": "short plain title", "area": "tab or section name = the module", "promise": "the sentence or feature in the documents this checks (short)", "writes": false,
+     "priority": "P0 (login, data loss, security) | P1 (core flow) | P2 (normal) | P3 (cosmetic)", "preconditions": "what must be true before (logged in as ..., a tender exists ...)",
+     "test_data": "data used, or none", "expected": "the expected result in one plain sentence",
      "steps": [ {{"do":"goto","value":"/path from the SITE MAP"}}, {{"do":"click","target":"visible label"}}, {{"do":"expect_text","value":"text a user would see"}} ]}} ],
+ "gaps": ["important things the documents describe that you did NOT write a scenario for (one short line each, at most 8)"],
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
 {STEPS_HELP}"""
 
 
-def _items_from_brief(brief, prefix=""):
+def steps_text(steps):
+    """The steps as a tester would read them."""
     out = []
+    for x in steps:
+        d, t, v = x.get("do"), x.get("target"), x.get("value")
+        out.append({"goto": f"Open the page {v}", "click": f"Click “{t or v}”", "fill": f"Type “{v}” into {t}", "press": f"Press {v}", "expect_text": f"Check that “{v}” is shown",
+                    "expect_no_text": f"Check that “{v}” is NOT shown", "expect_url": f"Check that the address contains {v}", "expect_visible": f"Check that “{t or v}” is visible",
+                    "upload": f"Add a {x.get('file') or ''} file to “{t}”", "wait": f"Wait {v} seconds"}.get(d, f"{d} {t or v or ''}".strip()))
+    return out
+
+
+def _module_code(name):
+    w = re.sub(r"[^A-Za-z0-9 ]", "", name or "GEN").split()
+    return ("".join(x[0] for x in w[:3]) if len(w) > 1 else (w[0][:3] if w else "GEN")).upper()
+
+
+def _items_from_brief(brief, prefix=""):
+    out, counters = [], {}
     for i, sc in enumerate((brief or {}).get("scenarios", [])[:FLOWS_MAX]):
         steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do")]
-        if steps:
-            out.append({"id": f"{prefix}{sc.get('id') or 'S' + str(i + 1)}", "type": "flow", "title": sc.get("title") or "Scenario", "area": sc.get("area", ""),
-                        "promise": sc.get("promise", ""), "writes": bool(sc.get("writes")), "steps": steps, "new": bool(prefix)})
+        if not steps:
+            continue
+        mod = sc.get("area") or "General"
+        code = _module_code(mod)
+        counters[code] = counters.get(code, 0) + 1
+        pr = str(sc.get("priority") or "P2")[:2].upper()
+        out.append({"id": f"{prefix}{sc.get('id') or 'S' + str(i + 1)}", "tc": f"{'NEW-' if prefix else ''}TC-{code}-{counters[code]:03d}", "type": "flow",
+                    "title": sc.get("title") or "Scenario", "area": mod, "promise": sc.get("promise", ""), "writes": bool(sc.get("writes")), "steps": steps,
+                    "priority": pr if pr in ("P0", "P1", "P2", "P3") else "P2", "preconditions": sc.get("preconditions") or "Logged in with the test account",
+                    "test_data": sc.get("test_data") or "none", "expected": sc.get("expected") or sc.get("promise") or "The checks in the last steps pass",
+                    "steps_text": steps_text(steps), "new": bool(prefix)})
     return out
 
 
@@ -253,6 +280,7 @@ def _suite_card(cid, suite, brief):
         lines=([brief["summary"]] if brief and brief.get("summary") else [])
         + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios, {n['agent']} agent chat test, {n['workflow']} staged workflow"]
         + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:40]
+        + ([f"Not covered yet (from the documents): {g}" for g in (brief or {}).get("gaps", [])[:8]] if brief else [])
         + ["You can start everything, or tell me what to test, for example: “test the Rules tab” or “check the new features”."],
         buttons=[btn("Start testing everything", "run", "pri"), btn("Rebuild the suite", "build")])
 
@@ -411,7 +439,7 @@ def _exec_flow(cid, item, ctx, progress):
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], item["steps"], progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
-    out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"],
+    out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {},
            "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")}
     if not r["ok"] and any("no file was given" in x.get("detail", "") for x in r["steps"]) and not r["api_errors"]:
         out["status"], out["summary"] = "skipped", "needs a file you did not provide"
@@ -524,7 +552,14 @@ def _flow_issue(cid, item, res):
         lines.insert(0, f"{VERDICT.get(dg.get('verdict'), 'Not sure')}: {dg.get('plain', '')}")
         if dg.get("for_developer"):
             lines.append("For the developer: " + dg["for_developer"])
-    _issue(cid, item, f"Problem in: {item['title']}", lines)
+    _issue(cid, item, f"Problem in: {item['title']}", lines + _bug_lines(res))
+
+
+def _bug_lines(res):
+    out = []
+    for bid, new in res.get("bugs", []):
+        out.append(f"Saved as {bid} with screenshot and console/network evidence" if new else f"Same root cause as {bid}: added to it instead of a duplicate")
+    return out
 
 
 def _announce(cid, item, i, n):
@@ -602,11 +637,21 @@ def run_suite(cid, progress, only=None):
             if res["status"] == "failed":
                 run["state"] = "paused"
                 save(cid)
+                saved = []
+                try:
+                    if item["type"] == "flow":
+                        b = record_flow_bug(cid, item, res, rid)
+                        saved = [b] if b else []
+                    elif item["type"] == "api" and res.get("cards"):
+                        saved = [x for x in record_api_bugs(cid, item, res["cards"], rid, c["url"])]
+                except Exception:                                         # noqa: BLE001
+                    saved = []
+                res["bugs"] = [(b["id"], new) for b, new in saved]
                 if item["type"] == "flow":
                     _flow_issue(cid, item, res)
                 else:
                     extra = [btn("Open the full report", "open_report", batch=res["batch"])] if res.get("batch") else []
-                    _issue(cid, item, f"Problem in: {item['title']}", _card_lines(res) or [res.get("error") or res["summary"]],
+                    _issue(cid, item, f"Problem in: {item['title']}", (_card_lines(res) or [res.get("error") or res["summary"]]) + _bug_lines(res),
                            [btn("Continue", "continue", "pri"), btn("Run this again", "retry"), btn("Skip it", "skip")] + extra + [btn("Stop the run", "stop", "bad")])
                 while True:
                     k = _wait(cid).get("cmd")
@@ -637,6 +682,91 @@ def run_suite(cid, progress, only=None):
         buttons=[btn("Test everything again", "run"), btn("Is anything new on the site?", "check_changes")])
     save(cid)
     return {"ok": ok, "failed": bad}
+
+
+# ------------------------------------------------------------------ bugs (evidence-based, grouped by root cause)
+SEVERITY = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
+
+
+def _bugs_file(cid):
+    return API.cdir(cid) / "bugs.json"
+
+
+def bugs_of(cid):
+    return load_json(_bugs_file(cid), [])
+
+
+def _evidence_dir(cid):
+    d = API.cdir(cid) / "evidence"
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def _tc_steps(item, upto=None):
+    st = item.get("steps_text") or steps_text(item.get("steps", []))
+    return st[:upto] if upto else st
+
+
+def _record(cid, item, run_id, key, title, module, feature, severity, steps, expected, actual, cause, evidence=None, shot=None, owner=""):
+    """Save one bug. The same root cause (same `key`) in one project becomes ONE bug with several affected test cases."""
+    with LOCK:
+        bugs = bugs_of(cid)
+        hit = next((b for b in bugs if b["key"] == key and b["status"] == "open"), None)
+        tc = item.get("tc") or item["id"]
+        if hit:
+            if tc not in hit["affected"]:
+                hit["affected"].append(tc)
+            hit["last_seen"] = int(time.time())
+            hit["runs"] = sorted(set(hit.get("runs", []) + [run_id]))
+            save_json(_bugs_file(cid), bugs)
+            return hit, False
+        bid = f"BUG-{len(bugs) + 1:03d}"
+        b = {"id": bid, "key": key, "title": title, "module": module, "feature": feature, "severity": severity, "priority": {"Critical": "P0", "High": "P1", "Medium": "P2", "Low": "P3"}.get(severity, "P2"),
+             "steps": steps, "expected": expected, "actual": actual, "suspected_cause": cause, "owner": owner, "evidence": evidence or {}, "affected": [tc], "item": item["id"], "runs": [run_id],
+             "status": "open", "first_seen": int(time.time()), "last_seen": int(time.time()), "screenshot": ""}
+        if shot:
+            fn = f"{bid}.jpg"
+            (_evidence_dir(cid) / fn).write_bytes(shot)
+            b["screenshot"] = fn
+        bugs.append(b)
+        save_json(_bugs_file(cid), bugs)
+        return b, True
+
+
+def record_flow_bug(cid, item, res, run_id):
+    ev = res.get("evidence") or {}
+    f = next((x for x in res["steps"] if x["status"] == "failed"), None)
+    api = (res.get("api_errors") or [None])[0]
+    dg = res.get("diagnosis") or {}
+    if api:
+        key = f"api:{api['method']} {api['path']} {api['status']}"
+        title = f"{api['method']} {api['path']} answers {api['status']} (seen while testing “{item['title']}”)"
+        sev, cause = "High", "The server crashed on this call; check the server log for this request."
+    elif f:
+        key = f"ui:{item.get('area', '')}:{f['do']}:{(f.get('target') or f.get('value') or '')[:40]}"
+        title = f"{item['title']}: step {f['n']} failed ({f['do']} {f.get('target') or f.get('value') or ''})"
+        sev, cause = ("High" if dg.get("verdict") == "product_bug" else "Medium"), dg.get("for_developer") or "A screen element or text promised by the documents is missing."
+    else:
+        return None
+    actual = (f["detail"] if f else f"HTTP {api['status']}") + (f". The page offered: {', '.join(f.get('hint', {}).get('buttons', [])[:6])}" if f and f.get("hint") else "")
+    steps = _tc_steps(item, f["n"] if f else None)
+    evd = {"url": ev.get("url", ""), "console": ev.get("console", []), "network": ev.get("network", [])}
+    return _record(cid, item, run_id, key, title, item.get("area", ""), item["title"], sev, steps, item.get("expected") or item.get("promise") or "The step works",
+                   actual, cause, evd, ev.get("screenshot"), "Developer (screen/feature)")
+
+
+def record_api_bugs(cid, item, cards, run_id, base):
+    out = []
+    for x in cards:
+        w, dev = x["where"], x["developer"]
+        key = f"api:{x['key']}:{w.get('endpoint', '')}"
+        sev = "Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High")
+        steps = ["Sign in as the test admin" if "AUTH" not in x["key"] else "Do not sign in", f"Send GET {base}{dev.get('path') or ''}", "Compare the reply with the expected result"]
+        b = _record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, steps, "A clean, correct answer without internal details",
+                    f"HTTP {dev.get('http')}: {dev.get('detail')}", "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
+                    None, x["owner"])
+        out.append(b)
+    return out
 
 
 # ------------------------------------------------------------------ understanding the tester
@@ -835,12 +965,59 @@ def project_card(c):
                                      "passed": sum(1 for x in runs[0].get("results", []) if x["status"] == "passed"), "failed": sum(1 for x in runs[0].get("results", []) if x["status"] == "failed")} if runs else None}
 
 
+def _api_cases(cid, item):
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    if not d:
+        return []
+    tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
+    want = set(item.get("cases", []))
+    return [x for x in testgen.make_cases(tabs) if x["id"] in want]
+
+
+def structured(cid, with_api=True):
+    """Every test case with the fields a QA team expects: ID, module, scenario, preconditions, steps, expected result, priority, test data."""
+    rows = []
+    for it in state(cid)["suite"]:
+        if it["type"] == "flow":
+            rows.append({"id": it.get("tc") or it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": it.get("preconditions", ""),
+                         "steps": it.get("steps_text") or steps_text(it.get("steps", [])), "expected": it.get("expected", ""), "priority": it.get("priority", "P2"),
+                         "test_data": it.get("test_data", ""), "kind": "Browser scenario", "new": bool(it.get("new"))})
+        elif it["type"] == "api" and with_api:
+            for x in _api_cases(cid, it):
+                rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Test account exists" if x["check"] != "AUTH" else "Not signed in",
+                             "steps": x["steps"], "expected": x["expected"], "priority": x["priority"], "test_data": x.get("path") or "none", "kind": "API check", "new": bool(it.get("new"))})
+        else:
+            rows.append({"id": it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": "Approval to run agent tests" if it["type"] in ("agent", "workflow") else "",
+                         "steps": ["Send the prepared prompts / run the stages and watch the answers"], "expected": "No errors, sensible answers, tokens counted", "priority": "P1",
+                         "test_data": "sample files / prompts made by Atlas", "kind": "Agent test", "new": bool(it.get("new"))})
+    return rows
+
+
+def export_csv(cid):
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Test Case ID", "Module", "Test Scenario", "Preconditions", "Test Steps", "Expected Result", "Priority", "Test Data", "Type", "Last result"])
+    ls = last_status(cid)
+    for r in structured(cid):
+        w.writerow([r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"],
+                    (ls.get(r["item"]) or {}).get("status", "not run")])
+    return "\ufeff" + out.getvalue()
+
+
 def suite_view(cid):
     s = state(cid)
     ls = last_status(cid)
-    return {"items": [{"id": i["id"], "type": i["type"], "title": i["title"], "area": i.get("area", ""), "promise": i.get("promise", ""), "writes": bool(i.get("writes")), "new": bool(i.get("new")),
-                       "steps": len(i.get("steps", [])), "checks": i.get("n", 0), "last": ls.get(i["id"])} for i in s["suite"]],
-            "docs": [{"name": d["name"], "kind": d.get("kind", "other"), "chars": len(d.get("text", ""))} for d in docs_of(cid)], "summary": (s.get("brief") or {}).get("summary", "")}
+    items = []
+    for i in s["suite"]:
+        row = {"id": i["id"], "tc": i.get("tc", ""), "type": i["type"], "title": i["title"], "area": i.get("area", ""), "promise": i.get("promise", ""), "writes": bool(i.get("writes")),
+               "new": bool(i.get("new")), "steps": len(i.get("steps", [])), "checks": i.get("n", 0), "priority": i.get("priority", ""), "last": ls.get(i["id"])}
+        if i["type"] == "flow":
+            row["detail"] = {"preconditions": i.get("preconditions", ""), "test_data": i.get("test_data", ""), "expected": i.get("expected", ""), "steps": i.get("steps_text") or steps_text(i.get("steps", []))}
+        items.append(row)
+    return {"items": items, "docs": [{"name": d["name"], "kind": d.get("kind", "other"), "chars": len(d.get("text", ""))} for d in docs_of(cid)],
+            "summary": (s.get("brief") or {}).get("summary", ""), "gaps": (s.get("brief") or {}).get("gaps", []), "cases": len(structured(cid))}
 
 
 def forget(cid):
@@ -851,3 +1028,18 @@ def forget(cid):
         ST.pop(cid, None)
         CMDS.pop(cid, None)
     shutil.rmtree(DATA / cid, ignore_errors=True)
+
+
+def bugs_csv(cid):
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Bug ID", "Title", "Module", "Feature", "Severity", "Priority", "Status", "Steps to reproduce", "Expected result", "Actual result", "Suspected cause", "Owner",
+                "Affected test cases", "Console errors", "Network errors", "Screenshot"])
+    for b in bugs_of(cid):
+        ev = b.get("evidence", {})
+        w.writerow([b["id"], b["title"], b["module"], b["feature"], b["severity"], b["priority"], b["status"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(b["steps"])), b["expected"], b["actual"],
+                    b["suspected_cause"], b["owner"], ", ".join(b["affected"]), " | ".join(ev.get("console", [])),
+                    " | ".join(f"{n.get('method', '')} {n.get('path', '')} {n.get('status', '')}" for n in ev.get("network", [])), b.get("screenshot", "")])
+    return "\ufeff" + out.getvalue()

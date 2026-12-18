@@ -169,18 +169,41 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
 
 
 def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
-    """Run the steps until one fails. Returns a result dict; the browser page stays open for the caller."""
+    """Run the steps until one fails. Returns a result dict with the evidence a bug report needs; the browser page stays open for the caller."""
     origin = host_of(base)
-    bad = []
+    bad, net, console = [], [], []
 
     def on_resp(r):
         try:
-            if r.status >= 500 and host_of(r.url) == origin and r.request.resource_type in ("fetch", "xhr"):
-                bad.append({"method": r.request.method, "path": urlparse(r.url).path, "status": r.status})
+            if host_of(r.url) == origin and r.request.resource_type in ("fetch", "xhr"):
+                if r.status >= 500:
+                    bad.append({"method": r.request.method, "path": urlparse(r.url).path, "status": r.status})
+                if r.status >= 400:
+                    net.append({"method": r.request.method, "path": urlparse(r.url).path, "status": r.status})
+        except Exception:
+            pass
+
+    def on_console(m):
+        try:
+            if m.type == "error":
+                console.append(m.text[:300])
+        except Exception:
+            pass
+
+    def on_pageerror(e):
+        console.append(("Uncaught: " + str(e))[:300])
+
+    def on_reqfail(r):
+        try:
+            if host_of(r.url) == origin and r.resource_type in ("fetch", "xhr"):
+                net.append({"method": r.method, "path": urlparse(r.url).path, "status": 0, "failure": str(r.failure)[:120]})
         except Exception:
             pass
     page.on("response", on_resp)
-    out, ok = [], True
+    page.on("console", on_console)
+    page.on("pageerror", on_pageerror)
+    page.on("requestfailed", on_reqfail)
+    out, ok, evidence = [], True, {}
     for i, st in enumerate(steps):
         t0 = time.time()
         try:
@@ -191,17 +214,24 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
         out.append(rec)
         if progress:
             progress.emit({"kind": "step", "n": i + 1, "of": len(steps), "do": st.get("do"), "target": st.get("target") or st.get("value") or "", "status": status, "detail": detail})
-        if shot:
-            try:
-                shot(page.screenshot(type="jpeg", quality=55), f"step {i + 1}: {st.get('do')}")
-            except Exception:
-                pass
+        jpeg = None
+        try:
+            jpeg = page.screenshot(type="jpeg", quality=55)
+        except Exception:
+            pass
+        if shot and jpeg:
+            shot(jpeg, f"step {i + 1}: {st.get('do')}")
         if status == "failed":
             ok = False
             rec["hint"] = page_hint(page)
+            evidence = {"screenshot": jpeg, "url": page.url, "failed_step": i + 1}
             break
-    try:
-        page.remove_listener("response", on_resp)
-    except Exception:
-        pass
-    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6]}
+    for ev, fn in (("response", on_resp), ("console", on_console), ("pageerror", on_pageerror), ("requestfailed", on_reqfail)):
+        try:
+            page.remove_listener(ev, fn)
+        except Exception:
+            pass
+    evidence.update(console=console[:8], network=net[:10])
+    if not ok and "screenshot" not in evidence:
+        evidence["screenshot"] = None
+    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence}

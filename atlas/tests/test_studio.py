@@ -83,3 +83,42 @@ def test_writes_files_and_approvals_follow_the_tester(tmp_path):
     assert [x["status"] for x in ro["steps"]][1:3] == ["skipped", "skipped"], "read-only: no upload and no run button"
     assert [x["status"] for x in rw["steps"]][1:3] == ["passed", "passed"] and asked[0][:2] == ("file", "Drawings")
     assert ("gate", "Approve Gate 1") in asked and rw["steps"][5]["status"] == "skipped", "an approval is always the tester's decision"
+
+
+def test_scenarios_become_structured_test_cases():
+    import studio
+    brief = {"scenarios": [{"id": "S1", "title": "Rules tabs", "area": "Rules and standards", "promise": "Six tabs are listed", "priority": "p1", "preconditions": "Signed in as admin",
+                            "test_data": "none", "expected": "Six tabs are visible",
+                            "steps": [{"do": "goto", "value": "/knowledge/rules"}, {"do": "click", "target": "Engineering rules"}, {"do": "expect_text", "value": "Rules"}]},
+                           {"id": "S2", "title": "Second", "area": "Rules and standards", "steps": [{"do": "goto", "value": "/x"}]},
+                           {"id": "S3", "title": "No steps", "steps": []}]}
+    items = studio._items_from_brief(brief)
+    assert [i["tc"] for i in items] == ["TC-RAS-001", "TC-RAS-002"], "ids are per module and numbered"
+    a = items[0]
+    assert a["priority"] == "P1" and a["preconditions"] == "Signed in as admin" and a["expected"] == "Six tabs are visible"
+    assert a["steps_text"] == ["Open the page /knowledge/rules", "Click “Engineering rules”", "Check that “Rules” is shown"]
+    b = items[1]
+    assert b["priority"] == "P2" and b["preconditions"] and b["test_data"] == "none", "missing fields get sensible defaults"
+    assert studio._items_from_brief(brief, "NEW-")[0]["tc"] == "NEW-TC-RAS-001"
+
+
+def test_same_root_cause_becomes_one_bug_with_evidence(tmp_path):
+    import types
+    import studio
+    studio.API = types.SimpleNamespace(cdir=lambda cid: tmp_path)
+    item1 = {"id": "api-a", "tc": "TC-AAA-001", "title": "Tab A"}
+    item2 = {"id": "api-b", "tc": "TC-BBB-001", "title": "Tab B"}
+    card = {"key": "BAD", "tester": "Asking for limit=-1 crashes the server", "owner": "Developer (backend)", "class": "product bug", "causes": ["no check on limit"],
+            "where": {"tab": "Billing", "feature": "Invoices", "endpoint": "/api/invoices"}, "developer": {"path": "/api/invoices?limit=-1", "http": 500, "detail": "Internal Server Error", "response": "trace"}}
+    b1 = studio.record_api_bugs(tmp_path.name, item1, [card], "run1", "https://x.test")[0]
+    b2 = studio.record_api_bugs(tmp_path.name, item2, [card], "run1", "https://x.test")[0]
+    assert b1[1] is True and b2[1] is False, "second hit joins the first bug"
+    bugs = studio.bugs_of(tmp_path.name)
+    assert len(bugs) == 1 and bugs[0]["id"] == "BUG-001" and bugs[0]["affected"] == ["TC-AAA-001", "TC-BBB-001"]
+    assert bugs[0]["severity"] == "High" and bugs[0]["steps"] and bugs[0]["expected"] and "500" in bugs[0]["actual"]
+    res = {"status": "failed", "steps": [{"n": 1, "do": "goto", "status": "passed", "detail": "ok"}, {"n": 2, "do": "click", "target": "Save", "status": "failed", "detail": "no such button"}],
+           "api_errors": [], "evidence": {"url": "https://x.test/p", "console": ["TypeError: x is undefined"], "network": [{"method": "GET", "path": "/api/p", "status": 404}], "screenshot": b"\xff\xd8jpeg"}}
+    item3 = {"id": "flow-1", "tc": "TC-FLW-001", "title": "Save works", "area": "Forms", "steps_text": ["Open /p", "Click Save"], "expected": "Saved"}
+    b3, new = studio.record_flow_bug(tmp_path.name, item3, res, "run1")
+    assert new and b3["id"] == "BUG-002" and b3["evidence"]["console"] and (tmp_path / "evidence" / "BUG-002.jpg").read_bytes() == b"\xff\xd8jpeg"
+    assert "BUG-002" in studio.bugs_csv(tmp_path.name) and "TC-AAA-001, TC-BBB-001" in studio.bugs_csv(tmp_path.name)

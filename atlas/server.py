@@ -240,6 +240,25 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.suite_view(q["id"]))
+        if p == "/api/studio/cases":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.structured(q["id"], with_api=q.get("api", "1") != "0"))
+        if p == "/api/studio/export.csv":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.export_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/bugs":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.bugs_of(q["id"]))
+        if p == "/api/studio/bugs.csv":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.bugs_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/evidence":
+            f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
+            return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no screenshot"})
         if p == "/api/studio/runs":
             f = cdir(q.get("id", "x")) / "studio_runs"
             return self.send(200, sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: -r.get("started", 0)) if f.exists() else [])
