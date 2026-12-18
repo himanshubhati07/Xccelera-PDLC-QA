@@ -117,3 +117,20 @@ def test_exploratory_session_notes_and_summary(tmp_path, monkeypatch):
         pass
     r = studio.session_summary(cid, sid)
     assert r["by"] == "template" and r["bugs"][0]["title"] == "Due date accepts 31/31/2030" and r["cases"][0]["scenario"].startswith("what if the client name")
+
+
+def test_release_readiness_names_blockers_and_the_report_has_every_section(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio.brain, "available", lambda: False)
+    cid = _p(tmp_path)
+    r = studio.release_readiness(cid)
+    assert r["verdict"] == "not_ready" and any(c["name"] == "Automatic tests were run" and c["blocker"] for c in r["checks"])
+    item = {"id": "f1", "type": "flow", "title": "Team page", "area": "Team", "steps": []}
+    studio._record(cid, item, "r1", "k1", "Save does nothing", "Team", "m", "Critical", ["Open"], "ok", "nothing", "x", None, None, "")
+    studio.manual_do(cid, "result", {"case": "TC-TEAM-001", "status": "fail", "comment": "x"})
+    r = studio.release_readiness(cid)
+    names = {c["name"]: c for c in r["checks"]}
+    assert names["No open Critical bug"]["status"] == "fail" and names["No failed manual test"]["status"] == "fail" and r["blockers"] >= 3
+    html = studio.report_html(cid)
+    for h in ("Release readiness: NOT READY", "Manual testing", "Requirements", "AI testing", "Open bugs (1)"):
+        assert h in html
+    assert studio.aieval.cites("According to the user guide, 25 cameras.", "ai: guide.pdf") and not studio.aieval.cites("25 cameras.", "ai: guide.pdf")

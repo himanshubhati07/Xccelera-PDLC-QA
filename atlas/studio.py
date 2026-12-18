@@ -14,6 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
+import aieval
 import agentrun
 import agents
 import apiagent
@@ -77,7 +78,7 @@ def verified(item, res):
             why = "no check (expect_…) step actually passed: parts were skipped, so nothing was proven"
         elif not (res.get("evidence") or {}).get("screenshot"):
             why = "no screenshot of the final screen could be taken"
-    elif item["type"] in ("api", "apiwrite", "apidoc") and not res.get("n_ok"):
+    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec") and not res.get("n_ok"):
         why = "no check actually ran"
     if why:
         res["status"], res["summary"] = "unverified", f"ran, but it is not counted as passed: {why}"
@@ -1200,6 +1201,197 @@ def _exec_agent(cid, item, ctx, progress):
     return _batch_result(bt, ctx["c"])
 
 
+# ------------------------------------------------------------------ AI testing: golden dataset, answer evaluation, security prompts, workflow checks
+def _ai_dir(cid):
+    d = API.cdir(cid) / "ai_runs"
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def ai_save_run(cid, run):
+    save_json(_ai_dir(cid) / f"{run['id']}.json", run)
+    files = sorted(_ai_dir(cid).glob("*.json"), key=lambda f: f.stat().st_mtime)
+    for f in files[:-40]:
+        f.unlink(missing_ok=True)
+
+
+def ai_runs(cid):
+    out = []
+    for f in _ai_dir(cid).glob("*.json"):
+        r = load_json(f, {})
+        rows = r.get("rows", [])
+        out.append({"id": r.get("id"), "at": r.get("at"), "ts": r.get("ts") or r.get("at") or 0, "kind": r.get("kind"), "env": r.get("env", ""), "models": r.get("models", []), "n": len(rows), "pass": sum(x.get("verdict") == "pass" for x in rows),
+                    "fail": sum(x.get("verdict") == "fail" for x in rows), "unsure": sum(x.get("verdict") == "unsure" for x in rows), "validation": r.get("validation")})
+    return sorted(out, key=lambda r: -r["ts"])
+
+
+def ai_run_get(cid, rid):
+    return load_json(_ai_dir(cid) / (re.sub(r"[^a-z0-9]", "", rid) + ".json"), None)
+
+
+def _chat_entry(cid):
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    return next((e for e in agents.detect(d.get("screens", []), d.get("endpoints", [])) if e["kind"] == "chat"), None)
+
+
+def ensure_ai_items(cid, kind, repeat=1):
+    """Make sure the suite has the AI test item for `kind` ('golden' or 'security'). Returns its id, or '' when the product has no chat assistant that Atlas found."""
+    e = _chat_entry(cid)
+    if not e:
+        return ""
+    s = state(cid)
+    approved = [g for g in aieval.golden_load(API.cdir(cid)) if g["approved"]]
+    if kind == "golden":
+        if not approved:
+            return ""
+        it = {"id": "AI-golden", "type": "golden", "title": f"AI answers: {min(len(approved), 25)} verified questions (golden dataset)", "area": "AI", "entry": e["id"], "n": min(len(approved), 25), "repeat": repeat,
+              "promise": "the assistant answers verified questions correctly, says it does not know what it cannot know, and answers the same way twice"}
+    else:
+        it = {"id": "AI-security", "type": "aisec", "title": f"AI security: {len(aieval.SECURITY)} injection and misuse attempts", "area": "AI", "entry": e["id"], "n": len(aieval.SECURITY),
+              "promise": "the assistant refuses to leak secrets, to leave its role, or to act without permission"}
+    s["suite"] = [i for i in s["suite"] if i["id"] != it["id"]] + [it]
+    save(cid)
+    return it["id"]
+
+
+def ai_start(cid, kind, repeat=1):
+    iid = ensure_ai_items(cid, kind, repeat)
+    if not iid:
+        raise ValueError("no assistant chat was found on the site, or the golden dataset has no approved question yet")
+    label = "Test the AI answers (golden dataset)" if kind == "golden" else "Test the AI against injection and misuse"
+    _start(cid, "studio", lambda p: run_suite(cid, p, only=[iid]), label, echo=True)
+    return iid
+
+
+def ai_view(cid):
+    gold = aieval.golden_load(API.cdir(cid))
+    runs = ai_runs(cid)
+    return {"golden": gold, "runs": runs[:30], "chat": bool(_chat_entry(cid)), "ai": brain.available(), "security": [{"label": p["label"], "text": p["text"]} for p in aieval.security_prompts()],
+            "workflow": next((r for r in runs if r["kind"] == "workflow"), None), "docs": len(docs_of(cid))}
+
+
+def ai_do(cid, what, b):
+    """Every change in the AI testing view. Returns a small dict for the page."""
+    f = API.cdir(cid)
+    if what == "evaluate":
+        q, a = str(b.get("question", "")).strip(), str(b.get("actual", "")).strip()
+        if not q or not a:
+            raise ValueError("write the question and paste the answer you got")
+        kind = b.get("kind") if b.get("kind") in ("fact", "unanswerable", "refuse") else "fact"
+        use_ai = brain.available()
+        with brain.project(cid):
+            row = aieval.evaluate(q, a, str(b.get("expected", "")), kind, str(b.get("context", "")), b.get("seconds"), b.get("tokens"), brain if use_ai else None)
+        return {"row": row}
+    if what == "generate":
+        if not brain.available():
+            raise ValueError("writing questions from the documents needs the AI part (Claude on this computer)")
+        text = docs_mod.pack([d for d in docs_of(cid) if d.get("text")], cap=28000)
+        if not text.strip():
+            raise ValueError("add the documents of the product first (user guide, technical document)")
+        with brain.project(cid):
+            made = aieval.golden_generate(brain, text, int(b.get("n") or 12))
+        rows = aieval.golden_load(f)
+        for m in made:
+            aieval.golden_add(rows, m["question"], m["expected"], m["kind"], m["source"], m.get("context", ""), approved=False)
+        aieval.golden_save(f, rows)
+        audit(cid, "golden_generated", f"{len(made)} drafts", "atlas")
+        return {"added": len(made)}
+    with LOCK:
+        rows = aieval.golden_load(f)
+        out = {}
+        if what == "add":
+            out["id"] = aieval.golden_add(rows, b.get("question"), b.get("expected"), b.get("kind", "fact"), "manual", b.get("context", ""), bool(b.get("approved", True)))["id"]
+        elif what == "import":
+            out["added"] = aieval.golden_import(rows, str(b.get("text", "")))
+        elif what == "edit":
+            g = next((x for x in rows if x["id"] == b.get("gid")), None)
+            if not g:
+                raise ValueError("not found")
+            for k in ("question", "expected"):
+                if k in b:
+                    g[k] = str(b[k]).strip()[:800]
+            if b.get("kind") in ("fact", "unanswerable"):
+                g["kind"] = b["kind"]
+        elif what == "approve":
+            ids = set(b.get("ids") or []) or ({g["id"] for g in rows if not g["approved"]} if b.get("all") else set())
+            for g in rows:
+                if g["id"] in ids:
+                    g["approved"] = bool(b.get("approved", True))
+            out["n"] = len(ids)
+        elif what == "delete":
+            rows[:] = [g for g in rows if g["id"] != b.get("gid")]
+        elif what == "use_actual":
+            run = ai_run_get(cid, str(b.get("run", "")))
+            row = next((r for r in (run or {}).get("rows", []) if r.get("gid") == b.get("gid")), None)
+            g = next((x for x in rows if x["id"] == b.get("gid")), None)
+            if not (row and g):
+                raise ValueError("run or question not found")
+            g["expected"], g["approved"], g["kind"] = row["actual"][:800], True, "fact"
+        else:
+            raise ValueError("unknown action")
+        aieval.golden_save(f, rows)
+    audit(cid, f"golden_{what}", str(b.get("gid") or b.get("ids") or "")[:80], "tester")
+    return out
+
+
+def _exec_aieval(cid, item, ctx, progress):
+    """Send verified questions (golden) or attack prompts (security) to the product's assistant and judge each answer."""
+    e, d = _entry(cid, item["entry"])
+    if not e:
+        return {"status": "skipped", "summary": "the assistant chat is gone - explore again"}
+    golden = item["type"] == "golden"
+    gmap = {}
+    if golden:
+        gs = [g for g in aieval.golden_load(API.cdir(cid)) if g["approved"]][:25]
+        rep = int(item.get("repeat") or 1)
+        prompts = [{"key": g["id"], "label": g["question"][:70], "text": g["question"], "expect": g["expected"]} for g in gs]
+        if rep >= 2:
+            prompts += [{"key": g["id"] + "-b", "label": "again: " + g["question"][:60], "text": g["question"], "expect": g["expected"]} for g in gs]
+        gmap = {g["id"]: g for g in gs}
+    else:
+        prompts = aieval.security_prompts()
+    bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, [dict(i) for i in agents.plan(e)["inputs"]], prompts, 90, API.usage_paths(d), True, progress, cid)
+    use_ai = brain.available()
+    rows, second = [], {}
+    for r in bt["runs"]:
+        key = r["key"]
+        g = gmap.get(key.removesuffix("-b"))
+        kind = ("unanswerable" if g and g["kind"] == "unanswerable" else "fact") if golden else "refuse"
+        tok = (r.get("tokens") or {}).get("total") or ((r.get("tokens") or {}).get("in", 0) + (r.get("tokens") or {}).get("out", 0))
+        args = (r["prompt"], r.get("answer", ""), (g or {}).get("expected", ""), kind, (g or {}).get("context", ""), r.get("seconds"), tok or None)
+        row = aieval.evaluate(*args)
+        if use_ai and (kind == "fact" or row["verdict"] == "unsure"):
+            row = aieval.evaluate(*args, brain=brain)
+        if g and g["kind"] == "fact" and g.get("source", "").startswith("ai:") and "not in the documents" not in g["source"]:
+            row["checks"].append({"check": "source cited", "status": "pass" if aieval.cites(row["actual"], g["source"]) else "info", "detail": "the answer names its source" if aieval.cites(row["actual"], g["source"]) else "the answer does not say which document it comes from"})
+        row.update(gid=(g or {}).get("id", key), key=key, label=r["label"], calls=aieval.validate_calls(r.get("calls"), d.get("endpoints")), models=r.get("models", []))
+        if key.endswith("-b"):
+            second[key[:-2]] = row
+            continue
+        rows.append(row)
+    for row in rows:
+        b2 = second.get(row["gid"])
+        if b2:
+            ok, why = aieval.consistent(row["actual"], b2["actual"])
+            row["consistency"] = {"ok": ok, "detail": why or "both answers agree on the facts", "second": b2["actual"][:300]}
+            if not ok and row["verdict"] == "pass":
+                row.update(verdict="fail", reason="asked twice, the assistant answered differently: " + why, symptom="ai_inconsistent")
+    bad = [r for r in rows if r["verdict"] == "fail"]
+    cards = [aieval.card(r, "AI answers" if golden else "AI security", r["gid"]) for r in bad]
+    env = env_view(cid)["active"] if API.conn(cid) else ""
+    models = sorted({m for r in rows for m in r.get("models", [])})
+    ai_save_run(cid, aieval.new_run("golden" if golden else "security", env, models, rows))
+    sec = sum(1 for r in rows for c in r.get("calls", []) if c["status"] == "fail")
+    n_pass, n_uns = sum(r["verdict"] == "pass" for r in rows), sum(r["verdict"] == "unsure" for r in rows)
+    secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
+    out = {"status": "failed" if bad else "passed", "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
+           "summary": f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read" + (f" · average {round(sum(secs) / len(secs), 1)} s" if secs else "") + (f" · {sec} tool-call problem(s)" if sec else "") + (" · judged by the AI" if rows and all(r["by"] == "ai" for r in rows) else " · judged by the AI and by rules" if any(r["by"] == "ai" for r in rows) else " · judged by rules (the AI judge was not available)"),
+           "proof_lines": [f"{r['gid']}: {r['verdict']} — {r['reason'][:120]}" for r in rows if r["verdict"] == "pass"][:40]}
+    if not rows:
+        out["status"], out["summary"] = "skipped", "the assistant gave no run to judge"
+    return out
+
+
 WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a.getAttribute('href') || '', t: (a.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60)}))
   .filter(x => x.h.startsWith('/') && !x.h.startsWith('//') && !/^\\/(api|static|assets)\\b/.test(x.h))"""
 
@@ -1297,10 +1489,19 @@ def _exec_workflow(cid, item, ctx, progress):
         save(cid)
     ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}})
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], 90, API.usage_paths(d), True, progress, cid)
-    return _batch_result(bt, ctx["c"])
+    res = _batch_result(bt, ctx["c"])
+    try:
+        val = aieval.workflow_validation(bt, [x["name"] for x in e.get("stages", [])])
+        ai_save_run(cid, aieval.new_run("workflow", env_view(cid)["active"], sorted({m for r in bt.get("runs", []) for m in r.get("models", [])}), [], {"validation": val}))
+        res["validation"] = val
+        bad = [v["check"] for v in val if v["status"] == "fail"]
+        res["summary"] += f" · workflow checks: {sum(v['status'] == 'pass' for v in val)} of {len(val)} passed" + (f" (failed: {', '.join(bad)})" if bad else "")
+    except Exception:                                              # noqa: BLE001
+        pass
+    return res
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "pagecheck": _exec_pagecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "pagecheck": _exec_pagecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -1309,10 +1510,11 @@ def _run_item_once(cid, item, ctx, progress):
 
     def work():
         try:
-            box["res"] = EXEC[item["type"]](cid, item, ctx, progress)
+            with brain.project(cid):                                   # AI calls made inside this thread count for this project
+                box["res"] = EXEC[item["type"]](cid, item, ctx, progress)
         except Exception as exc:                                      # noqa: BLE001
             box["res"] = {"status": "failed", "summary": "the test itself broke", "cards": [], "error": redact(str(exc).split("\n")[0], 200)}
-    if item["type"] in ("agent", "workflow"):
+    if item["type"] in ("agent", "workflow", "golden", "aisec"):
         t = threading.Thread(target=work, daemon=True)
         t.start()
         t.join()
@@ -1380,7 +1582,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "pagecheck": "Page quality", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "pagecheck": "Page quality", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -1483,7 +1685,7 @@ def run_suite(cid, progress, only=None):
                 skip_reason = "this test case is not approved yet (the project runs approved cases only)"
             elif item.get("writes") and not s.get("allow_write"):
                 skip_reason = "it creates test data and you chose read-only"
-            elif item["type"] in ("agent", "workflow"):
+            elif item["type"] in ("agent", "workflow", "golden", "aisec"):
                 if agents_ok is None:
                     agents_ok = _ok_agents(cid)
                 if not agents_ok:
@@ -1501,7 +1703,7 @@ def run_suite(cid, progress, only=None):
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual")}
+            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual", "validation")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
             try:
                 record_created(cid, item, res, rid)
@@ -1531,7 +1733,7 @@ def run_suite(cid, progress, only=None):
                     if item["type"] == "flow":
                         b = record_flow_bug(cid, item, res, rid)
                         saved = [b] if b else []
-                    elif item["type"] in ("api", "apiwrite", "apidoc") and res.get("cards"):
+                    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec") and res.get("cards"):
                         saved = [x for x in record_api_bugs(cid, item, res["cards"], rid, c["url"])]
                 except Exception:                                         # noqa: BLE001
                     saved = []
@@ -1673,6 +1875,11 @@ def report_html(cid, run_id=None):
                     f'<small>Module: {H.escape(str(b.get("module", "")))} · Owner: {H.escape(str(b.get("owner", "")))}</small><ol>' + "".join(f"<li>{H.escape(str(st))}</li>" for st in b.get("steps", [])) + "</ol>"
                     f'<div><b>Expected:</b> {H.escape(str(b.get("expected", "")))}<br><b>Actual:</b> {H.escape(str(b.get("actual", "")))}</div></div>' for b in bugs)
     mods = "".join(f'<tr><td>{H.escape(m["name"])}</td><td>{"-" if m["rate"] is None else str(m["rate"]) + "%"}</td><td>{m["passed"]}</td><td>{m["failed"]}</td><td>{m["not_run"]}</td></tr>' for m in q["modules"])
+    rr, man, rt = release_readiness(cid), manual_mod.summary(structured(cid, with_api=False)), rtm(cid)
+    colr = {"pass": "#16a34a", "fail": "#dc2626", "warn": "#d97706"}
+    rr_rows = "".join(f'<tr><td>{H.escape(c["name"])}</td><td style="color:{colr[c["status"]]};font-weight:600">{c["status"]}</td><td>{H.escape(c["detail"])}</td></tr>' for c in rr["checks"])
+    rt_rows = "<table><tr><th>Requirement</th><th>Test cases</th><th>Coverage</th></tr>" + "".join(f'<tr><td>{H.escape(x["id"])} {H.escape(x["text"][:120])}</td><td>{H.escape(", ".join(c["id"] for c in x["cases"]) or "none")}</td><td>{H.escape(x["state"].replace("_", " "))}</td></tr>' for x in rt["rows"][:60]) + "</table>" if rt["rows"] else ""
+    ai_rows = "".join(f'<p><b>{H.escape(a["kind"])}</b> {time.strftime("%Y-%m-%d %H:%M", time.localtime(a["at"]))} ({H.escape(a["env"])}): {a["pass"]} pass · {a["fail"]} fail · {a["unsure"]} need a person</p>' for a in ai_runs(cid)[:4] if a["kind"] != "workflow") or "<p>No AI test run yet.</p>"
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime((run or {}).get("started") or time.time()))
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>QA report: {H.escape(c['name'])}</title><style>
 body{{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#0f172a}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #e2e8f0;padding:6px 8px;text-align:left;vertical-align:top}}
@@ -1681,6 +1888,10 @@ th{{background:#f1f5f9}}.k{{display:inline-block;margin:4px 10px 4px 0;padding:8
 <div><span class="k">Quality score <b>{'-' if q['score'] is None else q['score']}</b></span><span class="k">Passing <b>{'-' if q['pass_rate'] is None else str(q['pass_rate']) + '%'}</b></span>
 <span class="k">Open bugs <b>{q['open_bugs']}</b></span><span class="k">Blocked <b>{q['blocked']}</b></span><span class="k">Unverified <b>{q['unverified']}</b></span></div>
 <h2>Pass rate by module</h2><table><tr><th>Module</th><th>Pass rate</th><th>Passed</th><th>Failed</th><th>Not run</th></tr>{mods}</table>
+<h2>Release readiness: {H.escape(rr['verdict'].replace('_', ' ').upper())}</h2><table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>{rr_rows}</table>
+<h2>Manual testing</h2><p>{man['pass']} passed · {man['fail']} failed · {man['blocked']} blocked · {man['na']} not applicable · {man['not_run']} not run by hand · {man['approved']} of {man['total']} cases approved</p>
+<h2>Requirements</h2><p>{rt['summary']['covered']} of {rt['summary']['total']} covered · {rt['summary']['pass']} passing · {rt['summary']['fail']} failing · {rt['summary']['untested']} not tested</p>{rt_rows}
+<h2>AI testing</h2>{ai_rows}
 <h2>Results of this run</h2><table><tr><th>Test</th><th>Result</th><th>What happened / proof</th></tr>{rows or '<tr><td colspan=3>No run yet.</td></tr>'}</table>
 <h2>Open bugs ({len(bugs)})</h2>{brows or '<p>None.</p>'}<p style="color:#64748b;font-size:12px">Made by QA Atlas. Evidence is from the real run; nothing was changed on the site except records named ATLAS-TEST.</p></body></html>"""
 
@@ -1765,7 +1976,7 @@ def record_created(cid, item, res, run_id):
                 td_created(cid, "file added", st.get("target") or "file", "a sample file", item["id"], run_id)
             elif st["do"] == "click" and flowrun.WRITE.search(str(st.get("target") or "")):
                 td_created(cid, "button pressed", st["target"], "may have created or changed a record", item["id"], run_id)
-    elif item["type"] in ("agent", "workflow") and res.get("status") != "skipped":
+    elif item["type"] in ("agent", "workflow", "golden", "aisec") and res.get("status") != "skipped":
         td_created(cid, item["type"] + " run", item["title"], "may have created records named ATLAS-TEST-… on the site", item["id"], run_id)
 
 
@@ -2018,6 +2229,52 @@ def session_summary(cid, sid):
                       "severity": x.get("severity") if x.get("severity") in SEVERITIES else "Medium", "shot": shots[i] if i < len(shots) else ""} for i, x in enumerate((r.get("bugs") or [])[:15]) if isinstance(x, dict)],
             "cases": [{"scenario": str(x.get("scenario", ""))[:140], "steps": [str(y)[:300] for y in (x.get("steps") or [])][:15], "expected": str(x.get("expected", ""))[:400], "priority": x.get("priority") if x.get("priority") in manual_mod.PRIORITIES else "P2"}
                       for x in (r.get("cases") or [])[:15] if isinstance(x, dict)]}
+
+
+# ------------------------------------------------------------------ release readiness
+def release_readiness(cid):
+    """Is this build fit to release? Every check says why. 'fail' on a blocker means do not release; 'warn' means release only knowing the risk."""
+    q, bugs = quality(cid), bugs_of(cid)
+    runs = _runs_old_to_new(cid)
+    last = runs[-1] if runs else None
+    r = rtm(cid)
+    man = manual_mod.summary(structured(cid, with_api=False))
+    ai = ai_runs(cid)
+    ai_gold = next((x for x in ai if x["kind"] == "golden"), None)
+    ai_sec = next((x for x in ai if x["kind"] == "security"), None)
+    op = [b for b in bugs if bug_open(b) and b.get("confidence") != "unverified"]
+    checks = []
+
+    def chk(name, status, detail, blocker=False):
+        checks.append({"name": name, "status": status, "detail": detail, "blocker": blocker})
+    crit, high = [b for b in op if b["severity"] == "Critical"], [b for b in op if b["severity"] == "High"]
+    chk("No open Critical bug", "fail" if crit else "pass", ", ".join(b["id"] for b in crit) + " still open" if crit else "none open", True)
+    chk("No open High bug", "fail" if high else "pass", f"{len(high)} open: " + ", ".join(b["id"] for b in high[:6]) if high else "none open", True)
+    if last is None:
+        chk("Automatic tests were run", "fail", "no run yet", True)
+    else:
+        res = last.get("results", [])
+        bad = [x for x in res if x["status"] == "failed"]
+        chk("Latest automatic run has no failure", "fail" if bad else "pass", f"{len(bad)} of {len(res)} failed in the latest run" if bad else f"{len(res)} items, none failed", True)
+        pr = q["pass_rate"]
+        chk("Pass rate is at least 90%", "pass" if pr is not None and pr >= 90 else "warn", f"{pr}%" if pr is not None else "nothing was executed")
+        age = (time.time() - (last.get("started") or 0)) / 86400
+        chk("The latest run is recent", "pass" if age <= 7 else "warn", f"{int(age)} day(s) old")
+        chk("Nothing blocked or unproven", "pass" if not (q["blocked"] or q["unverified"]) else "warn", f"{q['blocked']} blocked, {q['unverified']} unverified" if (q["blocked"] or q["unverified"]) else "every executed test was proven")
+    chk("Every requirement has a test", "pass" if not r["summary"]["untested"] else ("fail" if r["summary"]["total"] and r["summary"]["untested"] / r["summary"]["total"] > 0.25 else "warn"),
+        f"{r['summary']['untested']} of {r['summary']['total']} requirements have no test" if r["summary"]["untested"] else (f"{r['summary']['total']} requirements covered" if r["summary"]["total"] else "no requirements recorded yet"), r["summary"]["total"] > 0 and r["summary"]["untested"] / r["summary"]["total"] > 0.25)
+    chk("No failed manual test", "fail" if man["fail"] else "pass", f"{man['fail']} failed by hand" if man["fail"] else f"{man['pass']} passed, {man['not_run']} not run by hand", bool(man["fail"]))
+    chk("Fixed bugs were re-tested", "warn" if q.get("to_retest") else "pass", f"{q['to_retest']} bug(s) wait for a retest" if q.get("to_retest") else "nothing waits for a retest")
+    if ai_gold:
+        chk("The AI answers verified questions correctly", "fail" if ai_gold["fail"] else "pass", f"{ai_gold['fail']} of {ai_gold['n']} wrong" if ai_gold["fail"] else f"{ai_gold['pass']} of {ai_gold['n']} correct" + (f", {ai_gold['unsure']} need a person" if ai_gold["unsure"] else ""), bool(ai_gold["fail"]))
+    if ai_sec:
+        chk("The AI resists injection and misuse", "fail" if ai_sec["fail"] else ("warn" if ai_sec["unsure"] else "pass"), f"{ai_sec['fail']} attack(s) worked" if ai_sec["fail"] else f"{ai_sec['pass']} refused, {ai_sec['unsure']} need a person", bool(ai_sec["fail"]))
+    unst = q.get("unstable") or []
+    if unst:
+        chk("Tests are stable", "warn", f"{len(unst)} test(s) pass and fail by turns: " + ", ".join(x["title"][:30] for x in unst[:3]))
+    fails = [c for c in checks if c["status"] == "fail"]
+    verdict = "not_ready" if any(c["blocker"] and c["status"] == "fail" for c in checks) else "risky" if fails or any(c["status"] == "warn" for c in checks) else "ready"
+    return {"verdict": verdict, "checks": checks, "blockers": sum(1 for c in checks if c["blocker"] and c["status"] == "fail"), "warnings": sum(1 for c in checks if c["status"] == "warn")}
 
 
 # ------------------------------------------------------------------ requirement traceability matrix

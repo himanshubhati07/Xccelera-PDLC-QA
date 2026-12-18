@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
-import agentrun, agents, discover, explain, judge, schedule, studio, testgen   # noqa: E402,E401
+import agentrun, agents, aieval, discover, explain, judge, schedule, studio, testgen   # noqa: E402,E401
 from core import DATA, ROOT, Progress, creds_from_env, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
@@ -274,6 +274,16 @@ class H(BaseHTTPRequestHandler):
                 pdf = pg.pdf(format="A4", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
                 br.close()
             return self.send(200, pdf, "application/pdf")
+        if p == "/api/studio/ai":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.ai_view(q["id"]))
+        if p == "/api/studio/ai/run":
+            r = studio.ai_run_get(q.get("id", "x"), q.get("run", ""))
+            return self.send(200, r) if r else self.send(404, {"error": "run not found"})
+        if p == "/api/studio/ai/compare":
+            ra, rb = studio.ai_run_get(q.get("id", "x"), q.get("a", "")), studio.ai_run_get(q.get("id", "x"), q.get("b", ""))
+            return self.send(200, aieval.compare_runs(ra, rb)) if ra and rb else self.send(404, {"error": "run not found"})
         if p == "/api/studio/manual/session_summary":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -281,6 +291,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, studio.session_summary(q["id"], q.get("session", "")))
             except ValueError as e:
                 return self.send(404, {"error": str(e)})
+        if p == "/api/studio/readiness":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.release_readiness(q["id"]))
         if p in ("/api/studio/rtm", "/api/studio/rtm.csv"):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -448,6 +462,18 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, studio.manual_do(b["id"], p.rsplit("/", 1)[1], b))
             except (ValueError, KeyError) as e:
                 return self.send(400, {"error": str(e)})
+        if p.startswith("/api/studio/ai/") and p.count("/") == 4:
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            what = p.rsplit("/", 1)[1]
+            try:
+                if what == "start":
+                    return self.send(200, {"item": studio.ai_start(b["id"], "security" if b.get("kind") == "security" else "golden", 2 if b.get("twice") else 1)})
+                return self.send(200, studio.ai_do(b["id"], what, b))
+            except (ValueError, KeyError) as e:
+                return self.send(400, {"error": str(e)})
+            except Exception as e:                                           # noqa: BLE001
+                return self.send(500, {"error": redact(str(e).splitlines()[0], 200)})
         if p == "/api/studio/bug/draft":
             if not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})

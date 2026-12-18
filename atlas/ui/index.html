@@ -79,11 +79,12 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
   <small>Project</small>
   <div class="pick"><select id="psel" title="Project"></select></div>
   <div id="envbox" style="display:none"><small>Environment</small><div class="pick"><select id="esel" title="Which copy of the site is tested"></select></div></div>
-  <div class="nav"><button data-t="chat">💬&nbsp; Chat</button><button data-t="projects">📁&nbsp; Projects</button><button data-t="manual">✋&nbsp; Manual testing</button></div>
+  <div class="nav"><button data-t="chat">💬&nbsp; Chat</button><button data-t="projects">📁&nbsp; Projects</button><button data-t="manual">✋&nbsp; Manual testing</button><button data-t="ai">🤖&nbsp; AI testing</button></div>
   <span class="sp"></span><div class="aiuse" id="aiuse"></div>
 </aside>
 <main id="main"></main>
 <script src="/ui/manual.js"></script>
+<script src="/ui/aitest.js"></script>
 <script>
 const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const HOME="_home";let PROJ=[],VIEW="chat",PID=HOME,T=null;
@@ -265,7 +266,7 @@ async function projects(){
     <button class="btn" data-run="${esc(i.id)}">Test this</button>${detail(i)}</div>`;
   $("#main").innerHTML=`<div style="max-width:1000px;margin:0 auto;overflow:auto;height:100%"><div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b style="font-size:19px">${esc(c.name)}</b><div class="u" style="color:var(--mut)">${esc(c.url||"no address yet")}</div></div>
     <button class="btn" onclick="go('projects',HOME)">All projects</button><button class="btn pri" id="pall" ${sv.items.length?"":"disabled"}>Test the whole suite</button><a class="btn" style="text-decoration:none" href="/api/studio/export.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-test-cases.csv">⬇ Test cases (CSV)</a> <a class="btn" style="text-decoration:none" href="/api/studio/export.xlsx?id=${encodeURIComponent(PID)}" title="Summary, test cases, bugs and the latest run in one Excel file">⬇ Excel</a> <a class="btn" style="text-decoration:none" href="/api/studio/bugs.jira.csv?id=${encodeURIComponent(PID)}" title="Bugs in the columns Jira's CSV import understands">⬇ Jira CSV</a> <a class="btn" style="text-decoration:none" target="_blank" href="/api/studio/report.html?id=${encodeURIComponent(PID)}" title="One page with the score, results, proof screenshots and bugs">📄 Report (HTML)</a> <a class="btn" style="text-decoration:none" href="/api/studio/report.pdf?id=${encodeURIComponent(PID)}">⬇ Report (PDF)</a><button class="btn" id="pgap">Documents vs application</button><button class="btn" id="pchat">Open chat</button><button class="btn bad" id="pdel">Delete project</button></div>
-    ${qHtml}
+    <div id="rrbox"></div>${qHtml}
     ${sv.summary?`<div class="card" style="margin-top:12px">${esc(sv.summary)}<div style="color:var(--mut);margin-top:4px">${sv.cases} test cases in total</div></div>`:""}${(sv.gaps||[]).length?`<div class="card" style="margin-top:12px;background:#fffbeb;border-color:#fde68a"><b>Not covered yet</b> (described in the documents, no scenario written)<ul style="margin:4px 0 0 18px">${sv.gaps.map(g=>`<li>${esc(g)}</li>`).join("")}</ul></div>`:""}
     ${mapHtml}
     <div class="sgroup"><h3>Scheduled testing</h3><div class="card" id="schbox"><span style="color:var(--mut)">Loading…</span></div></div>
@@ -289,6 +290,9 @@ async function projects(){
   $("#pall").onclick=async()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run"}}),400)};
   $("#main").onclick=async e=>{const rp=e.target.closest("[data-replay]");if(rp){e.preventDefault();go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"replay",run:rp.dataset.replay}}),400);return}
     const b=e.target.closest("[data-run],[data-retest]");if(!b)return;go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run_items",ids:[b.dataset.run||b.dataset.retest]}}),400)};
+  (async()=>{const b=$("#rrbox");if(!b)return;const r=await api("/api/studio/readiness?id="+encodeURIComponent(PID));const L={ready:["READY TO RELEASE","#15803d","#f0fdf4"],risky:["RISKY: release only knowing the warnings","#b45309","#fffbeb"],not_ready:["NOT READY","#b91c1c","#fef2f2"]}[r.verdict];
+    b.innerHTML=`<div class="card" style="margin-top:12px;border-color:${L[1]};background:${L[2]}"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:18px;color:${L[1]}">Release readiness: ${L[0]}</b><span style="color:var(--mut)">${r.blockers} blocker${r.blockers===1?"":"s"} · ${r.warnings} warning${r.warnings===1?"":"s"}</span></div>
+    <details ${r.verdict==="ready"?"":"open"} style="margin-top:6px"><summary style="cursor:pointer;color:var(--acc)">The ${r.checks.length} checks</summary>${r.checks.map(c=>`<div style="display:flex;gap:8px;margin-top:4px"><span class="chip ${c.status==="pass"?"passed":c.status==="warn"?"flaky":"failed"}" style="min-width:42px;text-align:center">${c.status}</span><span><b>${esc(c.name)}</b>${c.blocker?' <small style="color:#b91c1c">(blocks a release)</small>':""} <span style="color:var(--mut)">${esc(c.detail)}</span></span></div>`).join("")}</details></div>`})();
   (async()=>{const b=$("#schbox");if(!b)return;const sc=await (await fetch("/api/studio/schedule?id="+encodeURIComponent(PID))).json();const days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
     b.innerHTML=`<label><input type="checkbox" id="sce" ${sc.enabled?"checked":""}> Test this project by itself, with nobody there</label>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><select id="scf"><option value="hourly" ${sc.every==="hourly"?"selected":""}>every hour</option><option value="daily" ${sc.every==="daily"?"selected":""}>every day</option><option value="weekly" ${sc.every==="weekly"?"selected":""}>every week</option></select>
