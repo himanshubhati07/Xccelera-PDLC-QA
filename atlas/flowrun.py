@@ -10,7 +10,9 @@ A scenario is a list of steps made once by the AI from the documents; running it
   {"do": "expect_url",    "value": "/tenders"}                   (substring or regex)
   {"do": "expect_visible","target": "New tender"}
   {"do": "wait",          "value": "2"}                          (seconds, at most 5)
-Clicks that could change data (delete, pay, send, approve, sign off, submit, publish...) are NOT done: the step is marked skipped and says why.
+  {"do": "upload",        "target": "Drawings", "file": "dxf"}   (a sample file Atlas makes, or one the tester gives)
+Clicks are checked: delete / pay / send / publish ... are never pressed; Approve / Sign off ask the tester (hooks["gate"]); clicks that write data
+(create, save, submit, upload, run ...) are done only when test data is allowed (hooks["allow_write"]). Otherwise the step is skipped and says why.
 Every 5xx answer from the site's own API while a scenario runs is reported too, even when the screen looked fine.
 """
 import re
@@ -19,7 +21,9 @@ from urllib.parse import urlparse
 
 from core import host_of
 
-RISKY = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|approve|sign.?off|publish|submit|confirm|archive|cancel subscription|transfer|invite|save changes|create|upload|import", re.I)
+DESTRUCTIVE = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|publish|archive|cancel subscription|transfer|invite", re.I)   # never pressed
+GATE = re.compile(r"approve|sign.?off", re.I)                                                                                            # the tester decides
+WRITE = re.compile(r"create|new\b|add\b|save|submit|confirm|upload|import|continue to|proceed|run\b|start\b|analy[sz]e|generate", re.I)       # only when test data is allowed
 ROLES = ("button", "link", "tab", "menuitem", "checkbox", "radio", "combobox", "option")
 
 
@@ -46,6 +50,25 @@ def locate(page, target):
     return None, f"nothing visible matches '{t}'"
 
 
+def file_input(page, target):
+    """The file field called `target` (by its label, the text next to it), else the only/first file field on the page."""
+    t = str(target or "").strip()
+    try:
+        inputs = page.locator('input[type="file"]')
+        n = inputs.count()
+        if n == 0:
+            return None
+        if t:
+            for i in range(n):
+                el = inputs.nth(i)
+                near = el.evaluate("e => ((e.closest('label')||e.parentElement||{}).innerText||'') + ' ' + (e.getAttribute('aria-label')||'') + ' ' + (e.getAttribute('name')||'')")
+                if re.search(re.escape(t), near, re.I):
+                    return el
+        return inputs.first
+    except Exception:
+        return None
+
+
 def page_hint(page):
     """What the page offers right now, to explain a step that could not be done."""
     try:
@@ -56,7 +79,7 @@ def page_hint(page):
         return {"url": page.url, "headings": [], "buttons": []}
 
 
-def do_step(page, base, st, wait_ms=8000):
+def do_step(page, base, st, wait_ms=8000, hooks=None):
     """Run one step. Returns (status, detail). status: passed | failed | skipped."""
     do, tgt, val = st.get("do"), st.get("target"), st.get("value")
     if do in ("click", "expect_visible") and not tgt:
@@ -70,24 +93,50 @@ def do_step(page, base, st, wait_ms=8000):
             pass
         return "passed", f"opened {path}"
     if do == "click":
-        if RISKY.search(str(tgt or "")):
-            return "skipped", f"'{tgt}' could change data, so Atlas does not press it (flows are read-only)"
+        label = str(tgt or "")
+        if DESTRUCTIVE.search(label):
+            return "skipped", f"'{tgt}' could destroy or send data, so Atlas never presses it"
         loc, how = locate(page, tgt)
         if not loc:
             return "failed", f"could not find {how}"
+        who = ""
+        if GATE.search(label):
+            ans = (hooks or {}).get("gate", lambda _l: "skip")(label)
+            if ans == "skip":
+                return "skipped", f"'{tgt}' is a human decision and was skipped"
+            if ans == "tester":
+                page.reload(wait_until="domcontentloaded")
+                return "passed", f"'{tgt}' was done by the tester"
+            who = " (Atlas pressed it after you said so)"
+        elif WRITE.search(label) and not (hooks or {}).get("allow_write"):
+            return "skipped", f"'{tgt}' writes data and test data is not allowed (read-only)"
         loc.click(timeout=6000)
         page.wait_for_timeout(900)
         try:
             page.wait_for_load_state("networkidle", timeout=5000)
         except Exception:
             pass
-        return "passed", f"clicked {how}"
+        return "passed", f"clicked {how}{who}"
     if do == "fill":
+        if not (hooks or {}).get("allow_write") and re.search(r"ATLAS-TEST", str(val or "")):
+            return "skipped", "typing test data is not allowed (read-only)"
         loc, how = locate(page, tgt)
         if not loc:
             return "failed", f"could not find {how}"
         loc.fill(str(val or ""), timeout=6000)
         return "passed", f"typed into {how}"
+    if do == "upload":
+        if not (hooks or {}).get("allow_write"):
+            return "skipped", "uploading a file writes data and test data is not allowed (read-only)"
+        path = (hooks or {}).get("need_file", lambda *_a: None)(str(tgt or "file"), st.get("file"))
+        if not path:
+            return "skipped", "no file was given, so this part is skipped"
+        inp = file_input(page, tgt)
+        if not inp:
+            return "failed", f"could not find a file field for '{tgt}'"
+        inp.set_input_files(path)
+        page.wait_for_timeout(1500)
+        return "passed", f"added a file to '{tgt}'"
     if do == "press":
         page.keyboard.press(str(val or "Enter"))
         page.wait_for_timeout(700)
@@ -119,7 +168,7 @@ def do_step(page, base, st, wait_ms=8000):
     return "failed", f"unknown step '{do}'"
 
 
-def run_flow(page, base, steps, progress=None, shot=None):
+def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     """Run the steps until one fails. Returns a result dict; the browser page stays open for the caller."""
     origin = host_of(base)
     bad = []
@@ -135,7 +184,7 @@ def run_flow(page, base, steps, progress=None, shot=None):
     for i, st in enumerate(steps):
         t0 = time.time()
         try:
-            status, detail = do_step(page, base, st)
+            status, detail = do_step(page, base, st, hooks=hooks)
         except Exception as exc:                                              # noqa: BLE001
             status, detail = "failed", str(exc).split("\n")[0][:200]
         rec = {"n": i + 1, "do": st.get("do"), "target": st.get("target"), "value": st.get("value"), "status": status, "detail": detail, "ms": int((time.time() - t0) * 1000)}

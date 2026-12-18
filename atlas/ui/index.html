@@ -1,365 +1,165 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QA Atlas</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-:root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f4f6fb;--card:#fff;--acc:#0f766e;--acc2:#14b8a6;--soft:#ccfbf1;--bad:#dc2626;--badbg:#fee2e2;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--blue:#1d4ed8;--bluebg:#dbeafe;--vio:#6d28d9;--violbg:#ede9fe}
+:root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f4f6fb;--card:#fff;--acc:#0f766e;--acc2:#14b8a6;--soft:#ccfbf1;--bad:#dc2626;--badbg:#fee2e2;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
-body{font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);display:flex}
-aside{width:230px;background:#0f172a;color:#cbd5e1;display:flex;flex-direction:column;padding:16px 12px;gap:6px;flex:none}
-.brand{display:flex;gap:10px;align-items:center;color:#fff;font-weight:700;font-size:17px;padding:2px 6px 12px}
-.brand i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#14b8a6,#6366f1);display:grid;place-items:center;font-style:normal}
-.proj{background:#1e293b;border-radius:10px;padding:10px 12px;margin-bottom:8px;border:1px solid #334155}
-.proj small{display:block;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
-.proj b{display:block;color:#fff;font-size:18px;line-height:1.2;margin-top:2px;word-break:break-word}
-.proj span{font-size:12px;color:#5eead4;word-break:break-all}
-.nav{background:none;border:0;color:#cbd5e1;text-align:left;padding:9px 12px;border-radius:9px;cursor:pointer;font:inherit;display:flex;justify-content:space-between;align-items:center}
-.nav:hover{background:#1e293b}.nav.on{background:linear-gradient(90deg,#0f766e,#115e59);color:#fff;font-weight:600}
-.nav em{font-style:normal;font-size:11px;background:#334155;color:#e2e8f0;border-radius:10px;padding:1px 8px}
-.sp{flex:1}.lang{display:flex;background:#1e293b;border-radius:8px;padding:3px;gap:3px}
-.lang button{flex:1;border:0;background:none;color:#94a3b8;padding:5px;border-radius:6px;cursor:pointer;font:inherit}.lang button.on{background:#0f766e;color:#fff}
-main{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
-header{padding:14px 22px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px}
-header h1{font-size:19px;margin:0}header .hint{color:var(--mut);font-size:13px}
-.body{flex:1;overflow:auto;padding:18px 22px}
-.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600}
+body{font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
+header.top{display:flex;align-items:center;gap:14px;padding:10px 18px;background:#0f172a;color:#e2e8f0;flex:none;flex-wrap:wrap}
+.brand{display:flex;gap:9px;align-items:center;color:#fff;font-weight:700;font-size:17px}
+.brand i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#14b8a6,#6366f1);display:grid;place-items:center;font-style:normal;font-size:15px}
+.pick{display:flex;gap:8px;align-items:center}
+.pick select{background:#1e293b;color:#fff;border:1px solid #475569;border-radius:9px;padding:8px 12px;font:inherit;font-weight:600;min-width:240px;max-width:340px}
+.pick select:focus{outline:2px solid var(--acc2)}
+.tabs{display:flex;gap:4px;margin-left:8px}
+.tabs button{background:transparent;border:0;color:#cbd5e1;padding:8px 14px;border-radius:9px;font:inherit;font-weight:600;cursor:pointer}
+.tabs button.on{background:var(--acc);color:#fff}.tabs button:hover:not(.on){background:#1e293b}
+.sp{flex:1}.aiuse{font-size:12px;color:#94a3b8}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600;color:var(--ink)}
 .btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri:hover{background:#115e59}
-.btn.dan{color:var(--bad)}.btn.dan:hover{background:var(--badbg);border-color:var(--bad)}.btn:disabled{opacity:.5;cursor:default}
-.grid{display:grid;gap:14px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:1fr 1fr}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.tile{border-left:5px solid var(--acc2)}.tile b{font-size:28px;display:block;line-height:1.1}.tile span{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
-.t2{border-color:#6366f1}.t3{border-color:#f59e0b}.t4{border-color:#10b981}
-.chip{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
-.GET{background:var(--okbg);color:var(--ok)}.POST{background:var(--bluebg);color:var(--blue)}.PUT,.PATCH{background:var(--warnbg);color:var(--warn)}.DELETE{background:var(--badbg);color:var(--bad)}
-.screen{background:var(--bluebg);color:var(--blue)}.shared{background:var(--violbg);color:var(--vio)}.api-only{background:var(--warnbg);color:var(--warn)}
-.passed{background:var(--okbg);color:var(--ok)}.failed{background:var(--badbg);color:var(--bad)}.skipped{background:#f1f5f9;color:var(--mut)}
-.P1{background:var(--badbg);color:var(--bad)}.P2{background:var(--warnbg);color:var(--warn)}.P3{background:#f1f5f9;color:var(--mut)}
-.split{display:grid;grid-template-columns:270px 1fr;gap:14px;height:100%}
-.list{overflow:auto;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 150px)}
-.item{padding:9px 11px;border:1px solid var(--line);background:#fff;border-radius:10px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center}
-.item:hover{border-color:var(--acc2)}.item.on{border-color:var(--acc);background:var(--soft)}.item b{font-weight:600;word-break:break-word}
-.pane{overflow:auto;max-height:calc(100vh - 150px)}
-.row{display:grid;grid-template-columns:70px 1fr auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
-.row code{word-break:break-all}.feat{font-weight:700;margin:14px 0 4px;color:var(--acc);text-transform:capitalize}
-input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;background:#fff}
-label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px;font-weight:600}
-table{width:100%;border-collapse:collapse}td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{font-size:12px;color:var(--mut);text-transform:uppercase}
-tr.click{cursor:pointer}tr.click:hover{background:#f8fafc}
-.bar{height:8px;border-radius:6px;background:#e2e8f0;overflow:hidden;display:flex}.bar i{display:block;height:100%}
-pre{background:#0f172a;color:#e2e8f0;border-radius:9px;padding:10px;overflow:auto;max-height:200px;font-size:12px;white-space:pre-wrap;word-break:break-all}
-.note{background:var(--warnbg);border:1px solid #fcd34d;border-radius:9px;padding:9px 12px;color:#78350f}
-.explain{border:1px solid #fecaca;background:#fff7f7;border-radius:10px;padding:12px;margin-top:10px}
-.explain h4{margin:0 0 4px}.k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin-top:10px}
-.modal{position:fixed;inset:0;background:#0f172acc;display:grid;place-items:center;z-index:9}.modal>div{background:#fff;border-radius:14px;padding:20px;width:min(440px,92vw)}
-.toast{position:fixed;right:18px;bottom:18px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;z-index:10}
-.live{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}.live img{width:100%;border-radius:10px;border:1px solid var(--line);background:#0f172a;display:block}.feedbox{max-height:56vh;overflow:auto;display:flex;flex-direction:column;gap:5px}.ev{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:start;padding:5px 7px;border-radius:8px;background:#f8fafc;font-size:13px}.ev.f{background:var(--badbg)}.livedot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#ef4444;margin-right:6px;animation:p 1s infinite}.empty{color:var(--mut);text-align:center;padding:40px 10px}
-.prog{display:flex;gap:10px;align-items:center}.dot{width:10px;height:10px;border-radius:50%;background:var(--acc2);animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
-
-.stu{display:grid;grid-template-columns:minmax(380px,1fr) 400px;gap:14px;height:calc(100vh - 92px)}
+.btn.bad{color:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
+header.top .btn{white-space:nowrap;background:#14b8a6;border-color:#14b8a6;color:#052e2b}
+main{flex:1;min-height:0;padding:14px 18px}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%;background:#fff;color:var(--ink)}
+label{display:block;font-weight:600;margin-top:10px;font-size:13px}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#e2e8f0;color:#334155}
+.chip.passed{background:var(--okbg);color:var(--ok)}.chip.failed{background:var(--badbg);color:var(--bad)}.chip.skipped,.chip.test_problem{background:var(--warnbg);color:var(--warn)}
+.chip.new{background:#e0e7ff;color:#4338ca}.chip.kind{background:#f1f5f9;color:#475569;font-weight:600}
+/* chat */
+.stu{display:grid;grid-template-columns:minmax(380px,1fr) 420px;gap:14px;height:100%}
 .chatp,.livep{background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .chatp header,.livep header{padding:10px 14px;border-bottom:1px solid var(--line);font-weight:700;display:flex;gap:8px;align-items:center}
 .msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f8fafc}
-.bub{max-width:88%;padding:9px 13px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.bub{max-width:88%;padding:9px 13px;border-radius:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .bub.atlas{background:#fff;border:1px solid var(--line);align-self:flex-start;border-top-left-radius:4px}
 .bub.user{background:var(--acc);color:#fff;align-self:flex-end;border-top-right-radius:4px}
-.stepl{align-self:flex-start;font-size:12px;font-weight:700;color:var(--acc);text-transform:uppercase;letter-spacing:.04em;margin-top:6px}
 .mcard{align-self:flex-start;width:94%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .mcard.issue{border-color:#fca5a5;background:#fff7f7}.mcard.issue h4{color:var(--bad)}
+.mcard.now{border-left:4px solid var(--acc2);background:#f0fdfa}
+.mcard.now small{color:var(--acc);font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:11px}
 .mcard h4{margin:0 0 6px;font-size:14px}.mcard ul{margin:4px 0 0 18px;padding:0}.mcard li{margin:2px 0}
 .mbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.mbtns .btn.bad{color:var(--bad)}.mbtns .btn:disabled{opacity:.45;cursor:default}
-.mform label{margin-top:8px}.mform input{margin-top:3px}
-.composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
-.composer input{flex:1;margin:0}
-.livebox{background:#0f172a;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;overflow:hidden}
+.mform input{margin-top:3px}
+.composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}.composer input{flex:1}
+.livebox{background:#0f172a;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;overflow:hidden;position:relative}
 .livebox img{width:100%;height:100%;object-fit:contain}
 .feed{flex:1;overflow:auto;padding:8px 12px;font:12px/1.5 ui-monospace,Consolas,monospace;background:#fff}
 .feed div{border-bottom:1px dashed #eef2f7;padding:2px 0}.feed .f{color:var(--bad)}.feed .p{color:var(--ok)}.feed .s{color:var(--mut)}
+.livedot{width:9px;height:9px;border-radius:50%;background:#94a3b8;display:inline-block}.livedot.on{background:#ef4444;box-shadow:0 0 0 4px #ef444433;animation:pl 1.2s infinite}
+@keyframes pl{50%{opacity:.4}}
+/* projects */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}.pcard:hover{border-color:var(--acc2);box-shadow:0 2px 10px #0f172a14}
+.pcard b{font-size:16px}.pcard .u{color:var(--mut);font-size:12px;word-break:break-all}
+.sgroup{margin-top:14px}.sgroup h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.srow{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px}
+.srow .t{flex:1}.srow .t small{display:block;color:var(--mut)}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}
+.empty{color:var(--mut);padding:30px;text-align:center}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;z-index:30}
 @media(max-width:1100px){.stu{grid-template-columns:1fr;height:auto}.msgs{max-height:60vh}}
-</style></head><body>
-<aside>
-  <div class="brand"><i>◎</i> QA Atlas</div>
-  <div id="projbox"></div>
-  <div id="nav"></div>
-  <div class="sp"></div>
-  <div class="lang"><button data-l="en">English</button><button data-l="hi">Hinglish</button></div>
-</aside>
-<main><header><h1 id="title"></h1><span class="hint" id="hint"></span><span style="flex:1"></span><span id="hact"></span></header><div class="body" id="body"></div></main>
+</style></head>
+<body>
+<header class="top">
+  <div class="brand"><i>✓</i> QA Atlas</div>
+  <div class="pick"><select id="psel" title="Project"></select><button class="btn" id="pnew">＋ New project</button></div>
+  <div class="tabs"><button data-t="chat">Chat</button><button data-t="projects">Projects</button></div>
+  <span class="sp"></span><span class="aiuse" id="aiuse"></span>
+</header>
+<main id="main"></main>
 <script>
-"use strict";
-const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let LANG=localStorage.getItem("qa_lang")||"en", CONNS=[], CUR=null, VIEW="home", SEL={}, JOBT=null;
-const api=async(p,b)=>{const r=await fetch(p,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j};
-const toast=m=>{const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3500)};
-const ago=t=>{if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" d ago"};
-// routing: #/<connection>/<view> so a refresh stays on the same screen
-function go(view,cid){const c=cid===undefined?CUR&&CUR.id:cid;location.hash="#/"+(c?c+"/":"")+view}
-async function route(){const h=location.hash.replace(/^#\/?/,"").split("/");CONNS=await api("/api/connections");
-  const a=h[0],known=CONNS.find(c=>c.id===a);CUR=known||null;VIEW=known?(h[1]||"studio"):"home";SEL={};if(known&&(VIEW==="agent"||VIEW==="reports")&&h[2])SEL.batch=h[2];render()}
+const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const HOME="_home";let PROJ=[],VIEW="chat",PID=HOME,T=null;
+function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3500)}
+async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
+function ago(t){if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"}
+function go(view,pid){location.hash=`#/${view}/${pid||PID}`}
+async function loadProjects(){PROJ=await api("/api/studio/projects")}
+function drawHeader(){const sel=$("#psel");sel.innerHTML=`<option value="${HOME}">— No project selected —</option>`+PROJ.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");sel.value=PROJ.some(p=>p.id===PID)?PID:HOME;
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===VIEW))}
+$("#psel").onchange=e=>{localStorage.setItem("atlas_pid",e.target.value);go(VIEW==="projects"?"projects":"chat",e.target.value)};
+$("#pnew").onclick=()=>{localStorage.setItem("atlas_pid",HOME);go("chat",HOME)};
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.t,PID));
 window.addEventListener("hashchange",route);
-$(".lang").onclick=e=>{const l=e.target.dataset.l;if(l){LANG=l;localStorage.setItem("qa_lang",l);render()}};
-const NAV=[["studio","Studio chat","✦"],["overview","Overview","◧"],["atlas","API Atlas","◈"],["tests","Tests","✓"],["agent","AI agents","⚙"],["reports","Reports","▤"]];
-function shell(){document.querySelectorAll(".lang button").forEach(b=>b.classList.toggle("on",b.dataset.l===LANG));
-  $("#projbox").innerHTML=CUR?`<div class="proj"><small>Project</small><b>${esc(CUR.name)}</b><span>${esc(CUR.url)}</span></div><button class="nav" onclick="go('home',null)">⇄ All projects</button>`:`<button class="nav on">▣ All projects <em>${CONNS.length}</em></button>`;
-  $("#nav").innerHTML=CUR?NAV.map(([v,t,i])=>`<button class="nav ${VIEW===v?"on":""}" onclick="go('${v}')"><span>${i} ${t}</span></button>`).join(""):""}
-async function render(){shell();clearInterval(STU.t);const v={home,studio,overview,atlas,tests,agent,reports}[VIEW];$("#hact").innerHTML="";await v()}
-// ---------------------------------------------------------------- home
-async function home(){$("#title").textContent="Projects";$("#hint").textContent="One project = one website you test. Connect it once; everything else is found for you.";
-  $("#body").innerHTML=`<div class="card" style="margin-bottom:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,#ccfbf1,#e0e7ff)"><div style="flex:1;min-width:240px"><b style="font-size:17px">New project, in a chat</b><div style="color:#334155">Give me your website and its documents. I build a complete test suite and run it for you, one step at a time.</div></div><button class="btn pri" onclick="newProject()">＋ New project</button></div><div class="grid g2" style="align-items:start"><div><div class="grid" id="cl">${CONNS.map(c=>`<div class="card" style="cursor:pointer" onclick="go('overview','${c.id}')"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px">${esc(c.name)}</b>${c.discovered?`<span class="chip passed">explored</span>`:`<span class="chip skipped">not explored</span>`}</div><div style="color:var(--mut);word-break:break-all">${esc(c.url)}</div>${c.summary?`<div style="margin-top:8px"><b>${c.summary.tabs}</b> tabs · <b>${c.summary.endpoints}</b> APIs ${c.last_run?`· last run <span class="chip ${c.last_run.failed?"failed":"passed"}">${c.last_run.passed} passed / ${c.last_run.failed} failed</span>`:""}</div>`:""}</div>`).join("")||`<div class="empty">No project yet. Connect your first website on the right.</div>`}</div></div>
-  <div class="card"><b style="font-size:16px">Connect a website</b>
-  <label>Name</label><input id="f_name" placeholder="e.g. Studio">
-  <label>Address</label><input id="f_url" placeholder="https://studio.example.com">
-  <label>Login email</label><input id="f_email" autocomplete="off">
-  <label>Password (kept in memory only, never saved to a file)</label><input id="f_pw" type="password" autocomplete="new-password">
-  <label>or read the login from .env — prefix (optional, e.g. TENDER reads TENDER_ADMIN_EMAIL / TENDER_ADMIN_PASSWORD)</label><input id="f_pre" placeholder="TENDER">
-  <p style="color:var(--mut);font-size:12px">Atlas only opens pages and sends GET requests. The one POST is the login.</p>
-  <button class="btn pri" id="f_go">Connect</button></div></div>`;
-  $("#f_go").onclick=async()=>{try{const c=await api("/api/connections",{name:$("#f_name").value,url:$("#f_url").value,email:$("#f_email").value,password:$("#f_pw").value,cred_prefix:$("#f_pre").value});go("overview",c.id)}catch(e){toast(e.message)}}}
-// ---------------------------------------------------------------- jobs
-async function watch(kind,done){clearInterval(JOBT);const box=$("#jobbox");const tick=async()=>{const j=await api("/api/job?id="+CUR.id);if(!box)return;
-  if(j.state==="running"){$("#hact").innerHTML=`<button class="btn pri" onclick="openLive()"><span class="livedot" style="background:#fff"></span>Watch live</button>`;box.innerHTML=`<div class="prog"><span class="dot"></span><b>${esc(kind)}</b> ${esc(j.msg)} <span style="flex:1"></span><button class="btn" onclick="openLive()">Watch live</button></div>`}
-  else if(j.state==="error"){clearInterval(JOBT);$("#hact").innerHTML="";box.innerHTML=`<div class="explain"><h4>Could not finish</h4>${esc(j.msg)}</div>`}
-  else if(j.state==="done"){clearInterval(JOBT);$("#hact").innerHTML="";box.innerHTML="";toast(kind+" finished");done&&done(j)}};
-  await tick();JOBT=setInterval(tick,1200)}
-// live overlay: browser picture (when the job uses a browser) + a feed of everything as it happens
-let LIVE=null;
-function openLive(){if(LIVE)return;const m=document.createElement("div");m.className="modal";
-  m.innerHTML=`<div style="width:min(1120px,96vw);max-height:94vh;overflow:auto"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><span class="livedot"></span><b style="font-size:17px" id="lv_t">Live</b><span style="flex:1"></span><span id="lv_c"></span><button class="btn" id="lv_x">Close</button></div>
-  <div class="bar" style="margin-bottom:10px"><i id="lv_b" style="width:0;background:var(--acc2)"></i></div><div class="live" id="lv_g"><div id="lv_p"><img id="lv_i" alt="" style="display:none"><div id="lv_l" style="color:var(--mut);margin-top:6px"></div><div id="lv_n" class="note" style="display:none">Tests are API calls, so there is no browser picture. Each check appears on the right the moment it runs.</div></div><div><b>What is happening</b><div class="feedbox" id="lv_f" style="margin-top:6px"></div></div></div></div>`;
-  document.body.append(m);const L=LIVE={m,since:0,shot:0,pass:0,fail:0,skip:0,n:0};
-  const close=()=>{clearInterval(L.t);m.remove();LIVE=null};$("#lv_x",m).onclick=close;m.onclick=e=>{if(e.target===m)close()};
-  const tick=async()=>{if(LIVE!==L)return;let j;try{j=await api(`/api/job?id=${CUR.id}&since=${L.since}`)}catch(e){return}
-    $("#lv_t",m).textContent=({discover:"Exploring the site",tests:"Running tests",agent:"Running the agent"}[j.kind]||"Live")+(j.state==="running"?"":" — finished");
-    if(j.shot&&j.shot.n!==L.shot){L.shot=j.shot.n;const i=$("#lv_i",m);i.style.display="block";i.src=`/api/live.jpg?id=${CUR.id}&t=${j.shot.n}`;$("#lv_l",m).textContent=j.shot.label}
-    else if(!j.shot&&j.kind==="tests"){$("#lv_n",m).style.display="block";$("#lv_g",m).style.gridTemplateColumns="1fr";$("#lv_f",m).style.maxHeight="50vh"}
-    const f=$("#lv_f",m);for(const e of j.events||[]){L.since=e.n+1;let h="";
-      if(e.kind==="test"){L.n=e.i;L[e.status==="passed"?"pass":e.status==="failed"?"fail":"skip"]++;$("#lv_b",m).style.width=Math.round(100*e.i/e.of)+"%";
-        h=`<div class="ev ${e.status==="failed"?"f":""}"><span class="chip ${e.status}">${e.status}</span><div><b>${e.id}</b> ${esc(e.check)} · <code>${esc(e.endpoint)}</code><div style="color:var(--mut);font-size:12px">${esc(e.detail||"")} ${e.ms!=null?"· "+e.ms+" ms":""}</div></div></div>`}
-      else if(e.kind==="page")h=`<div class="ev"><span class="chip screen">page</span><div><b>${esc(e.label)}</b> <span style="color:var(--mut)">${e.apis} APIs so far</span><div><code>${esc(e.path)}</code></div></div></div>`;
-      else if(e.kind==="run")h=`<div class="ev"><span class="chip shared">run ${e.n}/${e.of}</span><div><b>${esc(e.label)}</b><div style="color:var(--mut);font-size:12px">${esc(e.prompt||"")}</div></div></div>`;
-      else if(e.kind==="runend")h=`<div class="ev ${e.findings?"f":""}"><span class="chip ${e.findings?"failed":"passed"}">${e.findings?e.findings+" problem":"clean"}</span><div>run ${e.n} finished · ${e.seconds}s · ${e.tokens} tokens</div></div>`;
-      else if(e.kind==="call")h=`<div class="ev"><span class="chip ${e.status>=500?"failed":"passed"}">${e.status}</span><div><code>${esc(e.label)}</code> <span style="color:var(--mut)">at ${e.t}s</span></div></div>`;
-      f.insertAdjacentHTML("afterbegin",h)}
-    $("#lv_c",m).innerHTML=L.n?`<span class="chip passed">${L.pass} passed</span> <span class="chip failed">${L.fail} failed</span> <span class="chip skipped">${L.skip} skipped</span>`:`<span style="color:var(--mut)">${esc(j.msg||"")}</span>`;
-    if(j.state!=="running"){clearInterval(L.t);$("#lv_b",m).style.width="100%"}};
-  L.t=setInterval(tick,900);tick()}
-async function startJob(path,body,label,done){try{await api(path,{id:CUR.id,...body});await watch(label,done)}catch(e){toast(e.message)}}
-// ---------------------------------------------------------------- overview
-async function overview(){$("#title").textContent=CUR.name;$("#hint").textContent=CUR.url;
-  const [a,t,r]=await Promise.all([api("/api/atlas?id="+CUR.id),api("/api/tests?id="+CUR.id),api("/api/results?id="+CUR.id)]);
-  const res=r.results||[],pass=res.filter(x=>x.status==="passed").length,fail=res.filter(x=>x.status==="failed").length,skip=res.filter(x=>x.status==="skipped").length;
-  const rate=res.length-skip?Math.round(100*pass/(pass+fail)):null;
-  $("#body").innerHTML=`<div class="grid g4"><div class="card tile"><b>${a.discovered?a.summary.tabs:"–"}</b><span>Tabs found</span></div>
-  <div class="card tile t2"><b>${a.discovered?a.summary.endpoints:"–"}</b><span>APIs found</span></div>
-  <div class="card tile t3"><b>${t.cases.length||"–"}</b><span>Test cases</span></div>
-  <div class="card tile t4"><b>${rate===null?"–":rate+"%"}</b><span>Passed last run</span></div></div>
-  <div class="grid g2" style="margin-top:14px"><div class="card"><b>1 · Explore the site</b><p style="color:var(--mut)">Signs in, opens every page in the menu and records the APIs each tab calls. ${a.discovered?`Last explored ${ago(a.at)}.`:"Not explored yet."}</p>
-  <button class="btn pri" id="b_disc">${a.discovered?"Explore again":"Explore now"}</button> <label style="display:inline-flex;gap:6px;align-items:center;margin-left:10px;font-weight:400"><input type="checkbox" id="show" style="width:auto"> show the browser window on my screen</label></div>
-  <div class="card"><b>2 · Run the tests</b><p style="color:var(--mut)">${t.cases.length?`${t.cases.length} read-only tests were made from the atlas.`:"Explore first; tests are made from what is found."} ${res.length?`Last run ${ago(r.at)}: <span class="chip passed">${pass} passed</span> <span class="chip failed">${fail} failed</span> <span class="chip skipped">${skip} skipped</span>`:""}</p>
-  <button class="btn pri" id="b_run" ${t.cases.length?"":"disabled"}>Run all tests</button></div></div>
-  <div id="jobbox" class="card" style="margin-top:14px;display:none"></div>
-  ${fail?`<div class="card" style="margin-top:14px"><b>Needs attention (${fail})</b><table><tr><th>ID</th><th>Priority</th><th>Tab</th><th>What went wrong</th></tr>${res.filter(x=>x.status==="failed").slice(0,8).map(x=>`<tr class="click" onclick="SEL.case='${x.id}';go('tests')"><td>${x.id}</td><td><span class="chip ${x.priority}">${x.priority}</span></td><td>${esc(x.tab)}</td><td>${esc(LANG==="hi"?x.explain.tester_hi:x.explain.tester)}</td></tr>`).join("")}</table></div>`:""}
-  <div class="card" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center"><span style="color:var(--mut)">Remove this project and everything stored for it.</span><button class="btn dan" id="b_del">Delete project…</button></div>`;
-  const jb=$("#jobbox");jb.style.display="block";
-  $("#b_disc").onclick=()=>startJob("/api/discover",{show:$("#show").checked},"Exploring",()=>overview());
-  $("#b_run").onclick=()=>startJob("/api/tests/run",{},"Running tests",()=>overview());
-  $("#b_del").onclick=()=>confirmDelete();
-  const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>overview())}
-function confirmDelete(){const m=document.createElement("div");m.className="modal";m.innerHTML=`<div><h3 style="margin-top:0">Delete “${esc(CUR.name)}”?</h3><p>This removes the saved APIs, test results and agent records for this project. The website itself is not touched.</p><p><b>Step 1 of 2.</b> Type the project name to continue.</p><input id="dn" placeholder="${esc(CUR.name)}"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="dc">Cancel</button><button class="btn dan" id="dok" disabled>Continue</button></div></div>`;
-  document.body.append(m);const dn=$("#dn",m),ok=$("#dok",m);dn.oninput=()=>ok.disabled=dn.value!==CUR.name;$("#dc",m).onclick=()=>m.remove();
-  ok.onclick=()=>{m.firstChild.innerHTML=`<h3 style="margin-top:0;color:var(--bad)">Last check</h3><p>Really delete <b>${esc(CUR.name)}</b>? This cannot be undone.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="dc2">No, keep it</button><button class="btn dan" id="dy">Yes, delete</button></div>`;
-    $("#dc2",m).onclick=()=>m.remove();$("#dy",m).onclick=async()=>{await api("/api/connections/delete",{id:CUR.id,confirm:true});m.remove();toast("Deleted");go("home",null)}}}
-// ---------------------------------------------------------------- atlas
-async function atlas(){$("#title").textContent="API Atlas";$("#hint").textContent="Tab → feature → API. Move an API to another tab if the guess is wrong.";
-  const a=await api("/api/atlas?id="+CUR.id);if(!a.discovered){$("#body").innerHTML=`<div class="empty">Nothing explored yet.<br><br><button class="btn pri" onclick="go('overview')">Go to Overview and explore</button></div>`;return}
-  const s=a.summary,tabs=a.tabs;SEL.tab=SEL.tab&&tabs.find(t=>t.slug===SEL.tab)?SEL.tab:tabs[0].slug;
-  const draw=()=>{const q=($("#q")&&$("#q").value||"").toLowerCase(),t=tabs.find(x=>x.slug===SEL.tab);
-    $("#tl").innerHTML=tabs.map(x=>`<div class="item ${x.slug===SEL.tab?"on":""}" data-s="${x.slug}"><b>${esc(x.name)}</b><span class="chip ${x.kind}">${x.count}</span></div>`).join("");
-    $("#el").innerHTML=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span class="chip ${t.kind}">${t.kind==="screen"?"page":t.kind==="shared"?"every page":"no page"}</span><b style="font-size:16px">${esc(t.name)}</b></div>`+t.features.map(f=>{const eps=f.endpoints.filter(e=>!q||e.path.toLowerCase().includes(q));return eps.length?`<div class="feat">${esc(f.name)}</div>`+eps.map(e=>`<div class="row"><span class="chip ${e.method}">${e.method}</span><div><code>${esc(e.path)}</code><div style="color:var(--mut);font-size:12px">${esc(e.summary||"")} ${e.screens.length>1?`· seen on ${e.screens.length} pages`:""} ${e.sources.includes("openapi")?"· in OpenAPI":""} ${e.safe?"":"· changes data, not tested"}</div></div><select data-k="${esc(e.key)}" title="Move to another tab"><option value="">move…</option>${tabs.filter(x=>x.slug!==SEL.tab).map(x=>`<option>${esc(x.name)}</option>`).join("")}</select></div>`).join(""):""}).join("")};
-  $("#body").innerHTML=`<div class="grid g4" style="margin-bottom:12px"><div class="card tile"><b>${s.tabs}</b><span>Tabs</span></div><div class="card tile t2"><b>${s.endpoints}</b><span>APIs</span></div><div class="card tile t4"><b>${s.safe_get}</b><span>Safe to test (GET)</span></div><div class="card tile t3"><b>${s.writes}</b><span>Change data (not tested)</span></div></div>
-  <div class="split"><div class="list" id="tl"></div><div class="card pane"><input id="q" placeholder="Search APIs…" style="margin-bottom:6px"><div id="el"></div></div></div>`;
-  draw();$("#q").oninput=draw;$("#tl").onclick=e=>{const i=e.target.closest(".item");if(i){SEL.tab=i.dataset.s;draw()}};
-  $("#el").onchange=async e=>{if(e.target.dataset.k&&e.target.value){await api("/api/atlas/move",{id:CUR.id,key:e.target.dataset.k,tab:e.target.value});toast("Moved");atlas()}}}
-// ---------------------------------------------------------------- tests
-async function tests(){$("#title").textContent="Tests";$("#hint").textContent="Made from the atlas. Read-only. Click a row to see the steps and, for a failure, a plain explanation.";
-  const [t,r]=await Promise.all([api("/api/tests?id="+CUR.id),api("/api/results?id="+CUR.id)]);
-  if(!t.discovered){$("#body").innerHTML=`<div class="empty">Explore the site first.<br><br><button class="btn pri" onclick="go('overview')">Go to Overview</button></div>`;return}
-  const by={};(r.results||[]).forEach(x=>by[x.id]=x);const cases=t.cases.map(c=>({...c,res:by[c.id]}));
-  const tabs=[...new Set(cases.map(c=>c.tab))];SEL.ttab=SEL.ttab||"__all";
-  const stat=c=>c.res?c.res.status:(c.skip?"skipped":"new");
-  const draw=()=>{const f=cases.filter(c=>(SEL.ttab==="__all"||c.tab===SEL.ttab)&&(!SEL.only||stat(c)===SEL.only));
-    $("#tl").innerHTML=`<div class="item ${SEL.ttab==="__all"?"on":""}" data-t="__all"><b>All tabs</b><span class="chip skipped">${cases.length}</span></div>`+tabs.map(x=>{const n=cases.filter(c=>c.tab===x),fl=n.filter(c=>stat(c)==="failed").length;return`<div class="item ${SEL.ttab===x?"on":""}" data-t="${esc(x)}"><b>${esc(x)}</b><span class="chip ${fl?"failed":"skipped"}">${fl||n.length}</span></div>`}).join("");
-    $("#ct").innerHTML=`<table><tr><th>ID</th><th>P</th><th>Check</th><th>API</th><th>Result</th></tr>${f.map(c=>`<tr class="click" data-i="${c.id}" ${SEL.case===c.id?'style="background:#f0fdfa"':""}><td>${c.id}</td><td><span class="chip ${c.priority}">${c.priority}</span></td><td>${esc(t.checks[c.check][2])}</td><td><code>${esc(c.endpoint)}</code></td><td><span class="chip ${stat(c)==="new"?"skipped":stat(c)}">${stat(c)}</span></td></tr>`).join("")||`<tr><td colspan="5" class="empty">No tests match.</td></tr>`}</table>`;
-    const c=cases.find(x=>x.id===SEL.case);$("#cd").innerHTML=c?detail(c):`<div class="empty">Pick a test to read it.</div>`};
-  $("#body").innerHTML=`<div style="display:flex;gap:8px;margin-bottom:10px;align-items:center"><button class="btn pri" id="b_run">Run all tests</button><select id="only" style="width:170px"><option value="">All results</option><option value="failed">Failed</option><option value="passed">Passed</option><option value="skipped">Skipped</option></select><div id="jobbox" style="flex:1"></div></div>
-  <div style="display:grid;grid-template-columns:230px 1fr 380px;gap:12px"><div class="list" id="tl"></div><div class="card pane" id="ct"></div><div class="card pane" id="cd"></div></div>`;
-  draw();$("#only").value=SEL.only||"";$("#only").onchange=e=>{SEL.only=e.target.value;draw()};
-  $("#tl").onclick=e=>{const i=e.target.closest(".item");if(i){SEL.ttab=i.dataset.t;draw()}};
-  $("#ct").onclick=e=>{const tr=e.target.closest("tr[data-i]");if(tr){SEL.case=tr.dataset.i;draw()}};
-  $("#b_run").onclick=()=>startJob("/api/tests/run",{},"Running tests",()=>tests());
-  const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>tests())}
-function detail(c){const r=c.res,x=r&&r.explain;
-  return`<b style="font-size:15px">${c.id} · ${esc(c.title)}</b><div style="margin:6px 0"><span class="chip ${c.priority}">${c.priority}</span> <span class="chip skipped">${c.type}</span> <span class="chip skipped">${esc(c.tab)} › ${esc(c.feature)}</span></div>
-  <div class="k">Steps</div><ol style="margin:4px 0 0 18px;padding:0">${c.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><div class="k">Expected</div>${esc(c.expected)}
-  ${c.skip?`<div class="note" style="margin-top:10px">${esc(c.skip)}</div>`:""}
-  ${r?`<div class="k">Result</div><span class="chip ${r.status}">${r.status}</span> ${esc(r.detail||r.reason||"")} ${r.ms!=null?`· ${r.ms} ms`:""}`:""}
-  ${x?`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> <span style="color:var(--mut)">Send to: ${esc(x.owner)}</span>
-  <div class="k">Where</div>Tab <b>${esc(x.where.tab)}</b> › feature <b>${esc(x.where.feature)}</b> › <code>${esc(x.where.endpoint)}</code>
-  <div class="k">Possible causes (most likely first)</div><ol style="margin:4px 0 0 18px;padding:0">${x.causes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>
-  <div class="k">For the developer</div><pre>HTTP ${x.developer.http} · ${x.developer.ms} ms\n${esc(x.developer.path||"")}\n\n${esc(x.developer.response)}</pre>
-  <button class="btn" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`:""}`}
-function copyTxt(s){navigator.clipboard.writeText(JSON.parse(s)).then(()=>toast("Copied"))}
-// ---------------------------------------------------------------- AI agents
-const KIND={workflow:["🧭","Staged workflow"],chat:["💬","Chat box"],upload:["📎","File upload"],form:["🧾","Form"],action:["⚡","Action button"],api:["🔌","API call"]};
-let PLAN=null,PRM=[],INP={};
-async function agent(){$("#title").textContent="AI agents";$("#hint").textContent="Atlas finds where an agent can be started and what it needs. Pick one, check the input, run, compare.";
-  const A=await api("/api/agents?id="+CUR.id),bl=await api("/api/batches?id="+CUR.id);
-  if(!A.discovered){$("#body").innerHTML=`<div class="empty">Explore the site first.<br><br><button class="btn pri" onclick="go('overview')">Go to Overview</button></div>`;return}
-  const E=A.entries;SEL.entry=SEL.entry&&E.find(x=>x.id===SEL.entry)?SEL.entry:(E[0]&&E[0].id);
-  $("#body").innerHTML=`<div id="jobbox" class="card" style="margin-bottom:10px;display:none"></div>
-  ${A.has_surfaces?"":`<div class="note" style="margin-bottom:10px">This project was explored before Atlas could read pages for chat boxes and file inputs. <button class="btn" onclick="go('overview')">Explore again</button></div>`}
-  <div class="grid g4" style="margin-bottom:10px">${["chat","upload","form","action"].map(k=>`<div class="card tile ${k==="upload"?"t2":k==="form"?"t3":k==="action"?"t4":""}"><b>${E.filter(x=>x.kind===k).length}</b><span>${KIND[k][0]} ${KIND[k][1]}s found</span></div>`).join("")}</div>
-  <div class="split" style="grid-template-columns:300px 1fr;height:auto;align-items:start"><div><div class="list" id="el">${(()=>{const it=x=>`<div class="item ${x.id===SEL.entry?"on":""}" data-e="${x.id}"><div><b>${KIND[x.kind][0]} ${esc(x.label)}</b><div style="color:var(--mut);font-size:12px">${esc(x.tab)}${x.via?" · opens after “"+esc(x.via)+"”":""}</div></div></div>`;
-    const main=E.filter(x=>["workflow","chat"].includes(x.kind)||(x.kind==="upload"&&x.label.length>6&&x.label!=="file")),more=E.filter(x=>!main.includes(x));
-    return main.map(it).join("")+(more.length?`<details ${more.some(x=>x.id===SEL.entry)?"open":""} style="margin-top:8px"><summary style="cursor:pointer;color:var(--mut);font-size:13px;padding:6px 2px">More places (${more.length}): forms, plain uploads, API calls</summary>${more.map(it).join("")}</details>`:"")})()||`<div class="empty">No agent entry point found yet.<br>Try “Look inside forms” below.</div>`}</div>
-  <div class="card" style="margin-top:10px"><b>Not found something?</b><p style="color:var(--mut);margin:4px 0 8px;font-size:13px">Forms and dialogs (for example “New tender”) open only after a click. Atlas can click such buttons to read the form. It <b>never submits</b>; on a rare site “New…” makes an empty draft.</p><button class="btn" id="b_deep">Look inside forms</button> <label style="display:inline-flex;gap:5px;align-items:center;font-weight:400"><input type="checkbox" id="deepshow" style="width:auto">show browser</label></div></div>
-  <div id="ep" class="pane"></div></div>
-  <div id="res" style="margin-top:14px"></div>
-  <div class="card" style="margin-top:14px"><b>Earlier runs</b><table style="margin-top:6px">${bl.map(x=>`<tr class="click" onclick="showBatch('${x.id}')"><td>${ago(x.started)}</td><td>${KIND[x.entry.kind][0]} ${esc(x.entry.label)}</td><td>${x.totals.runs} runs</td><td>${x.totals.tokens.total} tokens</td><td>${x.totals.findings?`<span class="chip failed">${x.totals.findings} findings</span>`:`<span class="chip passed">clean</span>`}</td></tr>`).join("")||`<tr><td class="empty">Nothing run yet.</td></tr>`}</table></div>`;
-  $("#el").onclick=e=>{const i=e.target.closest(".item");if(i){SEL.entry=i.dataset.e;SEL.batch=null;$("#res").innerHTML="";document.querySelectorAll("#el .item").forEach(x=>x.classList.toggle("on",x===i));loadPlan()}};
-  $("#b_deep").onclick=()=>{if(confirm("Atlas will click buttons such as “New…” or “Upload” to open forms and read their fields. It never submits anything, but on a rare site “New…” creates an empty draft. Continue?"))startJob("/api/discover",{show:$("#deepshow").checked,deep:true},"Exploring",()=>agent())};
-  const j=await api("/api/job?id="+CUR.id);if(j.state==="running")watch(j.kind,()=>agent());
-  if(SEL.entry)loadPlan();if(SEL.batch)showBatch(SEL.batch,true)}
-async function loadPlan(){INP={};PRM=[];const box=$("#ep");box.innerHTML=`<div class="empty">Loading…</div>`;
-  try{PLAN=await api(`/api/agents/plan?id=${CUR.id}&entry=${SEL.entry}`)}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
-  PRM=PLAN.variants.map(v=>({...v}));drawPlan()}
-function drawPlan(){const e=PLAN.entry,box=$("#ep"),hasP=PLAN.variants.length>0,n=hasP?PRM.filter(p=>p.on).length:1;
-  const ctrl=i=>{const g=INP[i.name]||{};
-    if(i.kind==="prompt")return`<span class="chip passed">AUTO</span> ${esc(i.hint)}`;
-    if(i.kind==="file")return`${g.file?`<span class="chip passed">your file</span> ${esc(g.file)}`:i.mode==="auto"?`<span class="chip passed">AUTO</span> sample .${esc(i.format)} (smoke test only)`:`<span class="chip failed">YOU</span> needs a real file`} <input type="file" data-up="${i.name}" ${i.accept?`accept="${esc(i.accept)}"`:""} style="margin-top:4px">${i.mode==="ask"&&!g.file?`<div style="color:var(--bad);font-size:12px">Atlas cannot make ${esc(i.accept||"this type")}. Upload a real file to run this.</div>`:`<div style="color:var(--mut);font-size:12px">${i.mode==="auto"?"Choose a file only if you want to use your own.":""}</div>`}`;
-    if(i.kind==="choice")return`<span class="chip passed">AUTO</span> <select data-val="${i.name}">${i.options.map(o=>`<option ${(g.value??i.value)===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
-    return`<span class="chip ${i.required?"failed":"passed"}">${i.required?"YOU":"AUTO"}</span> <input data-val="${i.name}" value="${esc(g.value??i.value??"")}" placeholder="${esc(i.placeholder||"")}" style="width:60%">${i.required?`<div style="color:var(--mut);font-size:12px">Required. Use a throw-away test page, never a real one.</div>`:""}`};
-  const needText=i=>i.required&&i.kind==="text"&&!String((INP[i.name]||{}).value??i.value??"").trim();
-  const missing=PLAN.inputs.filter(i=>i.kind==="file"&&i.mode==="ask"&&!(INP[i.name]||{}).file);
-  const stageCol=st=>/fail|error/i.test(st||"")?"failed":/done|approved|ready/i.test(st||"")?"passed":"P2";
-  const stages=e.kind==="workflow"?`<div class="k">Stages Atlas found on this page</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">${(e.stages||[]).map((s,ix)=>`<span class="chip ${stageCol(s.state)}" title="${esc(s.summary||"")}">${ix+1}. ${esc(s.name)}${s.state?" · "+esc(s.state):""}</span>`).join('<span style="color:var(--mut)">→</span>')}</div>${(e.stages||[]).some(s=>s.attention&&s.attention.length)?`<div class="k">Worth a human look (read from the page, nothing was changed)</div>${(e.stages||[]).filter(s=>s.attention&&s.attention.length).map(s=>`<div class="note" style="margin:4px 0"><b>${esc(s.name)}:</b> ${s.attention.map(esc).join(" · ")}</div>`).join("")}`:""}`:"";
-  box.innerHTML=`<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:22px">${KIND[e.kind][0]}</span><b style="font-size:17px">${esc(e.label)}</b><span class="chip ${e.confidence==="high"?"passed":"P2"}">${e.confidence} confidence</span></div>
-  <div style="color:var(--mut);margin:4px 0">Tab <b>${esc(e.tab)}</b> · <code>${esc(e.path)}</code>${e.via?` · opens after “${esc(e.via)}”`:""} · <i>${esc(e.evidence)}</i></div>
-  ${PLAN.notes.map(t=>`<div class="note" style="margin:8px 0">${esc(t)}</div>`).join("")}
-  ${stages}
-  ${PLAN.inputs.length?`<div class="k">What it needs</div><table>${PLAN.inputs.map(i=>`<tr><td style="width:30%"><b>${esc(i.label)}</b><div style="color:var(--mut);font-size:12px">${i.kind}</div></td><td>${ctrl(i)}</td></tr>`).join("")}</table>`:""}
-  ${hasP?`<div class="k">Prompts to compare (${n} selected)</div>${PRM.map((p,ix)=>`<div style="display:grid;grid-template-columns:24px 1fr;gap:8px;margin:6px 0"><input type="checkbox" data-pon="${ix}" ${p.on?"checked":""} style="width:auto;margin-top:8px"><div><b>${esc(p.label)}</b> <span style="color:var(--mut);font-size:12px">good answer: ${esc(p.expect||"")}</span><textarea data-ptx="${ix}" rows="2">${esc(p.text)}</textarea></div></div>`).join("")}<button class="btn" id="addp">+ Add my own prompt</button>`:""}
-  <div class="note" style="margin:12px 0"><label style="margin:0;color:inherit;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="a_ok" style="width:auto;margin-top:3px"><span>This sends <b>${n} real ${hasP?"prompt"+(n>1?"s":""):"input"}</b> to ${esc(CUR.name)} (${n} agent run${n>1?"s":""}). It can cost money and create records there. Atlas will measure tokens and calls for every run.</span></label></div>
-  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="a_go" disabled>${e.kind==="workflow"?"Run the stages and compare":`Run ${n} and compare`}</button><label style="display:inline-flex;gap:5px;align-items:center;margin:0">wait up to <input id="a_wait" type="number" value="90" min="10" max="300" style="width:70px"> s per run</label><label style="display:inline-flex;gap:5px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="a_show" style="width:auto">show the browser window</label></div>
-  ${missing.length?`<div style="color:var(--bad);margin-top:6px">Upload ${missing.map(m=>esc(m.label)).join(", ")} first.</div>`:""}</div>`;
-  const upd=()=>{$("#a_go").disabled=!$("#a_ok").checked||missing.length>0||(hasP&&!n)||PLAN.inputs.some(needText)};
-  $("#a_ok").onchange=upd;upd();
-  box.onchange=async ev=>{const t=ev.target;
-    if(t.dataset.pon!==undefined){PRM[+t.dataset.pon].on=t.checked;drawPlan()}
-    if(t.dataset.val){INP[t.dataset.val]={...(INP[t.dataset.val]||{}),value:t.value}}
-    if(t.dataset.up&&t.files[0]){const f=t.files[0],r=new FileReader();r.onload=async()=>{try{const u=await api("/api/upload",{id:CUR.id,name:f.name,b64:r.result.split(",")[1]});INP[t.dataset.up]={file:u.file};drawPlan()}catch(x){toast(x.message)}};r.readAsDataURL(f)}};
-  box.oninput=ev=>{if(ev.target.dataset.ptx!==undefined)PRM[+ev.target.dataset.ptx].text=ev.target.value;if(ev.target.dataset.val){INP[ev.target.dataset.val]={...(INP[ev.target.dataset.val]||{}),value:ev.target.value};upd()}};
-  const ap=$("#addp");if(ap)ap.onclick=()=>{PRM.push({key:"custom"+PRM.length,label:"My prompt",text:"",expect:"Your own check",on:true});drawPlan()};
-  $("#a_go").onclick=()=>startJob("/api/agents/run",{entry:e.id,inputs:INP,prompts:PRM.filter(p=>p.on),wait_s:+$("#a_wait").value,show:$("#a_show").checked,confirm:$("#a_ok").checked},"Running the agent",j=>{if(j.result)showBatch(j.result.batch)})}
-function noteBox(b){return(b.notes||[]).map(t=>`<div class="note" style="margin:8px 0">${esc(t)}</div>`).join("")}
-function cardsHtml(r){return r.cards.map(x=>`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> Send to: ${esc(x.owner)}<div class="k">What was seen</div>${esc(x.developer.detail)}<div class="k">Possible causes</div><ul style="margin:2px 0 0 18px;padding:0">${(x.causes||[]).map(c=>`<li>${esc(c)}</li>`).join("")}</ul></div>`).join("")}
-async function showWorkflow(b,quiet){const R=b.runs,T=b.totals;
-  $("#res").innerHTML=`<div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:17px">Report · ${esc(b.entry.label)}</b><span style="color:var(--mut)">${ago(b.started)}</span><span style="flex:1"></span>
-  <span class="chip skipped">${R.length} stage${R.length>1?"s":""} run</span><span class="chip skipped">${T.seconds}s</span><span class="chip skipped">${T.calls} API calls</span><span class="chip shared">${T.tokens.total} tokens</span>${T.findings?`<span class="chip failed">${T.findings} problem${T.findings>1?"s":""}</span>`:`<span class="chip passed">no problem found</span>`}</div>
-  ${noteBox(b)}</div>
-  ${R.map(r=>`<div class="card" style="margin-top:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:16px">${esc(r.label)}</b>${r.findings.length?`<span class="chip failed">${r.findings.length} problem${r.findings.length>1?"s":""}</span>`:`<span class="chip passed">ok</span>`}${r.settled?"":'<span class="chip P2">not finished</span>'}<span style="flex:1"></span><span style="color:var(--mut)">${r.seconds}s · ${r.calls.length} API calls · ${r.tokens.total} tokens${r.models.length?" · "+esc(r.models.join(", ")):""}</span></div>
-   <div class="k">What the page said</div><div style="white-space:pre-wrap;max-height:150px;overflow:auto">${esc(r.answer||"(nothing appeared)")}</div>
-   ${cardsHtml(r)}
-   ${r.has_shot?`<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--mut)">Show the page after this stage</summary><img src="/api/batch-shot?bid=${b.id}&n=${r.n}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);margin-top:6px"></details>`:""}</div>`).join("")}`;
-  if(!quiet)$("#res").scrollIntoView({behavior:"smooth"})}
-async function showBatch(bid,quiet){SEL.batch=bid;history.replaceState(null,"","#/"+CUR.id+"/"+(VIEW==="reports"?"reports":"agent")+"/"+bid);const b=await api("/api/batch?bid="+bid);if(b.entry.kind==="workflow")return showWorkflow(b,quiet);const R=b.runs,T=b.totals,col=`120px repeat(${R.length},minmax(240px,1fr))`;
-  const cell=(f,cls)=>R.map(r=>`<div class="card" style="border-radius:0;${cls||""}">${f(r)}</div>`).join("");
-  const row=(t,f,cls)=>`<div class="card" style="border-radius:0;background:#f8fafc;font-weight:600">${t}</div>`+cell(f,cls);
-  const eps=[...new Set(R.flatMap(r=>r.calls.map(c=>c.method+" "+c.norm)))];
-  $("#res").innerHTML=`<div class="card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:17px">Results · ${esc(b.entry.label)}</b><span style="color:var(--mut)">${ago(b.started)}</span><span style="flex:1"></span>
-  <span class="chip skipped">${T.runs} runs</span><span class="chip skipped">${T.seconds}s</span><span class="chip skipped">${T.calls} API calls</span><span class="chip screen">${T.llm_calls} LLM calls</span><span class="chip shared">${T.tokens.total} tokens (${T.tokens.in} in / ${T.tokens.out} out)</span>${T.findings?`<span class="chip failed">${T.findings} problems</span>`:`<span class="chip passed">clean</span>`}</div>
-  <div style="overflow:auto;margin-top:10px"><div style="display:grid;grid-template-columns:${col};min-width:min-content">
-  ${row("Run",r=>`<b>${r.n}. ${esc(r.label)}</b>`)}
-  ${r0("Input",R,r=>r.prompt?esc(r.prompt):"<i>(file / form input)</i>")}
-  ${row("Verdict",r=>r.findings.length?`<span class="chip failed">${r.findings.length} problem${r.findings.length>1?"s":""}</span><ul style="margin:4px 0 0 16px;padding:0">${r.cards.map(c=>`<li>${esc(LANG==="hi"?c.tester_hi:c.tester)}</li>`).join("")}</ul>`:`<span class="chip passed">no problem found</span>`)}
-  ${row("Answer",r=>`<div style="max-height:130px;overflow:auto;white-space:pre-wrap">${esc(r.answer||"(nothing appeared)")}</div>`)}
-  ${row("Time",r=>`${r.seconds}s ${r.settled?"":'<span class="chip P2">not finished</span>'}`)}
-  ${row("API calls",r=>r.calls.length)}
-  ${row("LLM calls",r=>r.llm_calls)}
-  ${row("Tokens",r=>`<b>${r.tokens.total}</b> <span style="color:var(--mut)">${r.tokens.in} in · ${r.tokens.out} out${r.tokens.cache?` · ${r.tokens.cache} cached`:""}</span>`)}
-  ${row("Models",r=>esc(r.models.join(", ")||"not reported"))}
-  ${row("Product usage moved",r=>Object.entries(r.usage_delta).map(([k,v])=>`<div><code>${esc(k.split("/").pop())}</code> ${v>0?"+":""}${v}</div>`).join("")||`<span style="color:var(--mut)">no usage endpoint / no change</span>`)}
-  ${row("Page after",r=>r.has_shot?`<img src="/api/batch-shot?bid=${b.id}&n=${r.n}" style="width:100%;border-radius:8px;border:1px solid var(--line)">`:"–")}
-  </div></div></div>
-  <div class="card" style="margin-top:12px"><b>Which APIs each run called</b> <span style="color:var(--mut)">(differences show where the agent took another path)</span><div style="overflow:auto;margin-top:6px"><table><tr><th>API</th>${R.map(r=>`<th>Run ${r.n}</th>`).join("")}</tr>
-  ${eps.map(k=>{const cnt=R.map(r=>r.calls.filter(c=>c.method+" "+c.norm===k).length),diff=new Set(cnt).size>1;return`<tr ${diff?'style="background:#fffbeb"':""}><td><code>${esc(k)}</code></td>${cnt.map(n=>`<td>${n||"–"}</td>`).join("")}</tr>`}).join("")}</table></div></div>
-  ${R.filter(r=>r.cards.length).map(r=>`<div class="card" style="margin-top:12px"><b>Run ${r.n} · ${esc(r.label)}: what went wrong</b>${r.cards.map(x=>`<div class="explain"><h4>${esc(LANG==="hi"?x.tester_hi:x.tester)}</h4><span class="chip shared">${esc(x.class)}</span> Send to: ${esc(x.owner)}<div class="k">What was seen</div>${esc(x.developer.detail)}<div class="k">Possible causes</div><ol style="margin:4px 0 0 18px;padding:0">${x.causes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><button class="btn" style="margin-top:8px" onclick="copyTxt(${esc(JSON.stringify(JSON.stringify(x.copy)))})">Copy bug report</button></div>`).join("")}</div>`).join("")}
-  <div class="card" style="margin-top:12px"><div id="jv"><span style="color:var(--mut)">AI judge (optional, costs a little): ask whether an answer is good.</span> ${R.map(r=>`<button class="btn" data-j="${r.n}">Judge run ${r.n}</button>`).join(" ")}</div></div>`;
-  $("#res").onclick=async ev=>{const n=ev.target.dataset.j;if(!n)return;const h=await api("/api/health");if(!h.judge_available)return toast("AI judge is off: set ANTHROPIC_API_KEY");if(!confirm("This sends the prompt and the answer to an AI model and costs a small amount. Continue?"))return;
-    try{const v=await api("/api/judge",{bid:b.id,n:+n,confirm:true});$("#jv").insertAdjacentHTML("beforeend",`<div class="explain" style="background:#f8fafc;border-color:var(--line)"><b>Run ${n}</b> <span class="chip ${v.verdict==="pass"?"passed":v.verdict==="fail"?"failed":"skipped"}">${esc(v.verdict)}</span> ${esc(v.reason)}<div class="k">Quote</div>${esc(v.quote)}<div class="k">Advice only; the rule checks stay the judge of record.</div></div>`)}catch(e){toast(e.message)}};
-  if(!quiet)$("#res").scrollIntoView({behavior:"smooth"})}
-async function reports(){$("#title").textContent="Reports";$("#hint").textContent="Every agent run Atlas has made for this project. Open one to see the full report.";
-  const bl=await api("/api/batches?id="+CUR.id);
-  $("#body").innerHTML=bl.length?`<div class="card"><table><tr><th>When</th><th>What was run</th><th>Runs</th><th>Time</th><th>API calls</th><th>Tokens</th><th>Result</th></tr>
-  ${bl.map(x=>`<tr class="click" data-b="${x.id}" ${x.id===SEL.batch?'style="background:#ecfeff"':""}><td>${ago(x.started)}</td><td>${KIND[x.entry.kind]?KIND[x.entry.kind][0]:""} ${esc(x.entry.label)}<div style="color:var(--mut);font-size:12px">${esc(x.entry.tab||"")}</div></td><td>${x.totals.runs}</td><td>${x.totals.seconds}s</td><td>${x.totals.calls}</td><td>${x.totals.tokens.total}</td><td>${x.totals.findings?`<span class="chip failed">${x.totals.findings} problem${x.totals.findings>1?"s":""}</span>`:'<span class="chip passed">no problem</span>'}</td></tr>`).join("")}</table></div>
-  <div id="res" style="margin-top:14px"></div>`:`<div class="empty">No agent runs yet.<br><br><button class="btn pri" onclick="go('agent')">Go to AI agents</button></div>`;
-  $("#body").onclick=e=>{const r=e.target.closest("tr[data-b]");if(r){SEL.batch=r.dataset.b;showBatch(r.dataset.b);document.querySelectorAll("tr[data-b]").forEach(x=>x.style.background=x===r?"#ecfeff":"")}};
-  if(SEL.batch&&bl.find(x=>x.id===SEL.batch))showBatch(SEL.batch,true)}
-// ------------------------------------------------------------------ Studio chat
-const STU={t:null,since:0,jobSince:0,shot:0,msgs:[],feed:[],run:{}};
-async function newProject(){const r=await api("/api/studio/new",{});go("studio",r.id)}
-async function sendEv(ev){const r=await api("/api/studio/send",{id:CUR.id,event:ev});if(r.id&&r.id!==CUR.id){go("studio",r.id);return}pollStudio()}
-function msgHtml(m,last){const mine=m.who==="user";
-  if(m.kind==="step")return`<div class="stepl">${esc(m.text)}</div>`;
-  if(m.kind==="result")return`<div class="bub atlas"><span class="chip ${m.status==="passed"?"passed":m.status==="failed"?"failed":"skipped"}">${esc(m.status)}</span> ${esc(m.text)}</div>`;
-  const live=last&&!mine,bt=(m.buttons||[]).length?`<div class="mbtns">${m.buttons.map((b,i)=>`<button class="btn ${b.style||""}" data-m="${m.n}" data-b="${i}" ${live?"":"disabled"}>${esc(b.label)}</button>`).join("")}</div>`:"";
-  if(m.kind==="form")return`<div class="mcard mform"><h4>${esc(m.text)}</h4>${m.fields.map(f=>`<label>${esc(f.label)}</label><input data-f="${f.name}" type="${f.type||"text"}" placeholder="${esc(f.placeholder||"")}" autocomplete="off">${f.note?`<div style="color:var(--mut);font-size:12px">${esc(f.note)}</div>`:""}`).join("")}<div class="mbtns"><button class="btn pri" data-sub="${m.n}" ${live?"":"disabled"}>${esc(m.submit||"Send")}</button></div>${bt}</div>`;
-  if(m.kind==="upload")return`<div class="mcard"><h4>${esc(m.text)}</h4><div class="mbtns"><button class="btn pri" data-pick="1" ${live?"":"disabled"}>＋ Add documents</button></div>${bt}<div style="color:var(--mut);font-size:12px;margin-top:6px">pdf, docx, md, txt, html, json, csv</div></div>`;
-  if(m.kind==="card"||m.kind==="issue")return`<div class="mcard ${m.kind==="issue"?"issue":""}"><h4>${esc(m.title||m.text)}</h4>${m.kind==="issue"?"":""}<ul>${(m.lines||[]).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>${bt}</div>`;
-  return`<div class="bub ${mine?"user":"atlas"}">${esc(m.text)}</div>${bt?`<div class="mcard" style="width:auto;padding:8px">${bt}</div>`:""}`}
-function drawChat(){const box=$("#msgs");if(!box)return;const near=box.scrollHeight-box.scrollTop-box.clientHeight<80;
-  const lastIdx=(()=>{for(let i=STU.msgs.length-1;i>=0;i--)if(STU.msgs[i].who!=="user"&&(STU.msgs[i].buttons||STU.msgs[i].fields||STU.msgs[i].kind==="upload"))return i;return -1})();
-  const keep={};document.querySelectorAll("#msgs [data-f]").forEach(i=>keep[i.dataset.f]=i.value);
-  box.innerHTML=STU.msgs.map((m,i)=>msgHtml(m,i===lastIdx)).join("");
-  document.querySelectorAll("#msgs [data-f]").forEach(i=>{if(keep[i.dataset.f]!==undefined)i.value=keep[i.dataset.f]});
+async function route(){clearInterval(T);await loadProjects();const h=location.hash.replace(/^#\/?/,"").split("/");
+  VIEW=h[0]==="projects"?"projects":"chat";PID=h[1]||localStorage.getItem("atlas_pid")||HOME;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
+  drawHeader();VIEW==="chat"?chat():projects()}
+
+// ------------------------------------------------------------------ chat
+const S={since:0,jobSince:0,shot:0,msgs:[],feed:[],run:{}};
+async function sendEv(ev){const r=await api("/api/studio/send",{id:PID,event:ev});if(r.id&&r.id!==PID){localStorage.setItem("atlas_pid",r.id);go("chat",r.id);return}poll()}
+async function pickFiles(onDone){const inp=document.createElement("input");inp.type="file";inp.multiple=true;inp.onchange=async()=>{const names=[];for(const f of inp.files){const b64=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result.split(",")[1]);x.readAsDataURL(f)});try{await api("/api/upload",{id:PID,name:f.name,b64});names.push(f.name)}catch(e){toast(e.message)}}if(names.length)onDone(names)};inp.click()}
+function btnsHtml(m,live){return(m.buttons||[]).length?`<div class="mbtns">${m.buttons.map((b,i)=>`<button class="btn ${b.style||""}" data-m="${m.n}" data-b="${i}" ${live?"":"disabled"}>${esc(b.label)}</button>`).join("")}</div>`:""}
+function msgHtml(m,live){const mine=m.who==="user";
+  if(m.kind==="result")return`<div class="bub atlas"><span class="chip ${esc(m.status)}">${esc(m.status==="test_problem"?"test problem":m.status)}</span> ${esc(m.text)}</div>`;
+  if(m.kind==="now")return`<div class="mcard now"><small>${esc(m.label||"Testing")}</small><h4>${esc(m.text)}</h4>${(m.lines||[]).length?`<ul>${m.lines.map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`:""}</div>`;
+  if(m.kind==="form")return`<div class="mcard"><h4>${esc(m.text)}</h4>${m.fields.map(f=>`<label>${esc(f.label)}</label><input data-f="${f.name}" type="${f.type||"text"}" placeholder="${esc(f.placeholder||"")}" value="${esc(f.value||"")}" autocomplete="off">${f.note?`<div style="color:var(--mut);font-size:12px">${esc(f.note)}</div>`:""}`).join("")}<div class="mbtns"><button class="btn pri" data-sub="${m.n}" ${live?"":"disabled"}>${esc(m.submit||"Send")}</button></div>${btnsHtml(m,live)}</div>`;
+  if(m.kind==="upload")return`<div class="mcard"><h4>Documents</h4><div style="white-space:pre-wrap;margin-bottom:6px">${esc(m.text)}</div><div class="mbtns">${(m.kinds||[]).map(([k,l])=>`<button class="btn ${k==="user_guide"?"pri":""}" data-pick="${k}" ${live?"":"disabled"}>＋ ${esc(l)}</button>`).join("")}</div>${btnsHtml(m,live)}<div style="color:var(--mut);font-size:12px;margin-top:6px">pdf, docx, md, txt, html, json, csv</div></div>`;
+  if(m.kind==="need_file")return`<div class="mcard"><h4>I need a file</h4><div>${esc(m.text)}</div><div class="mbtns"><button class="btn pri" data-needfile="1" ${live?"":"disabled"}>＋ Upload the file</button></div>${btnsHtml(m,live)}</div>`;
+  if(m.kind==="card"||m.kind==="issue")return`<div class="mcard ${m.kind==="issue"?"issue":""}"><h4>${esc(m.title||m.text)}</h4><ul>${(m.lines||[]).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>${m.kinds?`<div class="mbtns">${m.kinds.map(([k,l])=>`<button class="btn" data-pick="${k}" ${live?"":"disabled"}>＋ ${esc(l)}</button>`).join("")}</div>`:""}${btnsHtml(m,live)}</div>`;
+  return`<div class="bub ${mine?"user":"atlas"}">${esc(m.text)}</div>${(m.buttons||[]).length?`<div class="mcard" style="width:auto;padding:8px">${btnsHtml(m,live)}</div>`:""}`}
+function drawChat(){const box=$("#msgs");if(!box)return;const near=box.scrollHeight-box.scrollTop-box.clientHeight<90;
+  let last=-1;for(let i=S.msgs.length-1;i>=0;i--){const m=S.msgs[i];if(m.who!=="user"&&(m.buttons||m.fields||m.kind==="upload"||m.kind==="need_file")){last=i;break}}
+  const keep={};box.querySelectorAll("[data-f]").forEach(i=>keep[i.dataset.f]=i.value);
+  box.innerHTML=S.msgs.map((m,i)=>msgHtml(m,i===last)).join("")||`<div class="empty">Say hello…</div>`;
+  box.querySelectorAll("[data-f]").forEach(i=>{if(keep[i.dataset.f]!==undefined&&keep[i.dataset.f]!=="")i.value=keep[i.dataset.f]});
   if(near)box.scrollTop=box.scrollHeight}
-function drawLive(j){const L=$("#livemsg");if(!L)return;
-  const r=STU.run;L.textContent=j&&j.state==="running"?j.msg:(r.state==="paused"?"Paused: waiting for you in the chat":"Nothing is running");
-  if(j&&j.shot&&j.shot.n!==STU.shot){STU.shot=j.shot.n;$("#livebox").innerHTML=`<img src="/api/live.jpg?id=${CUR.id}&t=${j.shot.n}"><div style="position:absolute;bottom:6px;left:10px;background:#000a;color:#fff;font-size:11px;padding:2px 8px;border-radius:6px">${esc(j.shot.label||"")}</div>`}
-  const pct=r.total?Math.round(100*((r.idx||0)+(r.state==="done"?1:0))/r.total):0;$("#livebar").style.width=pct+"%";$("#liveprog").textContent=r.total?`item ${Math.min((r.idx||0)+1,r.total)} of ${r.total}`:"";
-  const f=$("#feed");if(f){const near=f.scrollHeight-f.scrollTop-f.clientHeight<40;f.innerHTML=STU.feed.slice(-120).map(e=>`<div class="${e.status==="failed"?"f":e.status==="passed"?"p":"s"}">${esc(e.t)}</div>`).join("");if(near)f.scrollTop=f.scrollHeight}}
 function feedLine(e){if(e.kind==="test")return{t:`${e.id} ${e.check} ${e.endpoint}  →  ${e.status}${e.http?" ("+e.http+")":""}`,status:e.status};
   if(e.kind==="step")return{t:`step ${e.n}/${e.of}  ${e.do} ${e.target}  →  ${e.status}${e.status==="failed"?" · "+e.detail:""}`,status:e.status};
   if(e.kind==="item")return{t:`▶ ${e.n}/${e.of}  ${e.title}`,status:""};
   if(e.kind==="run")return{t:`▶ run ${e.n}${e.of?"/"+e.of:""} ${e.label||""}`,status:""};
   if(e.kind==="runend")return{t:`  done ${e.label||""}: ${e.findings} problem(s), ${e.tokens} tokens, ${e.seconds||""}s`,status:e.findings?"failed":"passed"};
   if(e.kind==="call")return{t:`   ${e.label||""}  →  ${e.status}`,status:e.status>=500?"failed":""};return null}
-async function pollStudio(){if(VIEW!=="studio"||!CUR)return;
-  try{const v=await api(`/api/studio/chat?id=${CUR.id}&since=${STU.since}`);STU.run=v.run||{};
-    if(v.msgs.length){STU.msgs=STU.msgs.concat(v.msgs);STU.since=v.total;drawChat()}
+function drawLive(j){const L=$("#livemsg");if(!L)return;const r=S.run,on=j&&j.state==="running";
+  $("#ldot").classList.toggle("on",on);L.textContent=on?j.msg:(r.state==="paused"?"Paused: waiting for you in the chat":"Nothing is running");
+  if(j&&j.shot&&j.shot.n!==S.shot){S.shot=j.shot.n;$("#livebox").innerHTML=`<img src="/api/live.jpg?id=${encodeURIComponent(PID)}&t=${j.shot.n}"><div style="position:absolute;bottom:6px;left:10px;background:#000a;color:#fff;font-size:11px;padding:2px 8px;border-radius:6px">${esc(j.shot.label||"")}</div>`}
+  const pct=r.total?Math.round(100*((r.idx||0)+(r.state==="done"?1:0))/r.total):0;$("#livebar").style.width=pct+"%";$("#liveprog").textContent=r.total&&r.state!=="idle"?`item ${Math.min((r.idx||0)+1,r.total)} of ${r.total}`:"";
+  const f=$("#feed");if(f){const near=f.scrollHeight-f.scrollTop-f.clientHeight<40;f.innerHTML=S.feed.slice(-150).map(e=>`<div class="${e.status==="failed"?"f":e.status==="passed"?"p":"s"}">${esc(e.t)}</div>`).join("");if(near)f.scrollTop=f.scrollHeight}}
+async function poll(){if(VIEW!=="chat")return;const pid=PID;
+  try{const v=await api(`/api/studio/chat?id=${encodeURIComponent(pid)}&since=${S.since}`);if(pid!==PID)return;S.run=v.run||{};
+    if(v.msgs.length){S.msgs=S.msgs.concat(v.msgs);S.since=v.total}
     $("#aiuse").textContent=v.ai.available?`AI: ${v.ai.calls} calls · ${(v.ai.tokens_in/1000).toFixed(0)}k in / ${(v.ai.tokens_out/1000).toFixed(1)}k out`:"AI part not available on this computer";
-    const j=await api(`/api/job?id=${CUR.id}&since=${STU.jobSince}`);
-    if(j.events){j.events.forEach(e=>{const l=feedLine(e);if(l)STU.feed.push(l)});if(j.total!==undefined)STU.jobSince=j.total}
-    drawLive(j);if(v.msgs.length)drawChat()}catch(e){}}
-async function studio(){$("#title").textContent="Studio";$("#hint").textContent="Chat on the left, live view on the right.";
-  STU.since=0;STU.jobSince=0;STU.shot=0;STU.msgs=[];STU.feed=[];STU.run={};
-  $("#body").innerHTML=`<div class="stu"><div class="chatp"><header>✦ Atlas chat <span style="flex:1"></span><span id="aiuse" style="font-weight:400;font-size:12px;color:var(--mut)"></span></header><div class="msgs" id="msgs"></div>
-  <div class="composer"><input id="cin" placeholder="Type to Atlas… (for example: continue, why did it fail?)" autocomplete="off"><button class="btn pri" id="csend">Send</button></div></div>
-  <div class="livep"><header><span class="livedot"></span> Watch live <span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:12px;color:var(--mut)"></span></header>
-  <div class="livebox" id="livebox" style="position:relative">The browser picture appears here while Atlas works</div><div style="height:4px;background:#e2e8f0"><div id="livebar" style="height:4px;width:0;background:var(--acc2);transition:width .4s"></div></div>
+    if(pid!==HOME){const j=await api(`/api/job?id=${encodeURIComponent(pid)}&since=${S.jobSince}`);if(j.events){j.events.forEach(e=>{const l=feedLine(e);if(l)S.feed.push(l)});if(j.total!==undefined)S.jobSince=j.total}drawLive(j)}else drawLive(null);
+    if(v.msgs.length)drawChat()}catch(e){}}
+function chat(){S.since=0;S.jobSince=0;S.shot=0;S.msgs=[];S.feed=[];S.run={};
+  $("#main").innerHTML=`<div class="stu"><div class="chatp"><header>✦ Atlas chat <span style="font-weight:400;color:var(--mut)">${PID===HOME?"· no project selected":"· "+esc((PROJ.find(p=>p.id===PID)||{}).name)}</span></header><div class="msgs" id="msgs"></div>
+  <div class="composer"><input id="cin" placeholder="${PID===HOME?"Type the project name, for example: ELB tender":"Ask or tell Atlas: test the Rules tab · is anything new? · continue"}" autocomplete="off"><button class="btn pri" id="csend">Send</button></div></div>
+  <div class="livep"><header><span class="livedot" id="ldot"></span> Watch live <span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:12px;color:var(--mut)"></span></header>
+  <div class="livebox" id="livebox">The browser picture appears here while Atlas works</div><div style="height:4px;background:#e2e8f0"><div id="livebar" style="height:4px;width:0;background:var(--acc2);transition:width .4s"></div></div>
   <div id="livemsg" style="padding:8px 12px;font-weight:600;border-bottom:1px solid var(--line)"></div><div class="feed" id="feed"></div></div></div>`;
   const box=$("#msgs");
-  box.onclick=async ev=>{const t=ev.target.closest("button");if(!t||t.disabled)return;
-    if(t.dataset.pick){const inp=document.createElement("input");inp.type="file";inp.multiple=true;inp.onchange=async()=>{const names=[];for(const f of inp.files){const b64=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result.split(",")[1]);x.readAsDataURL(f)});
-        try{const u=await api("/api/upload",{id:CUR.id,name:f.name,b64});names.push(f.name)}catch(e){toast(e.message)}}
-      if(names.length)sendEv({type:"docs",files:names})};inp.click();return}
-    if(t.dataset.sub){const m=STU.msgs.find(x=>x.n==t.dataset.sub),vals={};box.querySelectorAll("[data-f]").forEach(i=>vals[i.dataset.f]=i.value);t.disabled=true;sendEv({type:"form",name:m.name,values:vals});return}
-    if(t.dataset.b!==undefined){const m=STU.msgs.find(x=>x.n==t.dataset.m),b=m.buttons[+t.dataset.b];
-      if(b.action==="open_report"){location.hash="#/"+CUR.id+"/reports/"+b.batch;return}
-      if(b.action==="open_runs"){go("reports");return}
+  box.onclick=ev=>{const t=ev.target.closest("button");if(!t||t.disabled)return;
+    if(t.dataset.pick){pickFiles(names=>sendEv({type:"docs",files:names,kind:t.dataset.pick}));return}
+    if(t.dataset.needfile){pickFiles(names=>sendEv({type:"need_file",files:names}));return}
+    if(t.dataset.sub){const m=S.msgs.find(x=>x.n==t.dataset.sub),vals={};box.querySelectorAll("[data-f]").forEach(i=>vals[i.dataset.f]=i.value);t.disabled=true;sendEv({type:"form",name:m.name,values:vals});return}
+    if(t.dataset.b!==undefined){const m=S.msgs.find(x=>x.n==t.dataset.m),b=m.buttons[+t.dataset.b];
+      if(b.action==="open_report"){toast("The full report of this run is in the Projects tab");return}
       sendEv({type:"action",action:b.action})}};
   const send=()=>{const i=$("#cin"),v=i.value.trim();if(!v)return;i.value="";sendEv({type:"text",text:v})};
-  $("#csend").onclick=send;$("#cin").onkeydown=e=>{if(e.key==="Enter")send()};
-  await pollStudio();STU.t=setInterval(pollStudio,1300)}
-function r0(t,R,f){return`<div class="card" style="border-radius:0;background:#f8fafc;font-weight:600">${t}</div>`+R.map(r=>`<div class="card" style="border-radius:0;max-height:110px;overflow:auto">${f(r)}</div>`).join("")}
+  $("#csend").onclick=send;$("#cin").onkeydown=e=>{if(e.key==="Enter")send()};$("#cin").focus();
+  poll();T=setInterval(poll,1300)}
+
+// ------------------------------------------------------------------ projects
+async function projects(){
+  if(PID===HOME||!PROJ.some(p=>p.id===PID)){$("#main").innerHTML=`<div class="pgrid">${PROJ.map(p=>`<div class="pcard" data-p="${esc(p.id)}"><b>${esc(p.name)}</b><div class="u">${esc(p.url||"no address yet")}</div>
+    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip kind">${p.docs} document${p.docs!==1?"s":""}</span><span class="chip kind">${p.items} test item${p.items!==1?"s":""}</span>
+    ${p.last_run?`<span class="chip ${p.last_run.failed?"failed":"passed"}">${p.last_run.passed} passed · ${p.last_run.failed} problems</span><span class="chip kind">${ago(p.last_run.at)}</span>`:`<span class="chip kind">not tested yet</span>`}</div></div>`).join("")||`<div class="empty">No projects yet.<br><br>Press “＋ New project” above and tell Atlas its name in the chat.</div>`}</div>`;
+    $("#main").onclick=e=>{const c=e.target.closest("[data-p]");if(c){localStorage.setItem("atlas_pid",c.dataset.p);go("projects",c.dataset.p)}};return}
+  const c=PROJ.find(p=>p.id===PID),sv=await api("/api/studio/suite?id="+encodeURIComponent(PID));
+  const groups={api:"API checks",flow:"Screens and flows",agent:"Agents",workflow:"Staged workflows"};
+  const row=i=>`<div class="srow"><div class="t"><b>${esc(i.title)}</b>${i.new?' <span class="chip new">new</span>':""}${i.writes?' <span class="chip kind">creates test data</span>':""}<small>${esc(i.promise||i.area||"")}${i.checks?` · ${i.checks} checks`:""}${i.steps?` · ${i.steps} steps`:""}</small></div>
+    ${i.last?`<span class="chip ${esc(i.last.status)}" title="${esc(i.last.summary)}">${esc(i.last.status==="test_problem"?"test problem":i.last.status)}</span><span style="color:var(--mut);font-size:12px">${ago(i.last.at)}</span>`:`<span class="chip kind">not run</span>`}
+    <button class="btn" data-run="${esc(i.id)}">Test this</button></div>`;
+  $("#main").innerHTML=`<div style="max-width:1000px;margin:0 auto;overflow:auto;height:100%"><div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b style="font-size:19px">${esc(c.name)}</b><div class="u" style="color:var(--mut)">${esc(c.url||"no address yet")}</div></div>
+    <button class="btn" onclick="go('projects',HOME)">All projects</button><button class="btn pri" id="pall" ${sv.items.length?"":"disabled"}>Test the whole suite</button><button class="btn" id="pchat">Open chat</button><button class="btn bad" id="pdel">Delete project</button></div>
+    ${sv.summary?`<div class="card" style="margin-top:12px">${esc(sv.summary)}</div>`:""}
+    <div class="sgroup"><h3>Documents (${sv.docs.length})</h3>${sv.docs.map(d=>`<span class="chip kind" style="margin-right:6px">${esc(d.kind.replace("_"," "))}: ${esc(d.name)}</span>`).join("")||'<span style="color:var(--mut)">none yet</span>'}</div>
+    ${sv.items.length?Object.entries(groups).map(([k,t])=>{const it=sv.items.filter(i=>i.type===k);return it.length?`<div class="sgroup"><h3>${t} (${it.length})</h3>${it.map(row).join("")}</div>`:""}).join(""):`<div class="empty">No test suite yet. Open the chat and press “Build my test suite”.</div>`}</div>`;
+  $("#pchat").onclick=()=>go("chat",PID);
+  $("#pall").onclick=async()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run"}}),400)};
+  $("#main").onclick=async e=>{const b=e.target.closest("[data-run]");if(!b)return;go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run_items",ids:[b.dataset.run]}}),400)};
+  $("#pdel").onclick=async()=>{if(!confirm(`Delete “${c.name}”?\n\nIts chat, test suite, documents and results will be removed.`))return;const n=prompt(`Type the project name (${c.name}) to confirm:`);if(n!==c.name)return toast("Name did not match. Nothing was deleted.");
+    await api("/api/connections/delete",{id:PID,confirm:true});localStorage.setItem("atlas_pid",HOME);toast("Project deleted");go("projects",HOME)}}
 route();
 </script></body></html>

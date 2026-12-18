@@ -234,6 +234,12 @@ class H(BaseHTTPRequestHandler):
             if not q.get("id"):
                 return self.send(400, {"error": "id is required"})
             return self.send(200, studio.view(q["id"], int(q.get("since") or 0)))
+        if p == "/api/studio/projects":
+            return self.send(200, [studio.project_card(x) for x in conns()])
+        if p == "/api/studio/suite":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.suite_view(q["id"]))
         if p == "/api/studio/runs":
             f = cdir(q.get("id", "x")) / "studio_runs"
             return self.send(200, sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: -r.get("started", 0)) if f.exists() else [])
@@ -295,7 +301,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/studio/new":
             return self.send(200, {"id": studio.new_project()})
         if p == "/api/studio/send":
-            if not conn(b.get("id", "")):
+            if b.get("id") != studio.HOME and not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.handle(b["id"], b.get("event") or {}))
         if p == "/api/connections":
@@ -315,6 +321,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "confirm is required"})
             save_json(CONN_FILE, [x for x in conns() if x["id"] != b.get("id")])
             PASSWORDS.pop(b.get("id"), None)
+            studio.forget(b.get("id"))
             return self.send(200, {"ok": True})
         if p == "/api/judge":
             if not b.get("confirm"):

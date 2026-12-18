@@ -1,8 +1,8 @@
-"""Atlas Studio: one chat that creates a project, reads its documents, builds a full test suite and runs it one item at a time.
+"""Atlas Studio: ONE chat that creates a project, reads its documents, builds a test suite and tests it step by step.
 
-The chat is a small state machine (so it never gets lost); the AI (brain.py) is used for the thinking parts only:
-reading the documents into scenarios, diagnosing a failed step in plain words and answering questions.
-The server hands in the things it owns through `API` (see server.py).
+The chat is a small state machine (it never gets lost); the AI (brain.py) is used for the thinking parts only:
+reading the documents into scenarios, understanding what the tester asks for, diagnosing a failed step, finding what is new on the site.
+Cid "_home" is the chat with no project selected: it asks for a project name and creates the project.
 """
 import queue
 import re
@@ -15,6 +15,7 @@ import agentrun
 import agents
 import atlas as atlas_mod
 import brain
+import discover
 import docs as docs_mod
 import explain
 import flowrun
@@ -23,8 +24,10 @@ from core import DATA, load_json, redact, save_json, slug
 
 API = None            # set by the server: conn, creds, cdir, start_job, do_discover, usage_paths, resolve_inputs, save_conn, drop_conn
 ST, CMDS, LOCK = {}, {}, threading.RLock()
-FLOWS_MAX, PROMPTS_MAX = 12, 4
-YES = re.compile(r"^(continue|go on|proceed|next|ok|okay|yes|haan|ha|aage|aage badho|chalo|theek hai|start|resume)\b", re.I)
+HOME = "_home"
+FLOWS_MAX, PROMPTS_MAX = 14, 4
+DOC_KINDS = {"user_guide": "User guide", "technical": "Technical document", "architecture": "Architecture document", "api": "API document", "other": "Other document"}
+YES = re.compile(r"^(continue|go on|proceed|next|ok|okay|yes|haan|ha|aage|aage badho|chalo|theek hai|resume)\b", re.I)
 NO = re.compile(r"^(stop|ruko|band|cancel|no|nahi|abort)\b", re.I)
 VERDICT = {"product_bug": "Looks like a product bug", "test_problem": "Looks like a problem in the test", "data_missing": "Looks like data is missing on the site", "unclear": "Not sure"}
 
@@ -37,7 +40,7 @@ def _file(cid):
 def state(cid):
     with LOCK:
         if cid not in ST:
-            s = load_json(_file(cid), None) or {"msgs": [], "suite": [], "brief": None, "run": {"state": "idle"}, "approved_agents": False}
+            s = load_json(_file(cid), None) or {"msgs": [], "suite": [], "brief": None, "run": {"state": "idle"}, "approved_agents": False, "allow_write": None}
             if s["run"].get("state") in ("running", "paused"):
                 s["run"]["state"] = "stopped"                         # the server was restarted in the middle of a run
             ST[cid] = s
@@ -66,49 +69,62 @@ def docs_of(cid):
     return load_json(API.cdir(cid) / "docs.json", [])
 
 
-# ------------------------------------------------------------------ project creation
-def new_project():
-    cid = "draft-" + uuid.uuid4().hex[:6]
-    API.save_conn({"id": cid, "name": "New project", "url": "", "email": "", "cred_prefix": "", "max_pages": 30, "draft": True})
-    say(cid, "Hi! I build and run a complete test suite for a website. Tell me about the site first.", "form", name="create",
-        fields=[{"name": "name", "label": "Project name", "placeholder": "ELV Tender AI"},
-                {"name": "url", "label": "Website address", "placeholder": "https://tender.example.com"},
-                {"name": "email", "label": "Login email (for the tests)", "placeholder": "tester@company.com"},
-                {"name": "password", "label": "Login password", "type": "password", "note": "kept in memory only, never saved"}],
-        submit="Create project")
+def live(cid):
+    return cid in CMDS and state(cid)["run"].get("state") in ("running", "paused")
+
+
+# ------------------------------------------------------------------ project + documents
+def greet_home():
+    s = state(HOME)
+    if not s["msgs"]:
+        say(HOME, "Hi! I am Atlas. I test websites by chatting. No project is selected yet.\n\nWhat is the project called? (for example: ELB tender)\n"
+                  "Or pick an existing project from the box at the top.", "text")
+
+
+def start_project(name):
+    name = re.sub(r"\s+", " ", name).strip()[:60]
+    cid = slug(name) or "project"
+    if API.conn(cid):
+        cid = f"{cid}-{uuid.uuid4().hex[:3]}"
+    API.save_conn({"id": cid, "name": name, "url": "", "email": "", "cred_prefix": "", "max_pages": 40})
+    say(cid, f"Project “{name}” is created and selected (see the box at the top).", "text")
+    ask_access(cid)
     return cid
 
 
-def create_project(cid, v):
-    name, url = (v.get("name") or "").strip(), (v.get("url") or "").strip()
-    if not name or not url.startswith(("http://", "https://")):
-        say(cid, "I need a project name and the full address starting with https://", "text")
-        return {"id": cid}
-    new_id = slug(name) or cid
-    if new_id != cid and API.conn(new_id):
-        new_id = f"{new_id}-{uuid.uuid4().hex[:3]}"
-    with LOCK:
-        if new_id != cid:
-            old, new = API.cdir(cid), DATA / new_id
-            if new.exists():
-                shutil.rmtree(new)
-            shutil.move(str(old), str(new))
-            API.drop_conn(cid)
-            ST[new_id] = ST.pop(cid)
-    c = {"id": new_id, "name": name, "url": url.rstrip("/"), "email": (v.get("email") or "").strip(), "cred_prefix": "", "max_pages": 30}
+def ask_access(cid, password_only=False):
+    c = API.conn(cid)
+    fields = [{"name": "url", "label": "Website address", "placeholder": "https://tender.example.com", "value": c.get("url", "")},
+              {"name": "email", "label": "Test login email", "placeholder": "tester@company.com", "value": c.get("email", "")},
+              {"name": "password", "label": "Test login password", "type": "password", "note": "kept in memory only, never saved to a file"}]
+    say(cid, "To test the site I need its address and a login I may use." if not password_only else "The server was restarted, so I need the password again (it is never saved).",
+        "form", name="access", fields=fields, submit="Save")
+
+
+def submit_access(cid, v):
+    url = (v.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        say(cid, "The address must start with https:// - please fill it again.")
+        return ask_access(cid)
+    c = dict(API.conn(cid))
+    c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip())
     API.save_conn(c, v.get("password") or "")
-    s = state(new_id)
-    s["msgs"] = [m for m in s["msgs"] if m["kind"] != "form"]
-    say(new_id, f"{name}: {url}", "text", who="user")
-    say(new_id, "Project created. Now give me whatever describes the site: the user guide, the technical document, API notes, test notes. "
-                "I read them and write the tests from what they promise. You can add several files.", "upload",
-        buttons=[btn("No documents, just explore the site", "no_docs")])
-    return {"id": new_id}
+    s = state(cid)
+    s["msgs"] = [m for m in s["msgs"] if not (m["kind"] == "form" and m.get("name") == "access")]
+    save(cid)
+    say(cid, f"Address and login saved for {c['name']}.", "text", who="user")
+    ask_docs(cid)
 
 
-def add_docs(cid, names):
-    got, up = [], API.cdir(cid) / "uploads"
-    have = docs_of(cid)
+def ask_docs(cid):
+    say(cid, "Now give me the documents. The more complete they are, the stronger the test suite I can build.\n\n"
+             "• User guide: the whole system, 1-to-1 flow, every screen and step (most important)\n"
+             "• Technical document, architecture document, API document: anything else that describes how it should behave", "upload",
+        kinds=list(DOC_KINDS.items()), buttons=[btn("No documents, just explore the site", "no_docs")])
+
+
+def add_docs(cid, names, kind="user_guide"):
+    got, up, have = [], API.cdir(cid) / "uploads", docs_of(cid)
     for n in names:
         p = up / re.sub(r"[^A-Za-z0-9._-]", "_", n)
         try:
@@ -116,24 +132,40 @@ def add_docs(cid, names):
         except Exception as exc:                                       # noqa: BLE001
             say(cid, f"I could not read {n}: {redact(str(exc), 120)}")
             continue
-        have = [d for d in have if d["name"] != n] + [{"name": n, "text": text}]
+        have = [d for d in have if d["name"] != n] + [{"name": n, "kind": kind, "text": text}]
         got.append((n, len(text)))
     save_json(API.cdir(cid) / "docs.json", have)
     if got:
-        say(cid, "Read " + ", ".join(f"{n} ({max(1, c // 1000)}k characters)" for n, c in got) + ". Add more, or I can build the suite now.", "text",
-            buttons=[btn("Build my test suite", "build", "pri")])
+        kinds = {d.get("kind", "other") for d in have}
+        tips = []
+        if "user_guide" not in kinds:
+            tips.append("No user guide yet: it is the most important one (the whole flow, 1-to-1).")
+        for k in ("technical", "architecture", "api"):
+            if k not in kinds:
+                tips.append(f"Optional: {DOC_KINDS[k].lower()} (makes the suite stronger).")
+        say(cid, f"Read {', '.join(f'{n} ({max(1, c // 1000)}k characters)' for n, c in got)} as {DOC_KINDS.get(kind, kind).lower()}.", "card",
+            title=f"{len(have)} document{'s' if len(have) > 1 else ''} so far", lines=[f"{DOC_KINDS.get(d.get('kind'), 'Document')}: {d['name']}" for d in have] + tips,
+            buttons=[btn("Build my test suite", "build", "pri")], kinds=list(DOC_KINDS.items()))
 
 
 # ------------------------------------------------------------------ building the suite
-BRIEF_SYSTEM = ("You are a senior QA lead. You turn product documents into a precise, READ-ONLY browser test plan. "
+BRIEF_SYSTEM = ("You are a senior QA lead. You turn product documents into a precise browser test plan. "
                 "You never invent screens: you only use addresses and visible labels that appear in the SITE MAP.")
+STEPS_HELP = """Steps use only: goto (value=/path), click (target=visible label), fill (target=label/placeholder, value), press (value), expect_text (value), expect_no_text (value),
+expect_url (value), expect_visible (target), upload (target=label of a file field, file=pdf|xlsx|docx|csv|txt|png|dxf|dwg), wait (value=seconds).
+3 to 10 steps per scenario. Start with goto. Every scenario ends with at least one expect_* step that proves the promise. Use labels exactly as a user sees them.
+Never click delete, remove, pay, purchase, send, publish, archive, transfer or invite.
+If the guide says a feature needs data first (for example: a tender must exist before its stages), the scenario may CREATE test data: use names that start with ATLAS-TEST,
+set "writes": true on that scenario, and use upload steps for files. Scenarios that only look, open, search or filter have "writes": false.
+Approval or sign-off buttons (Approve, Sign off) may be used in a scenario when the guide describes them: the tester is asked before each such click."""
 
 
-def _brief_prompt(c, d, tabs, docs, agent_entries):
-    screens = "\n".join(f"- {s['name']}  {s['path']}" for s in d.get("screens", [])[:60])
+def _brief_prompt(c, d, tabs, docs, entries, focus=None):
+    screens = "\n".join(f"- {s['name']}  {s['path']}" for s in d.get("screens", [])[:70])
     feats = "\n".join(f"- {t['name']}: " + ", ".join(f['name'] for f in t['features'][:8]) for t in tabs[:30])
-    found = "\n".join(f"- {e['kind']}: {e['label']} (page {e['path']})" for e in agent_entries[:15])
-    return f"""Product: {c['name']} ({c['url']}).
+    found = "\n".join(f"- {e['kind']}: {e['label']} (page {e['path']})" for e in entries[:15])
+    head = (f"Write scenarios ONLY for these NEW things on the site (everything else is already tested):\n{focus}\n\n" if focus else "")
+    return f"""{head}Product: {c['name']} ({c['url']}).
 
 SITE MAP (pages the tester can open, found by exploring the logged-in site):
 {screens}
@@ -144,26 +176,35 @@ API FEATURES SEEN BY TAB:
 AGENT ENTRY POINTS FOUND:
 {found or '(none)'}
 
-DOCUMENTS:
+DOCUMENTS (the user guide is the main source; the others add detail):
 {docs_mod.pack(docs) or '(no documents were given: base everything on the site map)'}
 
 Write the test plan as JSON:
 {{"summary": "2-3 plain sentences: what this product does and who uses it",
- "scenarios": [   // at most {FLOWS_MAX}; the most important user journeys the documents promise
-   {{"id": "S1", "title": "short plain title", "promise": "the sentence or feature in the documents this checks (short)",
+ "scenarios": [   // at most {FLOWS_MAX}; the user journeys and screens the documents promise, in the order a user meets them
+   {{"id": "S1", "title": "short plain title", "area": "tab or section name", "promise": "the sentence or feature in the documents this checks (short)", "writes": false,
      "steps": [ {{"do":"goto","value":"/path from the SITE MAP"}}, {{"do":"click","target":"visible label"}}, {{"do":"expect_text","value":"text a user would see"}} ]}} ],
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
-Rules: steps use only do = goto, click, fill, press, expect_text, expect_no_text, expect_url, expect_visible, wait. 3 to 9 steps per scenario. Start with goto.
-READ-ONLY: never click delete, remove, pay, send, approve, sign off, submit, publish, create, upload, invite or save. Only look, open, search and filter.
-Every scenario must end with at least one expect_* step that proves the promise. Use labels exactly as a user sees them."""
+{STEPS_HELP}"""
+
+
+def _items_from_brief(brief, prefix=""):
+    out = []
+    for i, sc in enumerate((brief or {}).get("scenarios", [])[:FLOWS_MAX]):
+        steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do")]
+        if steps:
+            out.append({"id": f"{prefix}{sc.get('id') or 'S' + str(i + 1)}", "type": "flow", "title": sc.get("title") or "Scenario", "area": sc.get("area", ""),
+                        "promise": sc.get("promise", ""), "writes": bool(sc.get("writes")), "steps": steps, "new": bool(prefix)})
+    return out
 
 
 def build_suite(cid, progress):
     c = API.conn(cid)
     email, pw = API.creds(c)
-    if not email or not pw:
-        raise RuntimeError("the login (email and password) is missing - the password is only kept until the server restarts, so create the project again")
+    if not (c.get("url") and email and pw):
+        ask_access(cid, password_only=bool(c.get("url")))
+        raise RuntimeError("the address and login are needed first - fill the form in the chat")
     say(cid, "Starting. First I explore the site like a user would (read-only) so I know every page and API.", "text")
     progress("Exploring the site")
     API.do_discover(c, False, True)(progress)
@@ -174,7 +215,7 @@ def build_suite(cid, progress):
     brief, docs = None, docs_of(cid)
     if brain.available():
         progress("Reading the documents and writing the scenarios")
-        say(cid, "Now I read the documents and write step-by-step scenarios from what they promise. This takes a minute.", "text")
+        say(cid, f"Now I read {len(docs)} document{'s' if len(docs) != 1 else ''} and write step-by-step scenarios from what they promise. This takes a minute or two.", "text")
         try:
             brief = brain.ask_json(_brief_prompt(c, d, tabs, docs, entries), BRIEF_SYSTEM)
         except Exception as exc:                                      # noqa: BLE001
@@ -186,36 +227,106 @@ def build_suite(cid, progress):
     for t in tabs:
         ids = [x["id"] for x in cases if x["tab"] == t["name"]]
         if ids:
-            suite.append({"id": f"API-{slug(t['name'])}", "type": "api", "title": f"API checks: {t['name']}", "cases": ids, "n": len(ids)})
-    for sc in (brief or {}).get("scenarios", [])[:FLOWS_MAX]:
-        steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do")]
-        if steps:
-            suite.append({"id": sc.get("id") or f"S{len(suite)}", "type": "flow", "title": sc.get("title") or "Scenario", "promise": sc.get("promise", ""), "steps": steps})
+            suite.append({"id": f"API-{slug(t['name'])}", "type": "api", "title": f"API checks: {t['name']}", "area": t["name"], "cases": ids, "n": len(ids)})
+    suite += _items_from_brief(brief)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
     if chat:
         pl = agents.plan(chat)
-        mine = [{"key": f"doc{i}", "label": "From the documents", "text": p["text"], "expect": p.get("expect", "")}
-                for i, p in enumerate((brief or {}).get("agent_prompts", [])[:PROMPTS_MAX])]
+        mine = [{"key": f"doc{i}", "label": "From the documents", "text": p["text"], "expect": p.get("expect", "")} for i, p in enumerate((brief or {}).get("agent_prompts", [])[:PROMPTS_MAX])]
         base = [{"key": v["key"], "label": v["label"], "text": v["text"], "expect": v.get("expect", "")} for v in pl["variants"] if v.get("on")]
         prompts = (mine + base)[:8]
-        suite.append({"id": "AGENT-chat", "type": "agent", "title": f"Agent chat: {chat['label']} ({len(prompts)} prompts)", "entry": chat["id"], "prompts": prompts})
+        suite.append({"id": "AGENT-chat", "type": "agent", "title": f"Agent chat: {chat['label']} ({len(prompts)} prompts)", "area": chat["tab"], "entry": chat["id"], "prompts": prompts})
     wf = next((e for e in entries if e["kind"] == "workflow"), None)
     if wf:
-        suite.append({"id": "AGENT-workflow", "type": "workflow", "title": f"Workflow: {wf['label'][:70]}", "entry": wf["id"]})
+        suite.append({"id": "AGENT-workflow", "type": "workflow", "title": f"Workflow: {wf['label'][:70]}", "area": wf["tab"], "entry": wf["id"]})
     s = state(cid)
     s["suite"], s["brief"] = suite, brief
     save(cid)
-    n = {k: sum(1 for i in suite if i["type"] == k) for k in ("api", "flow", "agent", "workflow")}
-    checks = sum(i.get("n", 0) for i in suite if i["type"] == "api")
-    say(cid, "Your suite is ready.", "card", title="Test suite",
-        lines=([brief["summary"]] if brief and brief.get("summary") else [])
-        + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios from the documents, {n['agent']} agent chat test, {n['workflow']} staged workflow"]
-        + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:30],
-        buttons=[btn("Run it, one by one", "run", "pri"), btn("Rebuild", "build")])
+    _suite_card(cid, suite, brief)
     return {"items": len(suite)}
 
 
-# ------------------------------------------------------------------ running the suite
+def _suite_card(cid, suite, brief):
+    n = {k: sum(1 for i in suite if i["type"] == k) for k in ("api", "flow", "agent", "workflow")}
+    checks = sum(i.get("n", 0) for i in suite if i["type"] == "api")
+    say(cid, "Your test suite is ready.", "card", title="Test suite",
+        lines=([brief["summary"]] if brief and brief.get("summary") else [])
+        + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios, {n['agent']} agent chat test, {n['workflow']} staged workflow"]
+        + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:40]
+        + ["You can start everything, or tell me what to test, for example: “test the Rules tab” or “check the new features”."],
+        buttons=[btn("Start testing everything", "run", "pri"), btn("Rebuild the suite", "build")])
+
+
+# ------------------------------------------------------------------ what is new on the site
+def _screen_keys(d):
+    return {s["path"]: s["name"] for s in d.get("screens", [])}
+
+
+def _ep_keys(d):
+    return {f"{e['method']} {e['path']}" for e in d.get("endpoints", [])}
+
+
+def check_changes(cid, progress):
+    c = API.conn(cid)
+    email, pw = API.creds(c)
+    if not (email and pw):
+        ask_access(cid, password_only=True)
+        raise RuntimeError("the login is needed first")
+    f = API.cdir(cid) / "discovery.json"
+    old = load_json(f, None)
+    if not old:
+        say(cid, "I have no earlier picture of this site to compare with. Build the test suite first.", "text", buttons=[btn("Build my test suite", "build", "pri")])
+        return {}
+    say(cid, "Looking at the site again (read-only) to see what changed since the suite was built.", "text")
+    save_json(API.cdir(cid) / "discovery.prev.json", old)
+    API.do_discover(c, False, True)(progress)
+    new = load_json(f, None)
+    os_, ns_ = _screen_keys(old), _screen_keys(new)
+    added_pages = {p: n for p, n in ns_.items() if p not in os_}
+    gone_pages = {p: n for p, n in os_.items() if p not in ns_}
+    added_eps = sorted(_ep_keys(new) - _ep_keys(old))
+    if not (added_pages or gone_pages or added_eps):
+        say(cid, "Nothing new: the pages and APIs are the same as when the suite was built.", "text")
+        return {"changes": 0}
+    lines = [f"New page: {n} ({p})" for p, n in added_pages.items()] + [f"Page not found anymore: {n} ({p})" for p, n in gone_pages.items()] + [f"New API call: {k}" for k in added_eps[:25]]
+    say(cid, "I found changes.", "card", title=f"{len(added_pages) + len(added_eps)} new things, {len(gone_pages)} gone", lines=lines,
+        buttons=[btn("Test the new things", "test_new", "pri"), btn("Not now", "not_now")])
+    s = state(cid)
+    s["pending_new"] = {"pages": added_pages, "eps": added_eps, "gone": gone_pages}
+    save(cid)
+    return {"changes": len(added_pages) + len(added_eps)}
+
+
+def build_new_items(cid, progress):
+    """Scenarios and API checks for only what is new, appended to the suite."""
+    s = state(cid)
+    pend = s.get("pending_new") or {}
+    c = API.conn(cid)
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
+    entries = agents.detect(d["screens"], d["endpoints"])
+    s["suite"] = [i for i in s["suite"] if not i.get("new")]
+    new_items = []
+    eps = set(pend.get("eps", []))
+    cases = [x for x in testgen.make_cases(tabs) if any(x["endpoint"] == k for k in eps)]
+    if cases:
+        new_items.append({"id": "NEW-API", "type": "api", "title": f"API checks: {len(cases)} new calls", "area": "new", "cases": [x["id"] for x in cases], "n": len(cases), "new": True})
+    focus = "\n".join([f"- new page {n} at {p}" for p, n in pend.get("pages", {}).items()] + [f"- new API call {k}" for k in sorted(eps)[:20]])
+    if focus and brain.available():
+        progress("Writing scenarios for the new things")
+        try:
+            brief = brain.ask_json(_brief_prompt(c, d, tabs, docs_of(cid), entries, focus), BRIEF_SYSTEM)
+            new_items += _items_from_brief(brief, "NEW-")
+        except Exception as exc:                                      # noqa: BLE001
+            say(cid, f"The AI part could not write scenarios for the new things ({redact(str(exc), 120)}); I test their APIs only.")
+    s["suite"] += new_items
+    s["pending_new"] = None
+    save(cid)
+    say(cid, f"I added {len(new_items)} new test item{'s' if len(new_items) != 1 else ''} for the new things and start them now.", "text")
+    return [i["id"] for i in new_items]
+
+
+# ------------------------------------------------------------------ running
 def _wait(cid, hours=6):
     q = CMDS.setdefault(cid, queue.Queue())
     try:
@@ -230,7 +341,6 @@ def _issue(cid, item, title, lines, buttons=None):
 
 
 def _diagnose(cid, item, res):
-    """Plain-words reading of a failed scenario. None when the AI is not available."""
     f = next((x for x in res["steps"] if x["status"] == "failed"), None)
     if not f or not brain.available():
         return None
@@ -246,6 +356,40 @@ def _diagnose(cid, item, res):
             "You are a precise QA engineer. Be honest when it is unclear.", timeout=120)
     except Exception:                                                  # noqa: BLE001
         return None
+
+
+def _hooks(cid):
+    """Things a scenario may need from the tester while it runs: a file Atlas cannot make, or a decision at an approval."""
+    s = state(cid)
+
+    def need_file(label, fmt):
+        fmt = (fmt or "").lower().lstrip(".")
+        if fmt in agents.MAKEABLE or fmt in ("pdf", "xlsx", "docx", "csv", "txt", "png", "dxf", "json", "md"):
+            name, data, _ = agents.sample_file(fmt, label)
+            folder = API.cdir(cid) / "auto" / uuid.uuid4().hex[:6]
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(data)
+            say(cid, f"I made a small sample .{fmt} file for “{label}” myself.", "text")
+            return str(folder / name)
+        say(cid, f"I need a real file for “{label}”" + (f" (.{fmt})" if fmt else "") + ". I cannot make this type myself. Upload one, or skip this test.", "need_file",
+            label=label, buttons=[btn("Skip this test", "skip")])
+        cmd = _wait(cid)
+        if cmd.get("cmd") == "file":
+            return cmd["path"]
+        return None
+
+    def gate(label):
+        say(cid, f"The test reached “{label}”. That is a human decision point. Who should do it?", "card", title="Needs a decision",
+            lines=["I can press it myself, or you can do it (in the app, with your own judgement) and tell me when you are done."],
+            buttons=[btn(f"You (Atlas) press “{label}”", "hitl_atlas", "pri"), btn("I will do it myself", "hitl_me"), btn("Skip this part", "skip")])
+        cmd = _wait(cid)
+        k = cmd.get("cmd")
+        if k == "hitl_me":
+            say(cid, "OK. Do it now, then press Done and I carry on.", "card", title="Waiting for you", lines=[f"Do “{label}” yourself."], buttons=[btn("Done", "hitl_done", "pri")])
+            _wait(cid)
+            return "tester"
+        return "atlas" if k == "hitl_atlas" else "skip"
+    return {"need_file": need_file, "gate": gate, "allow_write": bool(s.get("allow_write"))}
 
 
 def _exec_api(cid, item, ctx, progress):
@@ -264,12 +408,14 @@ def _exec_api(cid, item, ctx, progress):
 
 
 def _exec_flow(cid, item, ctx, progress):
-    r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], item["steps"], progress, progress.shot)
+    r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], item["steps"], progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
     out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"],
-           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped (read-only)" if skipped else "")}
-    if not r["ok"]:
+           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")}
+    if not r["ok"] and any("no file was given" in x.get("detail", "") for x in r["steps"]) and not r["api_errors"]:
+        out["status"], out["summary"] = "skipped", "needs a file you did not provide"
+    elif not r["ok"]:
         out["diagnosis"] = _diagnose(cid, item, r)
     return out
 
@@ -284,15 +430,25 @@ def _ok_agents(cid):
     if s.get("approved_agents"):
         return True
     say(cid, "Next are the agent tests. They send REAL input to the site's agent. That can cost money there and create records. Shall I go ahead?", "card",
-        title="Approval needed",
-        lines=["Chat agent: a few prompts (from the documents, vague, off-topic, injection)", "Staged workflow: only on a test page you give me; I never approve or sign off"],
+        title="Approval needed", lines=["Chat agent: a few prompts (from the documents, vague, off-topic, injection)", "Staged workflow: only on a test page; I never approve or sign off without asking you"],
         buttons=[btn("Yes, run the agent tests", "approve", "pri"), btn("Skip the agent tests", "skip_agents")])
-    cmd = _wait(cid)
-    if cmd.get("cmd") == "approve":
+    if _wait(cid).get("cmd") == "approve":
         s["approved_agents"] = True
         save(cid)
         return True
     return False
+
+
+def _ok_write(cid):
+    s = state(cid)
+    if s.get("allow_write") is not None:
+        return s["allow_write"]
+    say(cid, "Some tests need data to exist first (for example a tender before its stages can be tested). May I create test records? They are named ATLAS-TEST-… "
+             "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data", lines=["Yes: I create ATLAS-TEST records and upload sample files.", "No: I only look (read-only); scenarios that need data are skipped."],
+        buttons=[btn("Yes, create test records", "write_yes", "pri"), btn("No, read-only", "write_no")])
+    s["allow_write"] = _wait(cid).get("cmd") == "write_yes"
+    save(cid)
+    return s["allow_write"]
 
 
 def _batch_result(bt, c):
@@ -314,8 +470,7 @@ def _exec_workflow(cid, item, ctx, progress):
     e, d = _entry(cid, item["entry"])
     if not e:
         return {"status": "skipped", "summary": "the workflow page is gone - explore again"}
-    say(cid, "Give me the address of a TEST page for this workflow (for example /tenders/123). It must be empty and made only for testing. "
-             "I add sample files and run its stages. I never approve or sign off.", "form", name="target",
+    say(cid, "The staged workflow needs a TEST page (for example /tenders/123), empty and made only for testing. Give me its address, or skip.", "form", name="target",
         fields=[{"name": "target", "label": "Test page address", "placeholder": "/tenders/123"}], submit="Run the workflow", buttons=[btn("Skip it", "skip")])
     cmd = _wait(cid)
     if cmd.get("cmd") != "target":
@@ -326,6 +481,24 @@ def _exec_workflow(cid, item, ctx, progress):
 
 
 EXEC = {"api": _exec_api, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+
+
+def _run_item(cid, item, ctx, progress):
+    """Agent items need their own browser, so they run in a fresh thread (sync Playwright cannot nest)."""
+    box = {}
+
+    def work():
+        try:
+            box["res"] = EXEC[item["type"]](cid, item, ctx, progress)
+        except Exception as exc:                                      # noqa: BLE001
+            box["res"] = {"status": "failed", "summary": "the test itself broke", "cards": [], "error": redact(str(exc).split("\n")[0], 200)}
+    if item["type"] in ("agent", "workflow"):
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        t.join()
+    else:
+        work()
+    return box["res"]
 
 
 def _card_lines(res):
@@ -354,62 +527,72 @@ def _flow_issue(cid, item, res):
     _issue(cid, item, f"Problem in: {item['title']}", lines)
 
 
-def _run_item(cid, item, ctx, progress):
-    """Run one item. Agent items need their own browser, so they run in a fresh thread (sync Playwright cannot nest)."""
-    box = {}
-
-    def work():
-        try:
-            box["res"] = EXEC[item["type"]](cid, item, ctx, progress)
-        except Exception as exc:                                      # noqa: BLE001
-            box["res"] = {"status": "failed", "summary": "the test itself broke", "cards": [], "error": redact(str(exc).split("\n")[0], 200)}
-    if item["type"] in ("agent", "workflow"):
-        t = threading.Thread(target=work, daemon=True)
-        t.start()
-        t.join()
-    else:
-        work()
-    return box["res"]
+def _announce(cid, item, i, n):
+    """Say what is about to be tested: the feature, why, and what will be done."""
+    kind = {"api": "API checks", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    lines = []
+    if item.get("area"):
+        lines.append(f"Area: {item['area']}")
+    if item.get("promise"):
+        lines.append(f"Checks: {item['promise']}")
+    if item["type"] == "flow":
+        lines.append("Will: " + " → ".join(f"{x['do']} {x.get('target') or x.get('value') or ''}".strip() for x in item["steps"][:7]) + (" …" if len(item["steps"]) > 7 else ""))
+    if item["type"] == "api":
+        lines.append(f"{item.get('n', 0)} read-only checks: login needed, open to visitors, JSON, shape, speed, leaks")
+    say(cid, f"{i}/{n}  {item['title']}", "now", label=kind, lines=lines)
 
 
-def run_suite(cid, progress):
+def run_suite(cid, progress, only=None):
     from playwright.sync_api import sync_playwright
-    from discover import ui_login
     c = API.conn(cid)
     email, pw = API.creds(c)
+    if not (email and pw):
+        ask_access(cid, password_only=True)
+        raise RuntimeError("the login is needed first - fill the form in the chat")
     s = state(cid)
-    items = s["suite"]
+    items = [i for i in s["suite"] if not only or i["id"] in set(only)]
+    if not items:
+        say(cid, "I found nothing in the suite that matches. Tell me another name, or start everything.", "text", buttons=[btn("Start testing everything", "run", "pri")])
+        return {}
     d = load_json(API.cdir(cid) / "discovery.json", None)
     rid = uuid.uuid4().hex[:8]
-    run = {"id": rid, "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": []}
+    run = {"id": rid, "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all"}
     s["run"] = run
     CMDS[cid] = queue.Queue()
     save(cid)
-    say(cid, f"Running {len(items)} items one by one. I stop at the first problem and ask you.", "text")
-    ctx = {"c": c, "d": d, "email": email, "pw": pw}
+    say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. I tell you what I test, and I stop at the first problem.", "text")
+    if any(i.get("writes") for i in items):
+        _ok_write(cid)
+    ctx = {"c": c, "d": d, "email": email, "pw": pw, "hooks": _hooks(cid)}
     stopped, agents_ok, idx = False, None, 0
     with sync_playwright() as pw_:
         br = pw_.chromium.launch(headless=True)
         page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
-        if not ui_login(page, c["url"], email, pw):
+        if not discover.ui_login(page, c["url"], email, pw):
             br.close()
             raise RuntimeError("could not sign in through the login form")
         ctx["page"] = page
         while idx < len(items) and not stopped:
             item = items[idx]
             run["idx"] = idx
+            ctx["hooks"]["allow_write"] = bool(s.get("allow_write"))
             progress(f"{idx + 1}/{len(items)} · {item['title']}")
             if hasattr(progress, "emit"):
                 progress.emit({"kind": "item", "n": idx + 1, "of": len(items), "title": item["title"]})
-            say(cid, f"{idx + 1}/{len(items)}  {item['title']}", "step")
-            if item["type"] in ("agent", "workflow"):
+            _announce(cid, item, idx + 1, len(items))
+            skip_reason = None
+            if item.get("writes") and not s.get("allow_write"):
+                skip_reason = "it creates test data and you chose read-only"
+            elif item["type"] in ("agent", "workflow"):
                 if agents_ok is None:
                     agents_ok = _ok_agents(cid)
                 if not agents_ok:
-                    run["results"].append({"item": item["id"], "title": item["title"], "status": "skipped", "summary": "agent tests not approved"})
-                    say(cid, "Skipped (agent tests were not approved).", "result", status="skipped")
-                    idx += 1
-                    continue
+                    skip_reason = "agent tests were not approved"
+            if skip_reason:
+                run["results"].append({"item": item["id"], "title": item["title"], "status": "skipped", "summary": skip_reason})
+                say(cid, f"Skipped: {skip_reason}.", "result", status="skipped")
+                idx += 1
+                continue
             res = _run_item(cid, item, ctx, progress)
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
@@ -449,89 +632,220 @@ def run_suite(cid, progress):
     (API.cdir(cid) / "studio_runs").mkdir(exist_ok=True)
     save_json(API.cdir(cid) / "studio_runs" / f"{rid}.json", run)
     ai = f"AI use in this session: {brain.USAGE['calls']} calls" if brain.USAGE["calls"] else "No AI calls used."
-    say(cid, "Run stopped." if stopped else "Run finished.", "card", title="Result",
-        lines=[f"{ok} items passed, {bad} had problems, {len(run['results']) - ok - bad} skipped", ai],
-        buttons=[btn("See the reports", "open_runs"), btn("Run again", "run")])
+    say(cid, "Stopped." if stopped else "Finished.", "card", title="Result",
+        lines=[f"{ok} passed, {bad} had problems, {len(run['results']) - ok - bad} skipped or test problems", ai],
+        buttons=[btn("Test everything again", "run"), btn("Is anything new on the site?", "check_changes")])
     save(cid)
     return {"ok": ok, "failed": bad}
 
 
-# ------------------------------------------------------------------ chat events
-def _answer(cid, text):
-    """A free question: answered by the AI with what Atlas knows about this project."""
-    if not brain.available():
-        return say(cid, "I can build and run the suite. For free questions the AI part must be available on this computer.")
+# ------------------------------------------------------------------ understanding the tester
+def _match_items(cid, text):
+    """Suite item ids that the words in `text` point at (title, area, scenario words)."""
+    words = {w for w in re.findall(r"[a-z0-9]{3,}", text.lower()) if w not in {"test", "check", "the", "tab", "page", "feature", "section", "form", "and", "only", "karo", "sirf", "ko", "ka", "ki", "for"}}
+    scored = []
+    for it in state(cid)["suite"]:
+        hay = f"{it['title']} {it.get('area', '')} {it.get('promise', '')}".lower()
+        sc = sum(1 for w in words if w in hay)
+        if sc:
+            scored.append((sc, it["id"]))
+    scored.sort(reverse=True)
+    return [i for sc, i in scored if sc == scored[0][0]] if scored else []
+
+
+def _route(cid, text):
+    """Free text from the tester: decide what they want (test all / a part / what is new / a question) and do it."""
     s, c = state(cid), API.conn(cid)
+    t = text.lower()
+    if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
+        return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
+    if re.search(r"\b(all|whole|entire|everything|poora|saara|sab)\b", t) and re.search(r"\b(test|run|start|check|chalao)\b", t) and s["suite"]:
+        return handle(cid, {"type": "action", "action": "run"}, quiet=True)
+    if not brain.available():
+        ids = _match_items(cid, text) if re.search(r"\b(test|run|check|chalao)\b", t) else []
+        if ids:
+            return handle(cid, {"type": "action", "action": "run_items", "ids": ids}, quiet=True)
+        return say(cid, "I can build and run the suite. Free questions need the AI part, which is not available on this computer.")
     recent = [f"{r['title']}: {r['status']} - {r.get('summary', '')}" for r in s["run"].get("results", [])][-8:]
-    ctx = (f"Project {c['name']} ({c['url']}). Suite items: {[i['title'] for i in s['suite']][:20]}. Latest results: {recent}. "
-           f"Brief: {(s.get('brief') or {}).get('summary', '-')}")
+    items = [{"id": i["id"], "title": i["title"], "area": i.get("area", "")} for i in s["suite"]][:80]
     try:
-        a = brain.ask(f"{ctx}\n\nThe tester asks: {text}\nAnswer in the same language as the question (Hinglish is fine), short and concrete. "
-                      "If they ask you to do something (build, run, continue, stop), tell them to press the button.",
-                      "You are Atlas, a friendly QA assistant inside a testing tool.")
+        r = brain.ask_json(
+            f"Project {c['name']} ({c['url']}). Documents: {[d.get('name') for d in docs_of(cid)]}. Suite items: {items}. Latest results: {recent}.\n"
+            f"The tester wrote: {text!r}\nDecide what they want. Return JSON: "
+            '{"intent":"run_all|run_some|whats_new|build|answer","ids":["item ids that match, for run_some"],"reply":"short friendly answer in the tester\'s language (Hinglish ok); for answer give the real answer"}',
+            "You are Atlas, a QA assistant inside a testing tool. You route requests and answer briefly.", timeout=120)
     except Exception as exc:                                       # noqa: BLE001
-        a = f"I could not ask the AI: {redact(str(exc), 120)}"
-    say(cid, a)
+        return say(cid, f"I could not ask the AI: {redact(str(exc), 120)}")
+    it = r.get("intent")
+    if it == "run_all" and s["suite"]:
+        return handle(cid, {"type": "action", "action": "run"}, quiet=True)
+    if it == "run_some" and r.get("ids"):
+        ids = [i for i in r["ids"] if any(x["id"] == i for x in s["suite"])]
+        if ids:
+            return handle(cid, {"type": "action", "action": "run_items", "ids": ids}, quiet=True)
+    if it == "whats_new":
+        return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
+    if it == "build":
+        return handle(cid, {"type": "action", "action": "build"}, quiet=True)
+    say(cid, r.get("reply") or "Tell me what to test, or press a button.")
 
 
-ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run",
-               "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests"}
+# ------------------------------------------------------------------ chat events
+ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
+               "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_no": "No, read-only"}
 
 
-def handle(cid, ev):
+def _start(cid, kind, fn, label, echo=True):
+    if echo:
+        say(cid, label, "text", who="user")
+    def guarded(progress):
+        try:
+            return fn(progress)
+        except Exception as exc:                                      # noqa: BLE001
+            st = state(cid)
+            if st["run"].get("state") in ("running", "paused"):
+                st["run"]["state"] = "stopped"
+            msg = redact(str(exc).split("\n")[0], 260)
+            if not any(m["kind"] == "form" and m.get("name") == "access" for m in st["msgs"][-3:]):
+                say(cid, "Something stopped the work.", "card", title="I could not finish", lines=[msg],
+                    buttons=[btn("Try again", "run" if st["suite"] else "build", "pri")])
+            save(cid)
+            raise
+    _, err = API.start_job(cid, "studio", guarded)
+    if err:
+        say(cid, err)
+
+
+def handle(cid, ev, quiet=False):
+    if cid == HOME:
+        return handle_home(ev)
     s = state(cid)
     t = ev.get("type")
-    live = cid in CMDS and s["run"].get("state") in ("running", "paused")
+    if t == "hello":
+        if not s["msgs"]:
+            say(cid, f"Project “{API.conn(cid)['name']}” is selected. I can test it end to end, test one part, or check what is new.", "text",
+                buttons=[btn("Start testing everything", "run", "pri"), btn("Is anything new on the site?", "check_changes")] if s["suite"] else [btn("Build my test suite", "build", "pri")])
+        return {"id": cid}
     if t == "form":
-        if ev.get("name") == "create":
-            return create_project(cid, ev.get("values") or {})
-        if ev.get("name") == "target" and live:
+        if ev.get("name") == "access":
+            submit_access(cid, ev.get("values") or {})
+        elif ev.get("name") == "target" and live(cid):
             v = (ev.get("values") or {}).get("target", "").strip()
             say(cid, v, "text", who="user")
             CMDS[cid].put({"cmd": "target", "value": v})
         return {"id": cid}
     if t == "docs":
-        add_docs(cid, ev.get("files") or [])
+        add_docs(cid, ev.get("files") or [], ev.get("kind") or "user_guide")
+        return {"id": cid}
+    if t == "need_file" and live(cid):
+        say(cid, ", ".join(ev.get("files") or []), "text", who="user")
+        CMDS[cid].put({"cmd": "file", "path": str(API.cdir(cid) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", (ev.get("files") or [""])[0]))})
         return {"id": cid}
     if t == "action":
         a = ev.get("action")
         if a == "no_docs":
-            say(cid, "No documents. I will explore the site and build the suite from what I see.", "text", who="user")
+            say(cid, "No documents. I explore the site and build the suite from what I see.", "text", who="user")
             say(cid, "Ready when you are.", "text", buttons=[btn("Build my test suite", "build", "pri")])
         elif a == "build":
-            say(cid, "Build my test suite", "text", who="user")
-            _, err = API.start_job(cid, "studio", lambda p: build_suite(cid, p))
-            if err:
-                say(cid, err)
+            _start(cid, "studio", lambda p: build_suite(cid, p), "Build my test suite", echo=not quiet)
         elif a == "run":
             if not s["suite"]:
-                say(cid, "There is no suite yet. Press Build first.", "text", buttons=[btn("Build my test suite", "build", "pri")])
+                say(cid, "There is no suite yet. Build it first.", "text", buttons=[btn("Build my test suite", "build", "pri")])
             else:
-                say(cid, "Run it, one by one", "text", who="user")
-                _, err = API.start_job(cid, "studio", lambda p: run_suite(cid, p))
-                if err:
-                    say(cid, err)
-        elif a in ACTION_TEXT and live:
+                _start(cid, "studio", lambda p: run_suite(cid, p), "Start testing everything", echo=not quiet)
+        elif a == "run_items":
+            ids = ev.get("ids") or []
+            names = [i["title"] for i in s["suite"] if i["id"] in ids]
+            _start(cid, "studio", lambda p: run_suite(cid, p, only=ids), "Test only: " + "; ".join(names)[:140], echo=not quiet)
+        elif a == "check_changes":
+            _start(cid, "studio", lambda p: check_changes(cid, p), "Is anything new on the site?", echo=not quiet)
+        elif a == "test_new":
+            def go(p):
+                ids = build_new_items(cid, p)
+                return run_suite(cid, p, only=ids)
+            _start(cid, "studio", go, "Test the new things", echo=not quiet)
+        elif a == "not_now":
+            say(cid, "Not now", "text", who="user")
+            s["pending_new"] = None
+            save(cid)
+        elif a in ACTION_TEXT and live(cid):
             say(cid, ACTION_TEXT[a], "text", who="user")
-            CMDS[cid].put({"cmd": "skip" if a == "skip_agents" else a})
+            CMDS[cid].put({"cmd": {"skip_agents": "skip"}.get(a, a)})
         return {"id": cid}
     if t == "text":
         text = (ev.get("text") or "").strip()
         if not text:
             return {"id": cid}
-        say(cid, text, "text", who="user")
+        if not quiet:
+            say(cid, text, "text", who="user")
         if s["run"].get("state") == "paused" and cid in CMDS and YES.match(text):
             CMDS[cid].put({"cmd": "continue"})
         elif s["run"].get("state") == "paused" and cid in CMDS and NO.match(text):
             CMDS[cid].put({"cmd": "stop"})
-        elif not live and YES.match(text) and s["suite"]:
-            return handle(cid, {"type": "action", "action": "run"})
+        elif live(cid):
+            threading.Thread(target=_route, args=(cid, text), daemon=True).start()
         else:
-            threading.Thread(target=_answer, args=(cid, text), daemon=True).start()
+            threading.Thread(target=_route, args=(cid, text), daemon=True).start()
     return {"id": cid}
 
 
+def handle_home(ev):
+    greet_home()
+    if ev.get("type") == "text":
+        text = (ev.get("text") or "").strip()
+        if not text:
+            return {"id": HOME}
+        say(HOME, text, "text", who="user")
+        name = re.sub(r"^(create|new|make|start|banao|bana do)( a)?( new)?( project)?( called| named| name)?[:\s]+", "", text, flags=re.I).strip() or text
+        if len(name) > 60 or len(name.split()) > 8:
+            say(HOME, "That is a long name. Give me a short project name (for example: ELB tender).")
+            return {"id": HOME}
+        return {"id": start_project(name)}
+    return {"id": HOME}
+
+
 def view(cid, since=0):
+    if cid == HOME:
+        greet_home()
+    elif not state(cid)["msgs"]:
+        handle(cid, {"type": "hello"})
     s = state(cid)
     return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total")}, "suite": len(s["suite"]),
             "ai": {"available": brain.available(), **brain.USAGE}}
+
+
+# ------------------------------------------------------------------ projects tab
+def last_status(cid):
+    """item id -> latest result, from all saved runs (newest wins)."""
+    out = {}
+    runs = sorted((load_json(f, {}) for f in (API.cdir(cid) / "studio_runs").glob("*.json")), key=lambda r: r.get("started", 0)) if (API.cdir(cid) / "studio_runs").exists() else []
+    for r in runs:
+        for x in r.get("results", []):
+            out[x["item"]] = {"status": x["status"], "summary": x.get("summary", ""), "at": r.get("started")}
+    return out
+
+
+def project_card(c):
+    s = state(c["id"])
+    runs = sorted((load_json(f, {}) for f in (API.cdir(c["id"]) / "studio_runs").glob("*.json")), key=lambda r: -r.get("started", 0)) if (API.cdir(c["id"]) / "studio_runs").exists() else []
+    return {"id": c["id"], "name": c["name"], "url": c.get("url", ""), "docs": len(docs_of(c["id"])), "items": len(s["suite"]),
+            "last_run": runs[0] and {"at": runs[0].get("started"), "state": runs[0].get("state"), "results": len(runs[0].get("results", [])),
+                                     "passed": sum(1 for x in runs[0].get("results", []) if x["status"] == "passed"), "failed": sum(1 for x in runs[0].get("results", []) if x["status"] == "failed")} if runs else None}
+
+
+def suite_view(cid):
+    s = state(cid)
+    ls = last_status(cid)
+    return {"items": [{"id": i["id"], "type": i["type"], "title": i["title"], "area": i.get("area", ""), "promise": i.get("promise", ""), "writes": bool(i.get("writes")), "new": bool(i.get("new")),
+                       "steps": len(i.get("steps", [])), "checks": i.get("n", 0), "last": ls.get(i["id"])} for i in s["suite"]],
+            "docs": [{"name": d["name"], "kind": d.get("kind", "other"), "chars": len(d.get("text", ""))} for d in docs_of(cid)], "summary": (s.get("brief") or {}).get("summary", "")}
+
+
+def forget(cid):
+    """Delete a project completely: its chat, suite, documents, uploads and results."""
+    if not cid or cid == HOME or ".." in cid or "/" in cid:
+        return
+    with LOCK:
+        ST.pop(cid, None)
+        CMDS.pop(cid, None)
+    shutil.rmtree(DATA / cid, ignore_errors=True)

@@ -30,13 +30,18 @@ Needs: Python 3.10+, `playwright` (+ `playwright install chromium`). Nothing els
    (time, calls, tokens), checks that what the page says it read (for example "N rows") matches what was supplied, and stops at a human gate. It never presses Approve or Sign off,
    and refuses a page whose Inputs are already done.
 
-## Studio chat (start here)
-Open the app, press **＋ New project**, and talk to Atlas: give the site address and login, upload the documents (user guide, technical doc, notes: pdf, docx, md, txt, html),
-press **Build my test suite**. Atlas explores the site (read-only), the AI reads the documents and writes step-by-step scenarios, and the suite is assembled:
-API checks per tab, document-based browser scenarios, an agent chat test and a staged workflow. **Run it, one by one** runs the items in order and stops at the first problem:
-it explains the problem in plain words (and for a browser scenario says if it looks like a product bug or a test problem) and waits for Continue / Run again / Skip / Stop.
-A scenario that fails only because the test used a wrong label is noted and the run continues. Agent tests and the workflow need your OK in the chat (they cost money / write data).
-The right panel shows the browser and every call live. The AI is Claude Code run headless (`claude -p`), so it uses your Claude subscription, no API key. Plan: `docs/ATLAS_STUDIO_PLAN.md`.
+## Studio chat (the whole app)
+One screen: a **project box** at the top (dropdown + "＋ New project"), tabs **Chat** and **Projects**, the chat in the middle and **Watch live** on the right.
+- No project selected: the chat asks for a project name and creates it (it appears in the box). Then it asks for the site address and a test login (password in memory only),
+  then for the documents: user guide (the whole system, 1-to-1), and optionally technical, architecture and API documents. More documents = a stronger suite.
+- **Build my test suite**: Atlas explores the site (read-only), the AI reads the documents and writes scenarios. Suite = API checks per tab + step-by-step scenarios + agent chat + staged workflow.
+- Testing runs one item at a time. Before each item Atlas says what it tests (area, what the document promises, what it will do). It stops at the first problem, explains it and asks Continue / Run again / Skip / Stop.
+- Needs from the tester: files are made by Atlas when it can (pdf, xlsx, docx, csv, txt, png, dxf); otherwise it asks you to upload one. At an Approve / Sign-off the tester chooses:
+  Atlas presses it, or the tester does it and says Done. Creating test records (named ATLAS-TEST...) needs a one-time yes. Delete / pay / send / publish are never pressed.
+- Scope by words: "test the Rules tab", "sirf Upload page test karo", or "test everything"; the Projects tab has a "Test this" button on every item.
+- "Is there anything new on the site?": Atlas looks again, lists new/removed pages and APIs, and on yes writes and runs tests for only the new things.
+- Projects tab: every project, its documents and its whole suite with the last result of each item. Deleting a project asks twice and removes all its files.
+The AI is Claude Code run headless (`claude -p`), so it uses your Claude subscription, no API key. Plan: `docs/ATLAS_STUDIO_PLAN.md`.
 
 ## Safety
 Read-only except the login POST and an agent run you confirm. Passwords never touch disk. Stored text is redacted. `atlas/data/` is git-ignored.
