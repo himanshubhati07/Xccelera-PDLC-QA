@@ -138,8 +138,49 @@ def fill_smart(page, loc, val, how=""):
     return f"typed the new name into {how} (no existing entry has this name) and pressed Enter"
 
 
+FIELD_JS = """(want) => {
+  const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), w = norm(want), wt = new Set(w.split(' ').filter(t => t.length > 2));
+  const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  const dlgs = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]')].filter(vis);
+  const root = dlgs.length ? dlgs[dlgs.length - 1] : document;                 // a dialog that is open is where the person is typing
+  const els = [...root.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea,select,[role=combobox],[contenteditable=true],[role=textbox]')].filter(vis);
+  const names = e => [...(e.labels || [])].map(l => l.innerText).concat([e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.getAttribute('name'), e.id,
+      (e.closest('label') || {}).innerText, (e.closest('div,fieldset') || {}).firstElementChild && (e.closest('div,fieldset').firstElementChild !== e ? e.closest('div,fieldset').firstElementChild.innerText : '')]).map(norm).filter(Boolean);
+  let best = null, bs = 0, tie = false;
+  for (const e of els) {
+    let sc = 0;
+    for (const n of names(e)) {
+      if (n === w) sc = Math.max(sc, 5);
+      else if (n.split(' ').includes(w) || (w.split(' ').length > 1 && n.includes(w))) sc = Math.max(sc, 4);
+      else if (w.includes(n) && n.length > 3) sc = Math.max(sc, 3);
+      else { const ov = [...wt].filter(t => n.split(' ').includes(t)).length; if (ov && ov === wt.size) sc = Math.max(sc, 3); else if (ov) sc = Math.max(sc, 1); }
+    }
+    if (sc > bs) { best = e; bs = sc; tie = false; } else if (sc === bs && sc) tie = true;
+  }
+  document.querySelectorAll('[data-atlas-field]').forEach(e => e.removeAttribute('data-atlas-field'));
+  if (!best || bs < 3 || (tie && bs < 4)) return '';
+  best.setAttribute('data-atlas-field', '1');
+  return norm(names(best)[0] || '') || 'field';
+}"""
+
+
+def find_field(page, tgt):
+    """The text box / list / combobox for a field name. Works inside an open dialog first, and only among things you can type or choose in (never the card or button that merely contains the word)."""
+    try:
+        label = page.evaluate(FIELD_JS, str(tgt or ""))
+    except Exception:                                                  # noqa: BLE001
+        return None, ""
+    if not label:
+        return None, ""
+    return page.locator('[data-atlas-field="1"]').first, f"field '{tgt}' ({label})"
+
+
 def _find(page, tgt, hooks, field=False):
     """locate(), and when nothing matches, the same element under a slightly changed label (recorded in hooks["healed_now"])."""
+    if field:
+        loc, how = find_field(page, tgt)
+        if loc:
+            return loc, how
     loc, how = locate(page, tgt)
     if loc:
         return loc, how

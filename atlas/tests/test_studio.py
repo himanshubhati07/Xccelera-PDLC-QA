@@ -773,3 +773,27 @@ def test_fill_finds_the_real_text_box_inside_a_dropdown_wrapper_or_behind_a_butt
         msg = flowrun.fill_smart(pg, pg.locator("#b"), "ATLAS-TEST Client", "Client")      # a button that opens a search list
         assert pg.locator("#s").input_value() == "ATLAS-TEST Client" and "new name" in msg
         b.close()
+
+
+def test_a_field_name_finds_the_box_in_the_open_dialog_not_the_card_behind_it():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    html = """<main><h3><button aria-label="Open client Jaroudi 10" title="Jaroudi 10">Jaroudi 10</button></h3><input placeholder="Search clients, projects, tenders"></main>
+    <div role="dialog" aria-modal="true" style="position:fixed;top:40px;left:40px;width:500px;background:#fff">
+      <div><label for="new-client">Client</label><input id="new-client" role="combobox" placeholder="Choose a client or type a new name"></div>
+      <div><label for="new-project">Project</label><input id="new-project" role="combobox" placeholder="Choose a project or type a new name"></div>
+      <div><label for="t">Tender name</label><input id="t"></div><div><label for="r">Reference (optional)</label><input id="r"></div>
+      <label><input type="checkbox" id="c0"> CCTV</label></div>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        got = {}
+        for name in ("Client", "Project", "Tender name", "Reference"):
+            loc, how = flowrun._find(pg, name, {}, field=True)
+            got[name] = loc.evaluate("e => e.id")
+        assert got == {"Client": "new-client", "Project": "new-project", "Tender name": "t", "Reference": "r"}, got
+        pg.evaluate("() => document.querySelector('[role=dialog]').remove()")
+        loc, how = flowrun._find(pg, "Search", {}, field=True)             # no dialog: the whole page is searched
+        assert loc.evaluate("e => e.placeholder").startswith("Search clients")
+        b.close()

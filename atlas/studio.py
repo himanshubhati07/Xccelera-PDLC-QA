@@ -1462,7 +1462,8 @@ def create_test_tender(cid, ctx, progress=None):
             hooks = _hooks(cid)
             r = flowrun.run_flow(page, base, td_vars(item["steps"], td_values(cid)), progress, getattr(progress, "shot", None), hooks)
             if not r["ok"]:
-                say(cid, "The scenario that creates a tender did not finish, so I could not make a test tender: " + next((x["detail"] for x in r["steps"] if x["status"] == "failed"), "")[:160], "text")
+                bad = next((x for x in r["steps"] if x["status"] == "failed"), None)
+                say(cid, "The scenario that creates a tender did not finish, so I could not make a test tender" + (f": step {bad['n']} ({bad['do']} {bad.get('target') or bad.get('value') or ''}) failed: {bad['detail'][:160]}" if bad else "."), "text")
                 op_detail(cid, "The test tender could not be created: asking you for a test page")
                 return ""
             u = urlparse(page.url)
