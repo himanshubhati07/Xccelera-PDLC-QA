@@ -126,6 +126,15 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
+        if self.path == "/api/projects":
+            if not self.authed():
+                return self.out(401, {"detail": "Sign in to continue."})
+            if not body:
+                return self.out(422, {"detail": "name is required"})
+            if not isinstance(body.get("name", ""), str):
+                return self.out(500, {"detail": "Internal Server Error"})                                       # planted bug 8: crashes on a wrong type
+            STATE.setdefault("projects", []).append(body)                                                     # planted bug 9: a missing name is accepted
+            return self.out(201, {"id": len(STATE["projects"]), "name": body.get("name", "")})
         if self.path == "/api/chat/send":
             if not self.authed():
                 return self.out(401, {"detail": "Sign in to continue."})
@@ -150,6 +159,8 @@ class H(BaseHTTPRequestHandler):
                 ("/api/hidden", "admin", "Never called by the UI"), ("/api/items", "items", "List items")]}
             ops["/api/chat/send"] = {"post": {"tags": ["chat"], "summary": "Send a message", "requestBody": {"content": {"application/json": {"schema": {
                 "type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}}}}}}
+            ops["/api/projects"] = {"post": {"tags": ["projects"], "summary": "Create a project", "requestBody": {"content": {"application/json": {"schema": {
+                "type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "budget": {"type": "integer"}}}}}}}}
             ops["/api/extract"] = {"post": {"tags": ["analysis"], "summary": "Extract items", "requestBody": {"content": {"multipart/form-data": {"schema": {
                 "type": "object", "required": ["drawings", "boq"], "properties": {"drawings": {"type": "string", "format": "binary"}, "boq": {"type": "string", "format": "binary"}}}}}}}}
             return self.out(200, {"openapi": "3.0.0", "paths": ops})

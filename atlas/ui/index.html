@@ -237,7 +237,7 @@ async function projects(){
     ${(ev.network||[]).length?`<tr><td style="color:var(--mut);vertical-align:top">Network</td><td><pre style="margin:0;white-space:pre-wrap">${esc(ev.network.map(n=>`${n.method||""} ${n.path||""} → ${n.status||""}`).join("\n"))}</pre></td></tr>`:""}</table>
     <div style="margin-top:8px"><button class="btn" data-retest="${esc(b.item)}">↻ Re-test this bug</button></div>
     ${b.screenshot?`<img src="/api/studio/evidence?id=${encodeURIComponent(PID)}&file=${encodeURIComponent(b.screenshot)}" style="max-width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px" loading="lazy">`:""}</details>`};
-  const groups={api:"API checks",flow:"Screens and flows",agent:"Agents",workflow:"Staged workflows"};
+  const groups={api:"API checks",apiwrite:"API create / update tests",flow:"Screens and flows",agent:"Agents",workflow:"Staged workflows"};
   const PCOL={P0:"failed",P1:"skipped",P2:"kind",P3:"kind"};
   const detail=i=>i.detail?`<details style="flex-basis:100%;margin-top:6px"><summary style="cursor:pointer;color:var(--acc);font-weight:600">Test case details</summary>
     <table style="width:100%;margin-top:6px;border-collapse:collapse"><tr><td style="width:130px;color:var(--mut);vertical-align:top">Preconditions</td><td>${esc(i.detail.preconditions)}</td></tr>

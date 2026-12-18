@@ -15,6 +15,7 @@ import uuid
 
 import agentrun
 import agents
+import apiagent
 import atlas as atlas_mod
 import brain
 import discover
@@ -479,6 +480,12 @@ def build_suite(cid, progress):
         ids = [x["id"] for x in cases if x["tab"] == t["name"]]
         if ids:
             suite.append({"id": f"API-{slug(t['name'])}", "type": "api", "title": f"API checks: {t['name']}", "area": t["name"], "cases": ids, "n": len(ids)})
+    for t in tabs:
+        eps = [e["key"] for f in t["features"] for e in f["endpoints"] if apiagent.testable(e) == ""]
+        if eps:
+            wc = apiagent.make_cases([e for f in t["features"] for e in f["endpoints"] if e["key"] in eps])
+            suite.append({"id": f"APIW-{slug(t['name'])}", "type": "apiwrite", "title": f"API create/update tests: {t['name']}", "area": t["name"], "endpoints": eps, "n": len(wc),
+                          "writes": True, "promise": "calls that save data refuse bad input politely and need a login"})
     suite += _items_from_brief(brief)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
     if chat:
@@ -822,6 +829,34 @@ def _exec_api(cid, item, ctx, progress):
     return out
 
 
+def _write_cases(cid, item):
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    if not d:
+        return []
+    tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
+    want = set(item.get("endpoints", []))
+    return apiagent.make_cases([e for t in tabs for f in t["features"] for e in f["endpoints"] if e["key"] in want])
+
+
+def _exec_apiwrite(cid, item, ctx, progress):
+    c, d, email, pw = ctx["c"], ctx["d"], ctx["email"], ctx["pw"]
+    cases = _write_cases(cid, item)
+    made = []
+    res = apiagent.run(c["url"], d["login"], email, pw, cases, progress, record=lambda ep, body, r: made.append((ep, body)))
+    for ep, body in made:
+        td_created(cid, "API record", next((str(v) for v in body.values() if "ATLAS-TEST" in str(v)), ep), f"created by {ep} (a correct test request)", item["id"], ctx.get("run", ""))
+    bad = [r for r in res if r["status"] == "failed"]
+    n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
+    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped ({len(made)} test record{'s' if len(made) != 1 else ''} created, marked ATLAS-TEST)",
+           "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
+           "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → {r['detail']}" for r in res if r["status"] == "passed"][:40],
+           "skipped_why": [f"{r['endpoint']}: {r.get('reason', '')}" for r in res if r["status"] == "skipped"][:10]}
+    if bad:
+        out["cards"] = [apiagent.card(r, c["url"]) for r in bad[:4]]
+        out["more"] = max(0, len(bad) - 4)
+    return out
+
+
 def _exec_flow(cid, item, ctx, progress):
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
@@ -902,7 +937,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return _batch_result(bt, ctx["c"])
 
 
-EXEC = {"api": _exec_api, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -982,7 +1017,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -992,6 +1027,8 @@ def _announce(cid, item, i, n):
         lines.append("Will: " + " → ".join(f"{x['do']} {x.get('target') or x.get('value') or ''}".strip() for x in item["steps"][:7]) + (" …" if len(item["steps"]) > 7 else ""))
     if item["type"] == "api":
         lines.append(f"{item.get('n', 0)} read-only checks: login needed, open to visitors, JSON, shape, speed, leaks")
+    if item["type"] == "apiwrite":
+        lines.append(f"{item.get('n', 0)} requests that save data: a correct one, missing field, wrong type, empty, very long, script text, no login. Test records are marked ATLAS-TEST")
     say(cid, f"{i}/{n}  {item['title']}", "now", label=kind, lines=lines)
 
 
@@ -1019,7 +1056,7 @@ def run_suite(cid, progress, only=None):
     say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. I tell you what I test, and I stop at the first problem.", "text")
     if any(i.get("writes") for i in items):
         _ok_write(cid)
-    ctx = {"c": c, "d": d, "email": email, "pw": pw, "hooks": _hooks(cid)}
+    ctx = {"c": c, "d": d, "email": email, "pw": pw, "hooks": _hooks(cid), "run": rid}
     stopped, agents_ok, idx = False, None, 0
     with sync_playwright() as pw_:
         br = pw_.chromium.launch(headless=True)
@@ -1094,7 +1131,7 @@ def run_suite(cid, progress, only=None):
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed")}
+            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
             try:
                 record_created(cid, item, res, rid)
@@ -1114,7 +1151,7 @@ def run_suite(cid, progress, only=None):
                     if item["type"] == "flow":
                         b = record_flow_bug(cid, item, res, rid)
                         saved = [b] if b else []
-                    elif item["type"] == "api" and res.get("cards"):
+                    elif item["type"] in ("api", "apiwrite") and res.get("cards"):
                         saved = [x for x in record_api_bugs(cid, item, res["cards"], rid, c["url"])]
                 except Exception:                                         # noqa: BLE001
                     saved = []
@@ -1530,8 +1567,10 @@ def record_api_bugs(cid, item, cards, run_id, base):
     for x in cards:
         w, dev = x["where"], x["developer"]
         key = f"api:{x['key']}:{w.get('endpoint', '')}"
-        sev = "Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High")
-        steps = ["Sign in as the test admin" if "AUTH" not in x["key"] else "Do not sign in", f"Send GET {base}{dev.get('path') or ''}", "Compare the reply with the expected result"]
+        sev = x.get("severity") or ("Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High"))
+        method = dev.get("method") or "GET"
+        steps = ["Sign in as the test admin" if "AUTH" not in x["key"] and x["key"] != "w_noauth" else "Do not sign in", f"Send {method} {base}{dev.get('path') or ''}" + (f" with the body {dev['body']}" if dev.get("body") else ""),
+                 "Compare the reply with the expected result"]
         b = _record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, steps, "A clean, correct answer without internal details",
                     f"HTTP {dev.get('http')}: {dev.get('detail')}", "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
                     None, x["owner"])
@@ -1561,6 +1600,11 @@ def _route(cid, text):
         return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
+    if re.search(r"\bapis?\b", t) and re.search(r"\b(create|post|put|patch|negative|invalid|bad input|write|add|update)\b", t) and re.search(r"\b(test|run|check|chalao)\b", t):
+        ids = [i["id"] for i in s["suite"] if i["type"] == "apiwrite"]
+        if ids:
+            return handle(cid, {"type": "action", "action": "run_items", "ids": ids}, quiet=True)
+        return say(cid, "There are no create/update API tests in this suite yet. Build the suite first; I add them for every call that saves data and takes a JSON body.", buttons=[btn("Build my suite", "build", "pri")])
     if re.search(r"\b(all|whole|entire|everything|poora|saara|sab)\b", t) and re.search(r"\b(test|run|start|check|chalao)\b", t) and s["suite"]:
         return handle(cid, {"type": "action", "action": "run"}, quiet=True)
     if not brain.available():
@@ -1905,6 +1949,10 @@ def structured(cid, with_api=True):
             for x in _api_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Test account exists" if x["check"] != "AUTH" else "Not signed in",
                              "steps": x["steps"], "expected": x["expected"], "priority": x["priority"], "test_data": x.get("path") or "none", "kind": "API check", "new": bool(it.get("new"))})
+        elif it["type"] == "apiwrite" and with_api:
+            for x in _write_cases(cid, it):
+                rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if x["check"] == "NOAUTH" else "Test account exists; test records allowed",
+                             "steps": x.get("steps") or [x.get("skip", "")], "expected": x.get("expected") or x.get("skip", ""), "priority": x["priority"], "test_data": "ATLAS-TEST values", "kind": "API create/update", "new": bool(it.get("new"))})
         else:
             rows.append({"id": it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": "Approval to run agent tests" if it["type"] in ("agent", "workflow") else "",
                          "steps": ["Send the prepared prompts / run the stages and watch the answers"], "expected": "No errors, sensible answers, tokens counted", "priority": "P1",
