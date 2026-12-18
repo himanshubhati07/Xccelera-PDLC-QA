@@ -24,6 +24,7 @@ from core import DATA, load_json, redact, save_json, slug
 
 API = None            # set by the server: conn, creds, cdir, start_job, do_discover, usage_paths, resolve_inputs, save_conn, drop_conn
 ST, CMDS, LOCK = {}, {}, threading.RLock()
+CTL = {}              # per project, while a run is alive: {"pause": bool, "stop": bool, "skip": set(item ids), "go": Event}
 HOME = "_home"
 FLOWS_MAX, PROMPTS_MAX = 14, 4
 DOC_KINDS = {"user_guide": "User guide", "technical": "Technical document", "architecture": "Architecture document", "api": "API document", "other": "Other document"}
@@ -41,7 +42,7 @@ def state(cid):
     with LOCK:
         if cid not in ST:
             s = load_json(_file(cid), None) or {"msgs": [], "suite": [], "brief": None, "run": {"state": "idle"}, "approved_agents": False, "allow_write": None}
-            if s["run"].get("state") in ("running", "paused"):
+            if s["run"].get("state") in ("running", "paused", "paused_by_user"):
                 s["run"]["state"] = "stopped"                         # the server was restarted in the middle of a run
             ST[cid] = s
         return ST[cid]
@@ -70,7 +71,7 @@ def docs_of(cid):
 
 
 def live(cid):
-    return cid in CMDS and state(cid)["run"].get("state") in ("running", "paused")
+    return cid in CMDS and state(cid)["run"].get("state") in ("running", "paused", "paused_by_user")
 
 
 # ------------------------------------------------------------------ project + documents
@@ -594,6 +595,7 @@ def run_suite(cid, progress, only=None):
     run = {"id": rid, "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all"}
     s["run"] = run
     CMDS[cid] = queue.Queue()
+    ctl = CTL[cid] = {"pause": False, "stop": False, "skip": set(), "go": threading.Event(), "ids": [i["id"] for i in items]}
     save(cid)
     say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. I tell you what I test, and I stop at the first problem.", "text")
     if any(i.get("writes") for i in items):
@@ -610,13 +612,31 @@ def run_suite(cid, progress, only=None):
         while idx < len(items) and not stopped:
             item = items[idx]
             run["idx"] = idx
+            if ctl["stop"]:
+                stopped = True
+                break
+            if ctl["pause"]:
+                run["state"] = "paused_by_user"
+                save(cid)
+                say(cid, f"Paused before “{item['title']}”. Nothing is running now. Press Resume when you are ready, or tell me to skip it.", "text",
+                    buttons=[btn("Resume", "resume", "pri"), btn("Skip the next test", "skip_next"), btn("Stop the run", "stop", "bad")])
+                while ctl["pause"] and not ctl["stop"]:
+                    ctl["go"].wait(3)
+                    ctl["go"].clear()
+                run["state"] = "running"
+                if ctl["stop"]:
+                    stopped = True
+                    break
+                say(cid, "Resumed.", "text")
             ctx["hooks"]["allow_write"] = bool(s.get("allow_write"))
             progress(f"{idx + 1}/{len(items)} · {item['title']}")
             if hasattr(progress, "emit"):
                 progress.emit({"kind": "item", "n": idx + 1, "of": len(items), "title": item["title"]})
             _announce(cid, item, idx + 1, len(items))
             skip_reason = None
-            if item.get("writes") and not s.get("allow_write"):
+            if item["id"] in ctl["skip"] and not ctl.get("skip_if_fails"):
+                skip_reason = "you asked me to skip it"
+            elif item.get("writes") and not s.get("allow_write"):
                 skip_reason = "it creates test data and you chose read-only"
             elif item["type"] in ("agent", "workflow"):
                 if agents_ok is None:
@@ -634,6 +654,12 @@ def run_suite(cid, progress, only=None):
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
             keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
+            if res["status"] == "failed" and item["id"] in ctl["skip"]:
+                say(cid, f"This one failed, but you asked me to skip it, so I noted it and moved on: {res['summary'][:160]}", "result", status="failed")
+                run["state"] = "running"
+                save(cid)
+                idx += 1
+                continue
             if res["status"] == "failed":
                 run["state"] = "paused"
                 save(cid)
@@ -671,6 +697,7 @@ def run_suite(cid, progress, only=None):
             save(cid)
             idx += 1
         br.close()
+    CTL.pop(cid, None)
     ok = sum(1 for r in run["results"] if r["status"] == "passed")
     bad = sum(1 for r in run["results"] if r["status"] == "failed")
     run["state"], run["ended"] = ("stopped" if stopped else "done"), int(time.time())
@@ -820,6 +847,96 @@ def _route(cid, text):
     say(cid, r.get("reply") or "Tell me what to test, or press a button.")
 
 
+# ------------------------------------------------------------------ talking to Atlas while it works
+def control(cid, what):
+    """pause / resume / stop / skip_next / skip_current from a button or from free text. Returns True when there was a run to control."""
+    s, ctl = state(cid), CTL.get(cid)
+    if not (live(cid) and ctl):
+        return False
+    run, items = s["run"], s["suite"]
+    if what == "pause":
+        ctl["pause"] = True
+        say(cid, "I will pause as soon as the test in progress finishes. Nothing new starts after that.", "text", buttons=[btn("Resume", "resume", "pri"), btn("Stop the run", "stop", "bad")])
+    elif what == "resume":
+        ctl["pause"] = False
+        ctl["go"].set()
+        if run.get("state") == "paused":
+            CMDS[cid].put({"cmd": "continue"})
+    elif what == "stop":
+        ctl["stop"], ctl["pause"] = True, False
+        ctl["go"].set()
+        if run.get("state") == "paused":
+            CMDS[cid].put({"cmd": "stop"})
+        else:
+            say(cid, "Stopping after the test in progress. The report is saved.", "text")
+    elif what in ("skip_next", "skip_current"):
+        if run.get("state") == "paused":                              # waiting at a problem: skipping means "go on"
+            CMDS[cid].put({"cmd": "skip"})
+            return True
+        idx = run.get("idx", 0) + (1 if run.get("state") == "running" else 0)    # running: the next test; paused by the user: the one it waits before
+        if run.get("state") == "paused_by_user":
+            idx = run.get("idx", 0)
+        ids = ctl["ids"]
+        if idx < len(ids):
+            ctl["skip"].add(ids[idx])
+            say(cid, f"OK, I will skip “{next((x['title'] for x in items if x['id'] == ids[idx]), ids[idx])}”.", "text")
+        else:
+            say(cid, "There is no next test to skip, that was the last one.", "text")
+    return True
+
+
+def _last_problem(cid):
+    """The latest failed result of this run with its bug report (if one was saved)."""
+    run = state(cid)["run"]
+    bad = [r for r in run.get("results", []) if r["status"] in ("failed", "test_problem")]
+    if not bad:
+        return None, None
+    r = bad[-1]
+    b = next((x for x in reversed(bugs_of(cid)) if x.get("item") == r["item"]), None)
+    return r, b
+
+
+def explain_last(cid):
+    r, b = _last_problem(cid)
+    if not r:
+        return say(cid, "Nothing has failed in this run so far.")
+    lines = [r.get("summary", "")]
+    dg = r.get("diagnosis") or {}
+    if dg.get("plain"):
+        lines.append(dg["plain"])
+    if b:
+        lines += [f"{b['id']} · {b['severity']} · likely cause: {b['suspected_cause']}", f"Expected: {b['expected']}", f"Actual: {b['actual']}"]
+    say(cid, "", "card", title=f"Why “{r['title']}” failed", lines=[x for x in lines if x][:6])
+
+
+def show_screenshot(cid):
+    _, b = _last_problem(cid)
+    if not (b and b.get("screenshot")):
+        return say(cid, "There is no saved screenshot yet. A screenshot is saved when a screen test fails. You can also watch the live picture on the right.")
+    say(cid, "", "card", title=f"Screenshot of {b['id']}", lines=[b["title"]], image=b["screenshot"])
+
+
+LIVE_TALK = [
+    (re.compile(r"\b(pause|hold on|wait a (moment|sec)|ruko|thehro|rok do)\b", re.I), lambda c: control(c, "pause")),
+    (re.compile(r"^(resume|continue|go on|carry on|chalu karo|aage badho)\b", re.I), lambda c: control(c, "resume")),
+    (re.compile(r"\b(stop|cancel|abort|band karo|bas karo)\b", re.I), lambda c: control(c, "stop")),
+    (re.compile(r"\b(skip|chhod do|chod do|ignore)\b.*\b(this|it|next|yeh|ye|isko)\b|\b(skip this|skip it|skip next)\b", re.I), lambda c: control(c, "skip_next")),
+    (re.compile(r"\b(why|kyun|kyu|reason|explain)\b.*\b(fail|failed|problem|issue|bug|error)\b|\bwhy did (this|it)\b", re.I), explain_last),
+    (re.compile(r"\b(screenshot|screen shot|dikhao|show me the (screen|page))\b", re.I), show_screenshot),
+]
+
+
+def talk_live(cid, text):
+    """Handle a sentence that is about the run that is happening right now. True if it was handled."""
+    if not (live(cid) and CTL.get(cid)):
+        return False
+    for rx, fn in LIVE_TALK:
+        if rx.search(text):
+            fn(cid)
+            return True
+    return False
+
+
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
                "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_no": "No, read-only"}
@@ -898,6 +1015,9 @@ def handle(cid, ev, quiet=False):
             say(cid, "Not now", "text", who="user")
             s["pending_new"] = None
             save(cid)
+        elif a in ("pause", "resume", "stop", "skip_next") and live(cid) and CTL.get(cid) and not (a == "stop" and s["run"].get("state") == "paused"):
+            say(cid, {"pause": "Pause", "resume": "Resume", "stop": "Stop the run", "skip_next": "Skip the next test"}[a], "text", who="user")
+            control(cid, a)
         elif a in ACTION_TEXT and live(cid):
             say(cid, ACTION_TEXT[a], "text", who="user")
             CMDS[cid].put({"cmd": {"skip_agents": "skip"}.get(a, a)})
@@ -908,6 +1028,8 @@ def handle(cid, ev, quiet=False):
             return {"id": cid}
         if not quiet:
             say(cid, text, "text", who="user")
+        if talk_live(cid, text) and not (s["run"].get("state") == "paused" and YES.match(text)):
+            return {"id": cid}
         if s["run"].get("state") == "paused" and cid in CMDS and YES.match(text):
             CMDS[cid].put({"cmd": "continue"})
         elif s["run"].get("state") == "paused" and cid in CMDS and NO.match(text):

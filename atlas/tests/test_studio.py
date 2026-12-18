@@ -122,3 +122,28 @@ def test_same_root_cause_becomes_one_bug_with_evidence(tmp_path):
     b3, new = studio.record_flow_bug(tmp_path.name, item3, res, "run1")
     assert new and b3["id"] == "BUG-002" and b3["evidence"]["console"] and (tmp_path / "evidence" / "BUG-002.jpg").read_bytes() == b"\xff\xd8jpeg"
     assert "BUG-002" in studio.bugs_csv(tmp_path.name) and "TC-AAA-001, TC-BBB-001" in studio.bugs_csv(tmp_path.name)
+
+
+def test_tester_can_pause_skip_stop_and_ask_while_a_run_is_alive(tmp_path):
+    import queue
+    import threading
+    import types
+    import studio
+    cid = tmp_path.name
+    msgs = []
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    st = studio.state(cid)
+    st["suite"] = [{"id": f"i{n}", "title": f"Item {n}", "type": "api"} for n in range(4)]
+    st["run"] = {"state": "running", "idx": 1, "total": 4, "results": [{"item": "i0", "title": "Item 0", "status": "failed", "summary": "boom", "diagnosis": {"plain": "The server crashed."}}]}
+    studio.CMDS[cid] = queue.Queue()
+    studio.CTL[cid] = {"pause": False, "stop": False, "skip": set(), "go": threading.Event(), "ids": ["i0", "i1", "i2", "i3"]}
+    assert studio.talk_live(cid, "please pause") and studio.CTL[cid]["pause"]
+    assert studio.talk_live(cid, "resume") and not studio.CTL[cid]["pause"]
+    assert studio.talk_live(cid, "skip the next one") and studio.CTL[cid]["skip"] == {"i2"}, "running item 1 -> next is item 2"
+    assert studio.talk_live(cid, "why did this fail?")
+    card = [m for m in studio.state(cid)["msgs"] if m["kind"] == "card"][-1]
+    assert "Item 0" in card["title"] and "The server crashed." in card["lines"]
+    studio.bugs_of(cid)
+    assert studio.talk_live(cid, "stop") and studio.CTL[cid]["stop"]
+    studio.CTL.pop(cid)
+    assert studio.talk_live(cid, "pause") is False, "no live run: the words are left for the normal chat"
