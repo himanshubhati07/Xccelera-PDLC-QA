@@ -1199,16 +1199,102 @@ def _exec_agent(cid, item, ctx, progress):
     return _batch_result(bt, ctx["c"])
 
 
+WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a.getAttribute('href') || '', t: (a.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60)}))
+  .filter(x => x.h.startsWith('/') && !x.h.startsWith('//') && !/^\\/(api|static|assets)\\b/.test(x.h))"""
+
+
+def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
+    """Look at the REAL site for pages that show the staged workflow (a row of numbered stages). Read-only: pages are only opened.
+    verify=path checks just that one page. Returns [{path, label, stages}] (the page Atlas saw while exploring comes first)."""
+    from playwright.sync_api import sync_playwright
+    base = ctx["c"]["url"].rstrip("/")
+    d = ctx["d"]
+    first_seg = (entry.get("path") or "/").strip("/").split("/")[0]
+    out, seen = [], set()
+    with sync_playwright() as pw_:
+        br = pw_.chromium.launch(headless=True)
+        try:
+            page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
+            if not discover.ui_login(page, base, ctx["email"], ctx["pw"]):
+                return []
+            queue = [verify] if verify else [entry.get("path")] + [sc["path"] for sc in d.get("screens", []) if sc.get("path")][:10]
+            queue = [q for q in queue if q]
+            while queue and len(seen) < (1 if verify else limit):
+                path = queue.pop(0)
+                if path in seen:
+                    continue
+                seen.add(path)
+                if progress:
+                    progress(f"looking for the workflow page: {path}")
+                try:
+                    page.goto(base + path, wait_until="load", timeout=25000)
+                    page.wait_for_timeout(900)
+                except Exception:                                      # noqa: BLE001
+                    continue
+                st = discover.stepper_info(page)
+                if st and len(st) >= 4:
+                    try:
+                        label = page.evaluate("() => (document.querySelector('h1,h2') || {}).innerText || document.title")
+                    except Exception:                                  # noqa: BLE001
+                        label = ""
+                    out.append({"path": path, "label": (label or path).strip()[:60], "stages": len(st)})
+                    if verify:
+                        break
+                if verify:
+                    break
+                try:
+                    links = page.evaluate(WF_LINKS_JS)
+                except Exception:                                      # noqa: BLE001
+                    links = []
+                nxt = [l["h"].split("#")[0] for l in links if l["h"].split("#")[0] not in seen and l["h"].split("#")[0] not in queue]
+                nxt.sort(key=lambda h: (0 if h.strip("/").split("/")[0] == first_seg else 1))
+                queue += nxt[:12]
+        finally:
+            br.close()
+    return out
+
+
 def _exec_workflow(cid, item, ctx, progress):
     e, d = _entry(cid, item["entry"])
     if not e:
         return {"status": "skipped", "summary": "the workflow page is gone - explore again"}
-    say(cid, "The staged workflow needs a TEST page (for example /tenders/123), empty and made only for testing. Give me its address, or skip.", "form", name="target",
-        fields=[{"name": "target", "label": "Test page address", "placeholder": "/tenders/123"}], submit="Run the workflow", buttons=[btn("Skip it", "skip")])
-    cmd = _wait(cid)
-    if cmd.get("cmd") != "target":
-        return {"status": "skipped", "summary": "skipped by you"}
-    ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": cmd["value"]}})
+    s = state(cid)
+    target = None
+    saved = s.get("workflow_target")
+    if saved:
+        if find_workflow_pages(cid, ctx, e, verify=saved):
+            target = saved
+            say(cid, f"I use the test page you chose before: {saved} (it still shows the workflow).", "text")
+        else:
+            say(cid, f"The page you chose before ({saved}) no longer shows the workflow. I look on the real site again.", "text")
+    if not target:
+        op_detail(cid, "Looking at the real site for the workflow page")
+        cands = find_workflow_pages(cid, ctx, e, progress=progress)
+        s["wf_candidates"] = cands[:4]
+        save(cid)
+        warn = "The workflow puts sample files into the first stage and presses “Continue …” on that page. Pick a TEST tender, never a real one."
+        if cands:
+            say(cid, f"I looked at the real site (not the documents) and found {len(cands)} page{'s' if len(cands) != 1 else ''} that show the workflow.", "card", title="Which page may I test the workflow on?",
+                lines=[f"{c['path']}  ·  {c['label']}  ·  {c['stages']} stages" for c in cands[:4]] + [warn],
+                buttons=[btn(f"Use {c['path']}", f"wf_pick_{i}", "pri" if i == 0 else "") for i, c in enumerate(cands[:4])] + [btn("Skip it", "skip")])
+        else:
+            say(cid, "I looked at the real site and found no page that shows the workflow. Type the address of a test page (the address in your browser, with or without the site name), or skip.", "text")
+        say(cid, "Or type the address yourself:", "form", name="target", fields=[{"name": "target", "label": "Test page address", "placeholder": "/portfolio/my-test-tender"}],
+            submit="Use this page", buttons=[btn("Skip it", "skip")])
+        for _ in range(2):
+            cmd = _wait(cid)
+            if cmd.get("cmd") != "target":
+                return {"status": "skipped", "summary": "skipped: no test page was chosen"}
+            target = agentrun.norm_target(ctx["c"]["url"], cmd.get("value", ""))
+            if target:
+                break
+            say(cid, "That is not a page of this site. Type it like /portfolio/my-test-tender, or paste the address from your browser.", "text")
+        if not target:
+            return {"status": "skipped", "summary": "skipped: the address was not a page of this site"}
+        s["workflow_target"] = target
+        audit(cid, "workflow_target_chosen", target, "tester")
+        save(cid)
+    ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}})
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], 90, API.usage_paths(d), True, progress, cid)
     return _batch_result(bt, ctx["c"])
 
@@ -2231,6 +2317,13 @@ def handle(cid, ev, quiet=False):
             _start(cid, "studio", go_doc, "Write API tests from the documents", echo=not quiet)
         elif a == "visual_accept":
             visual_accept(cid)
+        elif a.startswith("wf_pick_") and live(cid):
+            try:
+                pick = (s.get("wf_candidates") or [])[int(a[8:])]
+            except (ValueError, IndexError):
+                return {"id": cid}
+            say(cid, f"Use {pick['path']}", "text", who="user")
+            CMDS[cid].put({"cmd": "target", "value": pick["path"]})
         elif a in ("heal_yes", "heal_no"):
             heal_apply(cid, a == "heal_yes")
         elif a == "gap_report":

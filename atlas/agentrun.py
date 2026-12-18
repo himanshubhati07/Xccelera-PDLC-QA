@@ -409,6 +409,23 @@ def _settle(page, calls, inflight, cap, quiet=3.0, floor=2.0):
     return False
 
 
+def norm_target(base, value):
+    """The page address as a path: accepts /tenders/1, tenders/1, https://site/tenders/1 and site/tenders/1?x=2. Returns '' when it cannot be a page of this site."""
+    v = (value or "").strip().strip("\"'")
+    if not v:
+        return ""
+    v = re.sub(r"^https?://", "", v)
+    host = host_of(base)
+    if v.lower().startswith(host.lower()):
+        v = v[len(host):]
+    elif re.match(r"^[A-Za-z0-9.-]+\.[a-z]{2,}(/|$)", v):
+        return ""                                                     # another site
+    v = v.split("#")[0]
+    if not v.startswith("/"):
+        v = "/" + v
+    return v if re.match(r"^/[A-Za-z0-9_\-./%~:@!$&'()*+,;=?]*$", v) else ""
+
+
 def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, headless, progress, conn_id=""):
     """Drive a staged workflow on a TEST page: put the files into the Inputs stage, press 'Continue to ...', wait for each stage to finish,
     record every stage as one run, check the input against what the page says it read, and stop at a human gate (never approves)."""
@@ -416,9 +433,9 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
     from agents import GATE, SAMPLE_BOQ_ROWS
     from discover import stepper_info, ui_login
     val = {i["name"]: i.get("value") for i in inputs}
-    target = (val.get("target") or "").strip()
-    if not target.startswith("/"):
-        raise RuntimeError("enter the address of a test page, for example /tenders/123")
+    target = norm_target(base, val.get("target") or "")
+    if not target:
+        raise RuntimeError("the test page address is missing or is not a page of this site, for example /portfolio/my-test-tender")
     base, origin = base.rstrip("/"), host_of(base)
     overwrite, stop_after = val.get("overwrite") == "yes", val.get("stop_after") or ""
     bid = uuid.uuid4().hex[:8]

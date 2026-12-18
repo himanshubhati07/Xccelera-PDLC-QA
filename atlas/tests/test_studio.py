@@ -516,3 +516,45 @@ def test_excel_and_jira_exports(tmp_path):
     assert wb["Bugs"]["B2"].value == "Save button does nothing" and wb["Test cases"]["J2"].value == "not run"
     rows = studio.bugs_jira_csv(cid).splitlines()
     assert rows[0].lstrip("\ufeff").startswith("Summary,Issue Type,Priority") and "[BUG-001] Save button does nothing" in rows[1] and ",Bug,High," in rows[1]
+
+
+def test_workflow_target_is_found_on_the_real_site_saved_and_typed_addresses_are_cleaned(tmp_path, monkeypatch):
+    import types
+    import agentrun
+    import fake_site
+    import studio
+    base = "https://tender.xccelera.ai"
+    assert agentrun.norm_target(base, "https://tender.xccelera.ai/portfolio/jaroudi-10") == "/portfolio/jaroudi-10"
+    assert agentrun.norm_target(base, "tender.xccelera.ai/portfolio/jaroudi-10?x=1#top") == "/portfolio/jaroudi-10?x=1"
+    assert agentrun.norm_target(base, " portfolio/jaroudi-10 ") == "/portfolio/jaroudi-10"
+    assert agentrun.norm_target(base, "https://evil.example.com/x") == "" and agentrun.norm_target(base, "") == ""
+    srv, site = fake_site.start()
+    try:
+        ctx = {"c": {"url": site}, "d": {"screens": [{"path": "/team"}, {"path": "/dashboard"}]}, "email": fake_site.USER, "pw": fake_site.PASSWORD}
+        found = studio.find_workflow_pages("x", ctx, {"path": "/tenders/45"})
+        assert [f["path"] for f in found] == ["/flow/1"] and found[0]["stages"] >= 4, found
+        assert studio.find_workflow_pages("x", ctx, {"path": "/tenders/45"}, verify="/flow/1") and not studio.find_workflow_pages("x", ctx, {"path": "/x"}, verify="/team")
+    finally:
+        srv.shutdown()
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append((kind, text, k)))
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [{"path": "/tenders/45", "label": "Jaroudi tender", "stages": 7}])
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45"}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    seen = {}
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.setdefault("target", a[4][0]["value"]) and {"runs": [], "findings": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    answers = iter([{"cmd": "target", "value": "not a page!!"}, {"cmd": "target", "value": "https://tender.xccelera.ai/portfolio/jaroudi-10"}])
+    monkeypatch.setattr(studio, "_wait", lambda cid_, hours=6: next(answers))
+    res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert res["status"] == "passed" and seen["target"] == "/portfolio/jaroudi-10" and studio.state(cid)["workflow_target"] == "/portfolio/jaroudi-10"
+    card = next(x for x in sent if x[0] == "card")
+    assert "Use /tenders/45" in card[2]["buttons"][0]["label"] and any("not a page of this site" in x[1] for x in sent)
+    # the next run uses the saved page without asking
+    sent.clear()
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [{"path": "/portfolio/jaroudi-10", "label": "x", "stages": 7}] if k.get("verify") else [])
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask again")))
+    seen.clear()
+    assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed" and seen["target"] == "/portfolio/jaroudi-10"
