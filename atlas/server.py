@@ -5,6 +5,7 @@ data (recording a prompt, the AI judge) needs `confirm: true` in the request bod
 """
 import base64
 import json
+import os
 import re
 import sys
 import threading
@@ -16,8 +17,8 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
-import agentrun, agents, discover, explain, judge, studio, testgen   # noqa: E402,E401
-from core import DATA, ROOT, Progress, creds_from_env, load_json, redact, save_json, slug   # noqa: E402
+import agentrun, agents, discover, explain, judge, schedule, studio, testgen   # noqa: E402,E401
+from core import DATA, ROOT, Progress, creds_from_env, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
 CONN_FILE = DATA / "connections.json"
@@ -88,10 +89,18 @@ def drop_conn(cid):
     PASSWORDS.pop(cid, None)
 
 
+def ci_ok(token):
+    """CI is off unless ATLAS_CI_TOKEN is set in .env; then the token must match exactly."""
+    import hmac
+    want = {**read_env_file(), **os.environ}.get("ATLAS_CI_TOKEN", "")
+    return bool(want) and len(want) >= 16 and hmac.compare_digest(str(token or ""), want)
+
+
 def _studio_api():
     from types import SimpleNamespace
     return SimpleNamespace(conn=conn, creds=creds, cdir=cdir, start_job=start_job, do_discover=do_discover, usage_paths=usage_paths,
-                           resolve_inputs=resolve_inputs, save_conn=save_conn, drop_conn=drop_conn)
+                           resolve_inputs=resolve_inputs, save_conn=save_conn, drop_conn=drop_conn,
+                           job_state=lambda cid: (JOBS.get(cid) or {}).get("state"))
 
 
 def do_discover(c, show=False, deep=False):
@@ -262,6 +271,15 @@ class H(BaseHTTPRequestHandler):
                 pdf = pg.pdf(format="A4", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
                 br.close()
             return self.send(200, pdf, "application/pdf")
+        if p == "/api/studio/schedule":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            sch = schedule.read(cdir(q["id"]))
+            return self.send(200, {**sch, "next": schedule.next_run(sch)})
+        if p == "/api/studio/ci/status":
+            if not ci_ok(q.get("token", "")) or not conn(q.get("id", "")):
+                return self.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
+            return self.send(200, studio.ci_status(q["id"]))
         if p == "/api/studio/quality":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -410,6 +428,17 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "confirm and a project are required"})
             ok, msg = studio.remove_doc(b["id"], str(b.get("name", "")))
             return self.send(200 if ok else 409, {"ok": True, "message": msg} if ok else {"error": msg})
+        if p == "/api/studio/schedule":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            sch = schedule.write(cdir(b["id"]), b)
+            studio.audit(b["id"], "schedule_saved", f"{'on' if sch['enabled'] else 'off'} {sch['every']} {sch['time']}", "tester")
+            return self.send(200, {**sch, "next": schedule.next_run(sch)})
+        if p == "/api/studio/ci":
+            if not ci_ok(b.get("token", "")) or not conn(b.get("id", "")):
+                return self.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
+            ok, why = studio.run_unattended(b["id"], "started by CI")
+            return self.send(200 if ok else 409, {"started": ok, "reason": why})
         if p == "/api/connections/delete":
             if not b.get("confirm"):
                 return self.send(400, {"error": "confirm is required"})
@@ -484,6 +513,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     studio.API = _studio_api()
+    threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"QA Atlas on http://127.0.0.1:{PORT}/  (data in {DATA})")
     srv.serve_forever()

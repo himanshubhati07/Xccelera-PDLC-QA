@@ -17,6 +17,7 @@ from pathlib import Path
 import agentrun
 import agents
 import apiagent
+import apidoc
 import crossbrowser
 import pagecheck
 import testdatagen
@@ -28,7 +29,7 @@ import explain
 import impact
 import flowrun
 import testgen
-from core import DATA, load_json, redact, save_json, slug
+from core import DATA, load_json, norm_path, redact, save_json, slug
 
 API = None            # set by the server: conn, creds, cdir, start_job, do_discover, usage_paths, resolve_inputs, save_conn, drop_conn
 ST, CMDS, LOCK = {}, {}, threading.RLock()
@@ -60,7 +61,7 @@ def transient_failure(item, res):
         if bad:
             return all(TRANSIENT.search(x.get("detail", "")) for x in bad)
         return bool(api5)
-    if item["type"] in ("api", "apiwrite", "pagecheck"):
+    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck"):
         return bool(res.get("transient"))
     return bool(res.get("error") and TRANSIENT.search(res["error"]))
 
@@ -75,7 +76,7 @@ def verified(item, res):
             why = "no check (expect_…) step actually passed: parts were skipped, so nothing was proven"
         elif not (res.get("evidence") or {}).get("screenshot"):
             why = "no screenshot of the final screen could be taken"
-    elif item["type"] in ("api", "apiwrite") and not res.get("n_ok"):
+    elif item["type"] in ("api", "apiwrite", "apidoc") and not res.get("n_ok"):
         why = "no check actually ran"
     if why:
         res["status"], res["summary"] = "unverified", f"ran, but it is not counted as passed: {why}"
@@ -538,6 +539,11 @@ def build_suite(cid, progress):
     s = state(cid)
     s["suite"], s["brief"] = suite, brief
     save(cid)
+    try:
+        build_doc_api_items(cid)                                   # API calls the technical document names and the site map does not know
+        suite = state(cid)["suite"]
+    except Exception:                                              # noqa: BLE001
+        pass
     _suite_card(cid, suite, brief)
     return {"items": len(suite)}
 
@@ -745,7 +751,61 @@ def build_gap_items(cid, progress):
 
 
 # ------------------------------------------------------------------ running
+def ci_status(cid):
+    """What a CI job needs: is a run going, and the result of the latest finished one. exit 0 = nothing failed and no open Critical/High bug; 1 = something to look at."""
+    runs = _runs_old_to_new(cid)
+    last = runs[-1] if runs else None
+    res = (last or {}).get("results", [])
+    n = lambda k: sum(1 for x in res if x["status"] == k)               # noqa: E731
+    open_bugs = [b for b in bugs_of(cid) if b["status"] == "open"]
+    bad_bugs = [b for b in open_bugs if b["severity"] in ("Critical", "High") and b.get("confidence") != "unverified"]
+    running = live(cid) or unattended(cid)
+    return {"state": "running" if running else ("idle" if last else "never run"), "run": (last or {}).get("id"), "started": (last or {}).get("started"),
+            "passed": n("passed"), "failed": n("failed"), "blocked": n("blocked"), "skipped": n("skipped"), "unverified": n("unverified"),
+            "open_bugs": len(open_bugs), "critical_high_bugs": [{"id": b["id"], "severity": b["severity"], "title": b["title"]} for b in bad_bugs],
+            "exit": 0 if not running and last and not n("failed") and not bad_bugs else 1}
+
+
+UNATTENDED = {}                      # project id -> when an unattended (scheduled / CI) run started
+
+
+def unattended(cid):
+    t = UNATTENDED.get(cid)
+    if t and time.time() - t > (MAX_RUN_MINUTES + 15) * 60:
+        UNATTENDED.pop(cid, None)           # a leaked flag must never silence the questions of a later, attended run
+        return False
+    return bool(t)
+
+
+def run_unattended(cid, why="scheduled"):
+    """Start a run nobody watches: it never asks. Tests that need a decision or a file are skipped, nothing is created on the site (unless it was allowed before), agents only if approved before,
+    and after a problem it carries on. Returns (started, reason)."""
+    if cid == HOME or not API.conn(cid):
+        return False, "no such project"
+    if live(cid) or (API.job_state(cid) == "running" if hasattr(API, "job_state") else False):
+        return False, "busy"
+    s = state(cid)
+    if not s["suite"]:
+        return False, "no suite"
+    email, pw = API.creds(API.conn(cid))
+    if not (email and pw):
+        return False, "no login saved for this project"
+    UNATTENDED[cid] = time.time()
+    audit(cid, "unattended_run", why, "scheduler")
+    say(cid, f"Unattended run started ({why}). I will not ask anything: tests that need a decision or a file are skipped, and I carry on after a problem.", "text")
+
+    def fn(p):
+        try:
+            return run_suite(cid, p)
+        finally:
+            UNATTENDED.pop(cid, None)
+    _start(cid, "studio", fn, f"Unattended run ({why})", echo=False)
+    return True, "started"
+
+
 def _wait(cid, hours=6):
+    if unattended(cid):
+        return {"cmd": "skip"}
     q = CMDS.setdefault(cid, queue.Queue())
     try:
         return q.get(timeout=hours * 3600)
@@ -884,7 +944,54 @@ def _write_cases(cid, item):
         return []
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     want = set(item.get("endpoints", []))
-    return apiagent.make_cases([e for t in tabs for f in t["features"] for e in f["endpoints"] if e["key"] in want])
+    eps = [e for t in tabs for f in t["features"] for e in f["endpoints"] if e["key"] in want]
+    return apiagent.make_cases(eps + [apidoc.as_write_endpoint(e) for e in item.get("doc_endpoints", [])])
+
+
+def build_doc_api_items(cid, progress=None):
+    """Tests for the API calls the technical documents name and the site map does not know. Returns the new items (also saved in the suite)."""
+    s = state(cid)
+    docs = [d for d in docs_of(cid) if d.get("text")]
+    if not docs:
+        say(cid, "There are no documents in this project. Add the technical document and I write API tests from it.", "text")
+        return []
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {"endpoints": []}
+    known = {f"{e['method']} {norm_path(e['path'])}" for e in d.get("endpoints", [])}
+    if progress:
+        progress("Reading the documents for API calls")
+    new, already = apidoc.collect(docs, known, brain if brain.available() else None)
+    reads = [e for e in new.values() if e["method"] == "GET"]
+    writes = [e for e in new.values() if e["method"] != "GET"]
+    items = []
+    if reads:
+        items.append({"id": "APIDOC-read", "type": "apidoc", "title": "Documented APIs: exist, need a login, answer JSON, are fast", "area": "Documented API", "n": len(reads) * 3, "eps": reads, "new": True,
+                      "promise": "every API call the technical document names is really there and behaves"})
+    if writes:
+        items.append({"id": "APIW-documented", "type": "apiwrite", "title": "Documented create/update APIs: refuse bad input, need a login", "area": "Documented API", "doc_endpoints": writes, "endpoints": [],
+                      "n": len(writes), "writes": True, "new": True, "promise": "documented calls that save data check their input"})
+    s["suite"] = [i for i in s["suite"] if i["id"] not in ("APIDOC-read", "APIW-documented")] + items
+    save(cid)
+    nf = sum(1 for e in writes if not e.get("body"))
+    say(cid, f"The documents name {len(new) + already} API calls. {already} were already known from the site; {len(new)} are new to me ({len(reads)} read, {len(writes)} that save data)."
+             + (f" {nf} of the write calls do not say which fields they take, so I can only check that they exist and need a login." if nf else "") if new else
+        f"The documents name {already} API call{'s' if already != 1 else ''}, and I already know all of them from the site." if already else "I found no API calls (like “GET /api/…”) written in the documents.", "text")
+    return items
+
+
+def _exec_apidoc(cid, item, ctx, progress):
+    c, d, email, pw = ctx["c"], ctx["d"], ctx["email"], ctx["pw"]
+    res = apidoc.run_reads(c["url"], d["login"], email, pw, item["eps"], progress)
+    bad = [r for r in res if r["status"] == "failed"]
+    n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
+    out = {"status": "failed" if bad else "passed", "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
+           "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped, of {len(item['eps'])} documented calls",
+           "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → {r['detail']}" for r in res if r["status"] == "passed"][:40],
+           "skipped_why": [f"{r['endpoint']}: {r['detail']}" for r in res if r["status"] == "skipped"][:10]}
+    if bad:
+        out["cards"] = [apiagent.card(r, c["url"]) for r in bad[:5]]
+        out["more"] = max(0, len(bad) - 5)
+    return out
+
 
 
 def _exec_apiwrite(cid, item, ctx, progress):
@@ -1055,6 +1162,8 @@ def _ok_write(cid):
     s = state(cid)
     if s.get("allow_write") is not None:
         return s["allow_write"]
+    if unattended(cid):
+        return False                          # nobody is there to say yes: read-only, and the question stays open for the next attended run
     url = API.conn(cid)["url"]
     live_site = looks_live(url)
     if live_site:
@@ -1104,7 +1213,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return _batch_result(bt, ctx["c"])
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "pagecheck": _exec_pagecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "pagecheck": _exec_pagecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -1184,7 +1293,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "pagecheck": "Page quality", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "pagecheck": "Page quality", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -1194,6 +1303,8 @@ def _announce(cid, item, i, n):
         lines.append("Will: " + " → ".join(f"{x['do']} {x.get('target') or x.get('value') or ''}".strip() for x in item["steps"][:7]) + (" …" if len(item["steps"]) > 7 else ""))
     if item["type"] == "api":
         lines.append(f"{item.get('n', 0)} read-only checks: login needed, open to visitors, JSON, shape, speed, leaks")
+    if item["type"] == "apidoc":
+        lines.append(f"{len(item.get('eps', []))} API calls that the technical document names: does each exist, need a login, answer JSON, answer fast (read-only)")
     if item["type"] == "apiwrite":
         lines.append(f"{item.get('n', 0)} requests that save data: a correct one, missing field, wrong type, empty, very long, script text, no login. Test records are marked ATLAS-TEST")
     say(cid, f"{i}/{n}  {item['title']}", "now", label=kind, lines=lines)
@@ -1213,7 +1324,7 @@ def run_suite(cid, progress, only=None):
         return {}
     d = load_json(API.cdir(cid) / "discovery.json", None)
     rid = uuid.uuid4().hex[:8]
-    run = {"id": rid, "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all",
+    run = {"id": rid, "unattended": unattended(cid), "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all",
            "env": (next((e["name"] for e in envs_of(c) if e["url"] == c["url"]), "Main")), "url": c["url"]}
     s["run"] = run
     CMDS[cid] = queue.Queue()
@@ -1331,7 +1442,7 @@ def run_suite(cid, progress, only=None):
                     if item["type"] == "flow":
                         b = record_flow_bug(cid, item, res, rid)
                         saved = [b] if b else []
-                    elif item["type"] in ("api", "apiwrite") and res.get("cards"):
+                    elif item["type"] in ("api", "apiwrite", "apidoc") and res.get("cards"):
                         saved = [x for x in record_api_bugs(cid, item, res["cards"], rid, c["url"])]
                 except Exception:                                         # noqa: BLE001
                     saved = []
@@ -1855,6 +1966,8 @@ def _route(cid, text):
         return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
+    if re.search(r"\bapis?\b", t) and re.search(r"\b(documents?|docs?|technical|tech doc|architecture|from the (guide|spec))\b", t) and re.search(r"\b(test|write|make|banao|check|generate)\b", t):
+        return handle(cid, {"type": "action", "action": "doc_api_tests"}, quiet=True)
     if re.search(r"\bapis?\b", t) and re.search(r"\b(create|post|put|patch|negative|invalid|bad input|write|add|update)\b", t) and re.search(r"\b(test|run|check|chalao)\b", t):
         ids = [i["id"] for i in s["suite"] if i["type"] == "apiwrite"]
         if ids:
@@ -2023,7 +2136,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "visual_accept": "Accept the new look", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "visual_accept": "Accept the new look", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):
@@ -2111,6 +2224,11 @@ def handle(cid, ev, quiet=False):
             if not ids:
                 return say(cid, "There are no affected tests to re-test. Press “Is anything new on the site?” to look again.", "text")
             _start(cid, "studio", lambda p: run_suite(cid, p, only=ids), "Re-test the affected tests", echo=not quiet)
+        elif a == "doc_api_tests":
+            def go_doc(p):
+                items = build_doc_api_items(cid, p)
+                return run_suite(cid, p, only=[i["id"] for i in items]) if items else {}
+            _start(cid, "studio", go_doc, "Write API tests from the documents", echo=not quiet)
         elif a == "visual_accept":
             visual_accept(cid)
         elif a in ("heal_yes", "heal_no"):
@@ -2226,6 +2344,11 @@ def structured(cid, with_api=True):
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in" if it["type"] == "crossbrowser" else "A baseline picture (the first run saves it)",
                          "steps": ["Open each page in Chromium, Firefox and WebKit; compare title, heading, buttons, fields and console"] if it["type"] == "crossbrowser" else ["Take a picture of each page", "Compare it with the saved baseline (small moving details are ignored)"],
                          "expected": "The same content in every browser" if it["type"] == "crossbrowser" else "No unplanned visual change", "priority": "P2", "test_data": "none", "kind": "Cross-browser" if it["type"] == "crossbrowser" else "Visual", "new": False})
+        elif it["type"] == "apidoc" and with_api:
+            for e in it.get("eps", []):
+                rows.append({"id": f"{it['id']}:{e['key']}", "item": it["id"], "module": "Documented API", "scenario": f"{e['key']} exists, needs a login, answers JSON, is fast", "preconditions": "Test account exists",
+                             "steps": ["Sign in.", f"Send GET {e['path']}.", "Send the same call without signing in."], "expected": "200 with JSON when signed in; refused (401/403) when not", "priority": "P1",
+                             "test_data": "none", "kind": "Documented API", "new": True})
         elif it["type"] == "apiwrite" and with_api:
             for x in _write_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if x["check"] == "NOAUTH" else "Test account exists; test records allowed",
