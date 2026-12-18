@@ -87,9 +87,15 @@ async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"PO
 function ago(t){if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"}
 function go(view,pid){location.hash=`#/${view}/${pid||PID}`}
 async function loadProjects(){PROJ=await api("/api/studio/projects")}
-const NEW="__new__";
-function drawHeader(){const sel=$("#psel");sel.innerHTML=`<option value="${HOME}">— No project selected —</option>`+PROJ.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")+`<option value="${NEW}">＋ Create new project…</option>`;sel.value=PROJ.some(p=>p.id===PID)?PID:HOME;
+const NEW="__new__",DEL="__delete__";
+function drawHeader(){const sel=$("#psel");sel.innerHTML=`<option value="${HOME}">— No project selected —</option>`+PROJ.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")+`<option value="${NEW}">＋ Create new project…</option>`+(PROJ.some(p=>p.id===PID)?`<option value="${DEL}">🗑 Delete this project…</option>`:"");sel.value=PROJ.some(p=>p.id===PID)?PID:HOME;
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===VIEW));drawEnv()}
+function askDelete(c){if(!c)return;const bg=document.createElement("div");bg.className="modalbg";
+  bg.innerHTML=`<div class="modal"><h3 style="color:#b91c1c">Delete “${esc(c.name)}”?</h3><p>This removes, for good: its chat, documents, test suite, results, bugs, test data and screenshots. It does <b>not</b> touch the real site.</p>
+    <p style="margin-top:8px">Type the project name to confirm:</p><input id="dn" placeholder="${esc(c.name)}" autocomplete="off"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" id="dc">Keep it</button><button class="btn bad" id="dk" disabled>Delete project</button></div></div>`;
+  document.body.appendChild(bg);const inp=$("#dn",bg),ok=$("#dk",bg);inp.focus();const close=()=>{bg.remove();drawHeader()};
+  inp.oninput=()=>{ok.disabled=inp.value.trim()!==c.name};$("#dc",bg).onclick=close;bg.onclick=e=>{if(e.target===bg)close()};inp.onkeydown=e=>{if(e.key==="Escape")close();if(e.key==="Enter"&&!ok.disabled)ok.click()};
+  ok.onclick=async()=>{ok.disabled=true;try{await api("/api/connections/delete",{id:c.id,confirm:true});bg.remove();localStorage.setItem("atlas_pid",HOME);toast(`“${c.name}” deleted`);await loadProjects();go("projects",HOME)}catch(e){toast(e.message);ok.disabled=false}}}
 const ADDENV="__add_env__";
 async function drawEnv(){const box=$("#envbox");if(!box)return;if(PID===HOME||!PROJ.some(p=>p.id===PID)){box.style.display="none";return}
   try{const v=await api("/api/studio/env?id="+encodeURIComponent(PID));box.style.display="block";const s=$("#esel");
@@ -106,7 +112,7 @@ function askName(){const bg=document.createElement("div");bg.className="modalbg"
   document.body.appendChild(bg);const inp=$("#nm",bg);inp.focus();const close=()=>{bg.remove();drawHeader()};
   const make=async()=>{const v=inp.value.trim();if(!v)return;try{const r=await api("/api/studio/send",{id:HOME,event:{type:"text",text:v}});bg.remove();if(r.id&&r.id!==HOME){localStorage.setItem("atlas_pid",r.id);go("chat",r.id)}else{go("chat",HOME)}}catch(e){toast(e.message)}};
   $("#nc",bg).onclick=close;$("#nk",bg).onclick=make;inp.onkeydown=e=>{if(e.key==="Enter")make();if(e.key==="Escape")close()};bg.onclick=e=>{if(e.target===bg)close()}}
-$("#psel").onchange=e=>{if(e.target.value===NEW){askName();return}localStorage.setItem("atlas_pid",e.target.value);go(VIEW==="projects"?"projects":"chat",e.target.value)};
+$("#psel").onchange=e=>{if(e.target.value===NEW){askName();return}if(e.target.value===DEL){askDelete(PROJ.find(p=>p.id===PID));drawHeader();return}localStorage.setItem("atlas_pid",e.target.value);go(VIEW==="projects"?"projects":"chat",e.target.value)};
 document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>go(b.dataset.t,PID));
 window.addEventListener("hashchange",route);
 async function route(){clearInterval(T);await loadProjects();const h=location.hash.replace(/^#\/?/,"").split("/");
@@ -181,8 +187,8 @@ function chat(){S.since=0;S.jobSince=0;S.shot=0;S.msgs=[];S.feed=[];S.run={};
 async function projects(){
   if(PID===HOME||!PROJ.some(p=>p.id===PID)){$("#main").innerHTML=`<div class="pgrid">${PROJ.map(p=>`<div class="pcard" data-p="${esc(p.id)}"><b>${esc(p.name)}</b><div class="u">${esc(p.url||"no address yet")}</div>
     <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip kind">${p.docs} document${p.docs!==1?"s":""}</span><span class="chip kind">${p.items} test item${p.items!==1?"s":""}</span>
-    ${p.last_run?`<span class="chip ${p.last_run.failed?"failed":"passed"}">${p.last_run.passed} passed · ${p.last_run.failed} problems</span><span class="chip kind">${ago(p.last_run.at)}</span>`:`<span class="chip kind">not tested yet</span>`}</div></div>`).join("")||`<div class="empty">No projects yet.<br><br>Press “＋ New project” above and tell Atlas its name in the chat.</div>`}</div>`;
-    $("#main").onclick=e=>{const c=e.target.closest("[data-p]");if(c){localStorage.setItem("atlas_pid",c.dataset.p);go("projects",c.dataset.p)}};return}
+    ${p.last_run?`<span class="chip ${p.last_run.failed?"failed":"passed"}">${p.last_run.passed} passed · ${p.last_run.failed} problems</span><span class="chip kind">${ago(p.last_run.at)}</span>`:`<span class="chip kind">not tested yet</span>`}<button class="btn bad" data-del="${esc(p.id)}" style="margin-left:auto;padding:3px 10px;font-size:12px">🗑 Delete</button></div></div>`).join("")||`<div class="empty">No projects yet.<br><br>Press “＋ New project” above and tell Atlas its name in the chat.</div>`}</div>`;
+    $("#main").onclick=e=>{const d=e.target.closest("[data-del]");if(d){e.stopPropagation();askDelete(PROJ.find(p=>p.id===d.dataset.del));return}const c=e.target.closest("[data-p]");if(c){localStorage.setItem("atlas_pid",c.dataset.p);go("projects",c.dataset.p)}};return}
   const c=PROJ.find(p=>p.id===PID),sv=await api("/api/studio/suite?id="+encodeURIComponent(PID)),bugs=await api("/api/studio/bugs?id="+encodeURIComponent(PID)),gap=await api("/api/studio/gaps?id="+encodeURIComponent(PID)),aud=await api("/api/studio/audit?id="+encodeURIComponent(PID)),runs=await api("/api/studio/runs?id="+encodeURIComponent(PID)),qual=await api("/api/studio/quality?id="+encodeURIComponent(PID)),td=await api("/api/studio/testdata?id="+encodeURIComponent(PID));
   const qcol=qual.score==null?"#94a3b8":qual.score>=80?"#16a34a":qual.score>=60?"#d97706":"#dc2626",qlab=qual.score==null?"Not tested yet":qual.score>=80?"Good":qual.score>=60?"Needs attention":"At risk";
   const qHtml=`<div class="card" style="margin-top:12px"><div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center"><div class="qring" style="background:conic-gradient(${qcol} ${qual.score||0}%,#e2e8f0 0)"><div style="color:${qcol}">${qual.score==null?"–":qual.score}</div></div>
@@ -246,7 +252,6 @@ async function projects(){
   $("#main").onclick=async e=>{const rp=e.target.closest("[data-replay]");if(rp){e.preventDefault();go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"replay",run:rp.dataset.replay}}),400);return}
     const b=e.target.closest("[data-run],[data-retest]");if(!b)return;go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run_items",ids:[b.dataset.run||b.dataset.retest]}}),400)};
   $("#tdsave").onclick=async()=>{const rows=[...document.querySelectorAll("#tdrows > div")].map(r=>({key:r.querySelector(".tdk").value,value:r.querySelector(".tdv").value}));try{await api("/api/studio/testdata",{id:PID,values:rows});toast("Test data saved")}catch(e){toast(e.message)}};
-  $("#pdel").onclick=async()=>{if(!confirm(`Delete “${c.name}”?\n\nIts chat, test suite, documents and results will be removed.`))return;const n=prompt(`Type the project name (${c.name}) to confirm:`);if(n!==c.name)return toast("Name did not match. Nothing was deleted.");
-    await api("/api/connections/delete",{id:PID,confirm:true});localStorage.setItem("atlas_pid",HOME);toast("Project deleted");go("projects",HOME)}}
+  $("#pdel").onclick=()=>askDelete(c)}
 route();
 </script></body></html>
