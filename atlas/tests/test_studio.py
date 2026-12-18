@@ -273,7 +273,7 @@ def test_quality_score_test_data_replay_and_environments(tmp_path):
     # --- a passing run marks the open bug fixed; a failing one does not
     studio._mark_fixed(cid, {"id": "r9", "results": [{"item": "a", "status": "passed"}]})
     assert studio.bugs_of(cid)[0]["status"] == "open"
-    assert studio._mark_fixed(cid, {"id": "r9", "results": [{"item": "b", "status": "passed"}]}) == ["BUG-001"] and studio.bugs_of(cid)[0]["status"] == "fixed"
+    assert studio._mark_fixed(cid, {"id": "r9", "results": [{"item": "b", "status": "passed"}]}) == ["BUG-001"] and studio.bugs_of(cid)[0]["status"] == "verified"
     # --- test data: own values, {{vars}}, secrets refused, created list + csv
     studio.td_save(cid, [{"key": "Tender name", "value": "ATLAS-TEST-Tower"}, {"key": "", "value": "x"}])
     assert studio.td_values(cid) == {"Tender name": "ATLAS-TEST-Tower"}
@@ -558,3 +558,25 @@ def test_workflow_target_is_found_on_the_real_site_saved_and_typed_addresses_are
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask again")))
     seen.clear()
     assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed" and seen["target"] == "/portfolio/jaroudi-10"
+
+
+def test_bug_lifecycle_reopen_and_comments(tmp_path):
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    item = {"id": "f1", "type": "flow", "title": "Team page", "area": "Team", "steps": []}
+    b, new = studio._record(cid, item, "r1", "k1", "Save does nothing", "Team", "members", "High", ["Open", "Press Save"], "It saves", "Nothing", "JS error", None, None, "Frontend")
+    assert new and b["status"] == "new" and b["history"][0]["to"] == "new" and studio.bug_open(b)
+    bug, err = studio.bug_set(cid, "BUG-001", "verified")
+    assert err and "can move to" in err, "a new bug cannot jump to verified"
+    assert studio.bug_set(cid, "BUG-001", "assigned", "to Ravi", assignee="Ravi")[0]["assignee"] == "Ravi"
+    assert studio.bug_set(cid, "BUG-001", "fixed", "deployed in 1.4")[1] is None and not studio.bug_open(studio.bugs_of(cid)[0])
+    assert studio.bug_set(cid, "BUG-001", "retest")[1] is None
+    studio._mark_fixed(cid, {"id": "r2", "results": [{"item": "f1", "status": "passed"}]})
+    assert studio.bugs_of(cid)[0]["status"] == "verified" and studio.bugs_of(cid)[0]["history"][-1]["by"] == "atlas"
+    again, new2 = studio._record(cid, item, "r3", "k1", "Save does nothing", "Team", "members", "High", [], "", "", "", None, None, "Frontend")
+    assert not new2 and again["id"] == "BUG-001" and again["status"] == "reopened" and len(studio.bugs_of(cid)) == 1, "a returning problem reopens the same bug"
+    assert studio.bug_comment(cid, "BUG-001", "seen again on staging")["comments"][0]["text"] == "seen again on staging"
+    q = studio.quality(cid)
+    assert q["open_bugs"] == 1 and q["fixed_bugs"] == 0

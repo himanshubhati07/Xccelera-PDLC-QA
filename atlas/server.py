@@ -423,6 +423,16 @@ class H(BaseHTTPRequestHandler):
             allc = [x for x in conns() if x["id"] != cid] + [c]
             save_json(CONN_FILE, allc)
             return self.send(200, public(c))
+        if p == "/api/studio/bug/status":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            bug, err = studio.bug_set(b["id"], str(b.get("bug", "")), str(b.get("to", "")), str(b.get("note", "")), b.get("assignee"))
+            return self.send(409 if err else 200, {"error": err} if err else bug)
+        if p == "/api/studio/bug/comment":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            bug = studio.bug_comment(b["id"], str(b.get("bug", "")), b.get("text", ""))
+            return self.send(200 if bug else 409, bug or {"error": "bug not found or the comment is empty"})
         if p == "/api/studio/doc/delete":
             if not b.get("confirm") or not conn(b.get("id", "")):
                 return self.send(400, {"error": "confirm and a project are required"})

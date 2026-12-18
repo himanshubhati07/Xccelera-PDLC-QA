@@ -757,7 +757,7 @@ def ci_status(cid):
     last = runs[-1] if runs else None
     res = (last or {}).get("results", [])
     n = lambda k: sum(1 for x in res if x["status"] == k)               # noqa: E731
-    open_bugs = [b for b in bugs_of(cid) if b["status"] == "open"]
+    open_bugs = [b for b in bugs_of(cid) if bug_open(b)]
     bad_bugs = [b for b in open_bugs if b["severity"] in ("Critical", "High") and b.get("confidence") != "unverified"]
     running = live(cid) or unattended(cid)
     return {"state": "running" if running else ("idle" if last else "never run"), "run": (last or {}).get("id"), "started": (last or {}).get("started"),
@@ -1615,7 +1615,7 @@ def quality(cid):
     else:
         coverage = (len(latest) / len(ids)) if ids else None
         cov_note = f"{len(latest)} of {len(ids)} test items have been run (run “Documents versus the application” for a better number)"
-    open_bugs = [b for b in bugs if b["status"] == "open"]
+    open_bugs = [b for b in bugs if bug_open(b)]
     trend = []
     for r in runs[-10:]:
         ex = [x for x in r.get("results", []) if x["status"] in ("passed", "failed")]
@@ -1641,7 +1641,7 @@ def quality(cid):
     modules = sorted(({**m, "rate": round(100 * m["passed"] / (m["passed"] + m["failed"])) if m["passed"] + m["failed"] else None} for m in mods.values()), key=lambda m: (m["rate"] is None, m["rate"] or 0))
     return {"modules": modules, "blocked": sum(1 for v in latest.values() if v["status"] == "blocked"), "unverified": sum(1 for v in latest.values() if v["status"] == "unverified"),
             "automated": len(ids), "score": quality_score(pass_rate, coverage, open_bugs), "pass_rate": None if pass_rate is None else round(pass_rate * 100), "coverage": None if coverage is None else round(coverage * 100), "coverage_note": cov_note,
-            "open_bugs": len(open_bugs), "fixed_bugs": sum(1 for b in bugs if b["status"] == "fixed"), "severity": sev, "trend": trend, "unstable": unstable[:6], "items": len(suite), "cases": len(structured(cid)),
+            "open_bugs": len(open_bugs), "fixed_bugs": sum(1 for b in bugs if b["status"] in DONE_STATES), "to_retest": sum(1 for b in bugs if b["status"] in ("fixed", "retest")), "severity": sev, "trend": trend, "unstable": unstable[:6], "items": len(suite), "cases": len(structured(cid)),
             "never_run": sum(1 for i in ids if i not in latest), "ai": ai_usage(cid), "last_run": runs[-1].get("started") if runs else None,
             "how": "Score = 50% of what ran passes + 30% coverage of the documented features + 20% minus open bugs (Critical 25, High 10, Medium 4, Low 1 points each)."}
 
@@ -1654,7 +1654,7 @@ def report_html(cid, run_id=None):
     c, q = API.conn(cid), quality(cid)
     runs = _runs_old_to_new(cid)
     run = next((r for r in runs if r.get("id") == run_id), None) if run_id else (runs[-1] if runs else None)
-    bugs = [b for b in bugs_of(cid) if b["status"] == "open"]
+    bugs = [b for b in bugs_of(cid) if bug_open(b)]
     ev = _evidence_dir(cid)
 
     def img(fn):
@@ -1918,15 +1918,67 @@ def _bugs_file(cid):
     return API.cdir(cid) / "bugs.json"
 
 
+# ------------------------------------------------------------------ bug lifecycle
+BUG_STATES = ("new", "open", "assigned", "fixed", "retest", "verified", "reopened", "closed")
+OPEN_STATES = ("new", "open", "assigned", "reopened")                     # the team still has work to do
+DONE_STATES = ("fixed", "verified", "closed")
+BUG_NEXT = {"new": ["open", "assigned", "closed"], "open": ["assigned", "fixed", "closed"], "assigned": ["fixed", "open", "closed"], "fixed": ["retest", "reopened", "closed"],
+            "retest": ["verified", "reopened"], "verified": ["closed", "reopened"], "reopened": ["assigned", "fixed", "closed"], "closed": ["reopened"]}
+
+
+def bug_open(b):
+    return b.get("status") in OPEN_STATES
+
+
+def _to(b, to, by, note=""):
+    """Move a bug to a new state and keep who did it and why."""
+    b.setdefault("history", []).append({"at": int(time.time()), "from": b.get("status", ""), "to": to, "by": by, "note": str(note)[:300]})
+    b["status"] = to
+
+
+def bug_set(cid, bug_id, to, note="", assignee=None, by="tester"):
+    """A person moves a bug along its life: New, Open, Assigned, Fixed, Retest, Verified, Reopened, Closed. Returns (bug, error)."""
+    if to not in BUG_STATES:
+        return None, f"unknown status “{to}”"
+    with LOCK:
+        bugs = bugs_of(cid)
+        b = next((x for x in bugs if x["id"] == bug_id), None)
+        if not b:
+            return None, "bug not found"
+        if to not in BUG_NEXT.get(b["status"], []) and to != b["status"]:
+            return None, f"a bug that is “{b['status']}” can move to: {', '.join(BUG_NEXT.get(b['status'], []))}"
+        if assignee is not None:
+            b["assignee"] = str(assignee)[:60]
+        if to != b["status"]:
+            _to(b, to, by, note)
+        if to == "reopened":
+            b["last_seen"] = int(time.time())
+        save_json(_bugs_file(cid), bugs)
+    audit(cid, "bug_status", f"{bug_id} → {to}" + (f" ({note[:80]})" if note else ""), by)
+    return b, None
+
+
+def bug_comment(cid, bug_id, text, by="tester"):
+    with LOCK:
+        bugs = bugs_of(cid)
+        b = next((x for x in bugs if x["id"] == bug_id), None)
+        if not b or not str(text).strip():
+            return None
+        b.setdefault("comments", []).append({"at": int(time.time()), "by": by, "text": str(text).strip()[:1000]})
+        save_json(_bugs_file(cid), bugs)
+    return b
+
+
 def _mark_fixed(cid, run):
-    """A bug whose test item passes in this run is marked fixed (verified by this run). A later failure opens a NEW bug: that is a regression."""
+    """A bug whose test item passes in this run is verified by this run. If the same problem shows up again later, the SAME bug is reopened (a regression)."""
     passed = {r["item"] for r in run.get("results", []) if r["status"] == "passed"}
     done = []
     with LOCK:
         bugs = bugs_of(cid)
         for b in bugs:
-            if b["status"] == "open" and b.get("item") in passed:
-                b["status"], b["fixed_at"], b["fixed_in_run"] = "fixed", int(time.time()), run.get("id", "")
+            if b["status"] in OPEN_STATES + ("fixed", "retest") and b.get("item") in passed:
+                _to(b, "verified", "atlas", f"the test passed in run {run.get('id', '')}")
+                b["fixed_at"], b["fixed_in_run"] = int(time.time()), run.get("id", "")
                 done.append(b["id"])
         if done:
             save_json(_bugs_file(cid), bugs)
@@ -1954,8 +2006,17 @@ def _record(cid, item, run_id, key, title, module, feature, severity, steps, exp
     """Save one bug. The same root cause (same `key`) in one project becomes ONE bug with several affected test cases."""
     with LOCK:
         bugs = bugs_of(cid)
-        hit = next((b for b in bugs if b["key"] == key and b["status"] == "open"), None)
+        hit = next((b for b in bugs if b["key"] == key and bug_open(b)), None)
         tc = item.get("tc") or item["id"]
+        back = next((b for b in bugs if b["key"] == key and b["status"] in ("fixed", "retest", "verified", "closed")), None) if not hit else None
+        if back:
+            _to(back, "reopened", "atlas", f"the same problem came back in run {run_id}")
+            back["last_seen"], back["runs"] = int(time.time()), sorted(set(back.get("runs", []) + [run_id]))
+            if tc not in back["affected"]:
+                back["affected"].append(tc)
+            save_json(_bugs_file(cid), bugs)
+            audit(cid, "bug_reopened", f"{back['id']} came back in run {run_id}", "atlas")
+            return back, False
         if hit:
             if tc not in hit["affected"]:
                 hit["affected"].append(tc)
@@ -1966,7 +2027,8 @@ def _record(cid, item, run_id, key, title, module, feature, severity, steps, exp
         bid = f"BUG-{len(bugs) + 1:03d}"
         b = {"id": bid, "key": key, "title": title, "module": module, "feature": feature, "severity": severity, "priority": {"Critical": "P0", "High": "P1", "Medium": "P2", "Low": "P3"}.get(severity, "P2"),
              "steps": steps, "expected": expected, "actual": actual, "suspected_cause": cause, "owner": owner, "evidence": evidence or {}, "affected": [tc], "item": item["id"], "runs": [run_id],
-             "status": "open", "first_seen": int(time.time()), "last_seen": int(time.time()), "screenshot": "", "confidence": confidence}
+             "status": "new", "first_seen": int(time.time()), "last_seen": int(time.time()), "screenshot": "", "confidence": confidence, "assignee": "", "history": [], "comments": []}
+        b["history"].append({"at": int(time.time()), "from": "", "to": "new", "by": "atlas", "note": f"found in run {run_id}"})
         if shot:
             fn = f"{bid}.jpg"
             (_evidence_dir(cid) / fn).write_bytes(shot)
@@ -2503,7 +2565,7 @@ def bugs_jira_csv(cid):
         desc = (f"*Where:* {b['module']} > {b['feature']}\n\n*Steps to reproduce:*\n" + "\n".join(f"# {x}" for x in b["steps"]) + f"\n\n*Expected:* {b['expected']}\n*Actual:* {b['actual']}\n\n*Suspected cause:* {b['suspected_cause']}\n"
                 + (f"*Console:* {' | '.join(ev.get('console', []))}\n" if ev.get("console") else "") + (f"*Network:* {' | '.join(str(n.get('method', '')) + ' ' + str(n.get('path', '')) + ' ' + str(n.get('status', '')) for n in ev.get('network', []))}\n" if ev.get("network") else "")
                 + f"\n_Found by QA Atlas ({b['id']}), affected tests: {', '.join(b['affected'])}_")
-        w.writerow([f"[{b['id']}] {b['title']}", "Bug", pri.get(b["severity"], "Medium"), desc, "atlas" + (" needs-review" if b.get("confidence") == "unverified" else ""), b.get("module", ""), "To Do" if b["status"] == "open" else "Done"])
+        w.writerow([f"[{b['id']}] {b['title']}", "Bug", pri.get(b["severity"], "Medium"), desc, "atlas" + (" needs-review" if b.get("confidence") == "unverified" else ""), b.get("module", ""), "To Do" if bug_open(b) else ("In Progress" if b["status"] in ("fixed", "retest") else "Done")])
     return "\ufeff" + out.getvalue()
 
 
