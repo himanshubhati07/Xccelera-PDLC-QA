@@ -1452,6 +1452,7 @@ def create_test_tender(cid, ctx, progress=None):
         return ""
     item, base = cand[0], ctx["c"]["url"].rstrip("/")
     say(cid, f"No tender with the workflow was found, so I create a test tender the way you would: I run “{item['title']}”. The records are named ATLAS-TEST and are listed in Test data.", "text")
+    op_detail(cid, f"Creating a test tender: running “{item['title']}” (it fills the form the way you would, and ends on the new tender's page)")
     with sync_playwright() as pw_:
         br = pw_.chromium.launch(headless=True)
         try:
@@ -1459,9 +1460,10 @@ def create_test_tender(cid, ctx, progress=None):
             if not discover.ui_login(page, base, ctx["email"], ctx["pw"]):
                 return ""
             hooks = _hooks(cid)
-            r = flowrun.run_flow(page, base, td_vars(item["steps"], td_values(cid)), None, None, hooks)
+            r = flowrun.run_flow(page, base, td_vars(item["steps"], td_values(cid)), progress, getattr(progress, "shot", None), hooks)
             if not r["ok"]:
                 say(cid, "The scenario that creates a tender did not finish, so I could not make a test tender: " + next((x["detail"] for x in r["steps"] if x["status"] == "failed"), "")[:160], "text")
+                op_detail(cid, "The test tender could not be created: asking you for a test page")
                 return ""
             u = urlparse(page.url)
             path = u.path + (f"?{u.query}" if u.query else "")
@@ -1501,9 +1503,13 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
                 seen.add(path)
                 if progress:
                     progress(f"looking for the workflow page: {path}")
+                if cid:
+                    op_detail(cid, f"Looking for a page that shows the workflow: {len(seen)} of up to {limit} pages checked (now {path})")
                 try:
                     page.goto(base + path, wait_until="load", timeout=25000)
                     page.wait_for_timeout(900)
+                    if hasattr(progress, "shot"):
+                        progress.shot(page.screenshot(type="jpeg", quality=55), f"looking for the workflow strip: {path}")
                 except Exception:                                      # noqa: BLE001
                     continue
                 st = discover.stepper_info(page)
@@ -1571,6 +1577,7 @@ def _exec_workflow(cid, item, ctx, progress):
                 buttons=[btn(f"Use {c['path']}", f"wf_pick_{i}", "pri" if i == 0 else "") for i, c in enumerate(cands[:4])] + [btn("Skip it", "skip")])
         else:
             say(cid, "I looked at the real site and found no page that shows the workflow. Type the address of a test page (the address in your browser, with or without the site name), or skip.", "text")
+        op_detail(cid, "Waiting for you: choose a test page for the workflow, type its address, or skip (nothing runs until you answer)")
         say(cid, "Or type the address yourself:", "form", name="target", fields=[{"name": "target", "label": "Test page address", "placeholder": "/portfolio/my-test-tender"}],
             submit="Use this page", buttons=[btn("Skip it", "skip")])
         for _ in range(2):
@@ -1587,6 +1594,7 @@ def _exec_workflow(cid, item, ctx, progress):
         audit(cid, "workflow_target_chosen", target, "tester")
         save(cid)
     ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}})
+    op_detail(cid, f"Running the staged workflow on {target}: adding sample files, then pressing Continue stage by stage (the live picture shows it)")
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], 90, API.usage_paths(d), True, progress, cid)
     res = _batch_result(bt, ctx["c"])
     try:

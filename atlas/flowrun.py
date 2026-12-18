@@ -101,8 +101,26 @@ def fill_smart(page, loc, val, how=""):
             raise RuntimeError(f"{how} has no option to choose")
         loc.select_option(label=real[0], timeout=6000)
         return f"chose the first option “{real[0].strip()}” in {how} (“{val}” is not in the list)"
-    loc.fill(val, timeout=6000)
-    combo = loc.evaluate("e => e.getAttribute('role') === 'combobox' || !!e.getAttribute('aria-autocomplete') || e.getAttribute('aria-haspopup') === 'listbox' || !!e.closest('[role=combobox]')")
+    editable = loc.evaluate("e => ['input','textarea'].includes(e.tagName.toLowerCase()) || e.isContentEditable")
+    wrapper = False
+    if not editable:
+        # the label led to the box around the field (a drop-down wrapper or a button that opens a search list): find the real text box inside it, or open it and type into what gets focus
+        wrapper = True
+        inner = loc.locator("input:visible, textarea:visible, [contenteditable=true]:visible").first
+        if inner.count():
+            loc = inner
+        else:
+            loc.click(timeout=4000)
+            page.wait_for_timeout(400)
+            focused = page.locator("input:focus, textarea:focus, [contenteditable=true]:focus").first
+            if focused.count():
+                loc = focused
+            else:
+                page.keyboard.type(val, delay=20)
+                loc = None
+    if loc is not None:
+        loc.fill(val, timeout=6000)
+    combo = wrapper or loc.evaluate("e => e.getAttribute('role') === 'combobox' || !!e.getAttribute('aria-autocomplete') || e.getAttribute('aria-haspopup') === 'listbox' || !!e.closest('[role=combobox]')")
     if not combo or not val:
         return f"typed into {how}"
     page.wait_for_timeout(500)

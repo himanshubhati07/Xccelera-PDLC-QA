@@ -753,3 +753,23 @@ def test_a_site_the_tester_calls_a_test_site_is_never_blocked_again(tmp_path, mo
     cards.clear()
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "write_yes"})
     assert studio._ok_write(cid) is True and cards[0][0] == "Test data"
+
+
+def test_fill_finds_the_real_text_box_inside_a_dropdown_wrapper_or_behind_a_button():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    wrapper = """<div id=w role=combobox tabindex=0><input id=i placeholder="Choose a client or type a new name"></div><div id=out></div>
+    <script>document.getElementById('i').onkeydown=e=>{if(e.key==='Enter')document.getElementById('out').textContent='new:'+e.target.value}</script>"""
+    button = """<button id=b role=combobox onclick="document.getElementById('pop').style.display='block';document.getElementById('s').focus()">Select client</button>
+    <div id=pop style="display:none"><input id=s placeholder="Search client"></div><div id=out></div>
+    <script>document.getElementById('s').onkeydown=e=>{if(e.key==='Enter')document.getElementById('out').textContent='new:'+e.target.value}</script>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(wrapper)
+        msg = flowrun.fill_smart(pg, pg.locator("#w"), "ATLAS-TEST Client", "Client")      # the label led to the wrapper, not to the input
+        assert "new name" in msg and pg.locator("#i").input_value() == "ATLAS-TEST Client" and pg.locator("#out").inner_text() == "new:ATLAS-TEST Client"
+        pg.set_content(button)
+        msg = flowrun.fill_smart(pg, pg.locator("#b"), "ATLAS-TEST Client", "Client")      # a button that opens a search list
+        assert pg.locator("#s").input_value() == "ATLAS-TEST Client" and "new name" in msg
+        b.close()
