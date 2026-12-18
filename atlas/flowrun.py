@@ -223,11 +223,12 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
 def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     """Run the steps until one fails. Returns a result dict with the evidence a bug report needs; the browser page stays open for the caller."""
     origin = host_of(base)
-    bad, net, console = [], [], []
+    bad, net, console, allcalls = [], [], [], []
 
     def on_resp(r):
         try:
             if host_of(r.url) == origin and r.request.resource_type in ("fetch", "xhr"):
+                allcalls.append({"m": r.request.method, "p": urlparse(r.url).path[:80], "s": r.status})
                 if r.status >= 500:
                     bad.append({"method": r.request.method, "path": urlparse(r.url).path, "status": r.status})
                 if r.status >= 400:
@@ -259,6 +260,7 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     hooks = {} if hooks is None else hooks
     for i, st in enumerate(steps):
         t0 = time.time()
+        c0, k0 = len(allcalls), len(console)
         hooks["healed_now"] = None
         try:
             status, detail = do_step(page, base, st, hooks=hooks)
@@ -280,7 +282,8 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             shot(jpeg, f"step {i + 1}: {st.get('do')}")
         if jpeg:
             last_jpeg = jpeg
-            frames.append({"n": i + 1, "label": f"{st.get('do')} {st.get('target') or st.get('value') or ''}".strip()[:70], "status": status, "jpeg": jpeg})
+            frames.append({"n": i + 1, "label": f"{st.get('do')} {st.get('target') or st.get('value') or ''}".strip()[:70], "status": status, "jpeg": jpeg,
+                           "url": page.url, "ms": rec["ms"], "calls": allcalls[c0:][:6], "console": console[k0:][:3], "detail": detail})
         if status == "failed":
             ok = False
             rec["hint"] = page_hint(page)
@@ -296,4 +299,4 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     evidence.update(console=console[:8], network=net[:10])
     if not ok and "screenshot" not in evidence:
         evidence["screenshot"] = None
-    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-12:]}
+    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-30:]}

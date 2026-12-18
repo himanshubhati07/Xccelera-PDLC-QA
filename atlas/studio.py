@@ -899,14 +899,70 @@ def _exec_pagecheck(cid, item, ctx, progress):
     return out
 
 
+def _offer_heal(cid, item, healed):
+    """A label changed on the page and the test still found it under the new name. Ask the tester what that means (never decide it silently)."""
+    s = state(cid)
+    pend = s.setdefault("pending_heal", [])
+    for h in healed:
+        if not any(p["item"] == item["id"] and p["n"] == h["n"] and p["now"] == h["now"] for p in pend):
+            pend.append({"item": item["id"], "title": item["title"], "n": h["n"], "was": h["was"], "now": h["now"]})
+    save(cid)
+    say(cid, f"A name changed on the page: “{healed[0]['was']}” is now “{healed[0]['now']}” (test: {item['title']}). The test still worked because I found it under the new name.", "card",
+        title="Self-healing: the page was renamed", lines=[f"Step {h['n']}: “{h['was']}” → “{h['now']}”" for h in healed[:4]] + ["Was this change planned? Yes: update the test to use the new name. No: it is a possible bug, I log it."],
+        buttons=[btn("Yes, update the test", "heal_yes", "pri"), btn("No, log it as a bug", "heal_no")])
+
+
+def heal_apply(cid, accept):
+    s = state(cid)
+    pend, s["pending_heal"] = s.get("pending_heal") or [], []
+    if not pend:
+        return say(cid, "There is nothing waiting for a decision.", "text")
+    done = []
+    for h in pend:
+        it = next((i for i in s["suite"] if i["id"] == h["item"]), None)
+        if not it:
+            continue
+        if accept:
+            st = it["steps"][h["n"] - 1] if 0 < h["n"] <= len(it["steps"]) else None
+            if st:
+                for k in ("target", "value"):
+                    if st.get(k) == h["was"]:
+                        st[k] = h["now"]
+            done.append(f"“{h['was']}” → “{h['now']}” in {it['title']}")
+        else:
+            _record(cid, it, "heal", f"rename:{h['was']}:{h['now']}", f"A label was renamed: “{h['was']}” is now “{h['now']}”", it.get("area", ""), "wording", "Low",
+                    [f"Open the page of “{it['title']}”", f"Look for “{h['was']}” (the documents and the test expect this name)", f"The page shows “{h['now']}”"], f"The page says “{h['was']}”", f"The page says “{h['now']}”",
+                    "The label was changed without the documents or tests being updated", None, None, "Frontend", "unverified")
+            done.append(f"logged: “{h['was']}” → “{h['now']}”")
+    audit(cid, "heal_accepted" if accept else "heal_rejected", "; ".join(done)[:300], "tester")
+    save(cid)
+    say(cid, ("Updated the test: " if accept else "Logged as a possible bug: ") + "; ".join(done) + ".", "text")
+
+
+def save_film(cid, rid, item, frames):
+    """The step-by-step recording of one scenario: a small screenshot per step plus the calls and console errors of that step. Only the newest 3 runs keep theirs."""
+    ev = _evidence_dir(cid)
+    keep_runs = {r.get("id") for r in _runs_old_to_new(cid)[-2:]} | {rid}
+    for f in ev.glob("film-*.jpg"):
+        if f.name.split("-")[1] not in keep_runs:
+            f.unlink(missing_ok=True)
+    film = []
+    for fr in frames:
+        fn = f"film-{rid}-{slug(item['id'])}-{fr['n']}.jpg"
+        (ev / fn).write_bytes(fr["jpeg"])
+        film.append({"n": fr["n"], "label": fr["label"], "status": fr["status"], "file": fn, "url": fr.get("url", ""), "ms": fr.get("ms"),
+                     "calls": fr.get("calls", []), "console": fr.get("console", []), "detail": (fr.get("detail") or "")[:160]})
+    return film
+
+
 def _exec_flow(cid, item, ctx, progress):
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
     out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {},
-           "healed": r.get("healed", []),
+           "healed": r.get("healed", []), "film": save_film(cid, ctx.get("run", "x"), item, r.get("frames", [])),
            "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")
-           + "".join(f". Label changed on the page: “{h['was']}” is now “{h['now']}” (tell the team if this was not planned)" for h in r.get("healed", [])[:2])}
+           + "".join(f". Label changed on the page: “{h['was']}” is now “{h['now']}” (waiting for your decision in the chat)" for h in r.get("healed", [])[:2])}
     if not r["ok"] and any("no file was given" in x.get("detail", "") for x in r["steps"]) and not r["api_errors"]:
         out["status"], out["summary"] = "skipped", "needs a file you did not provide"
     elif not r["ok"]:
@@ -1180,10 +1236,12 @@ def run_suite(cid, progress, only=None):
             res = _run_item(cid, item, ctx, progress)
             save_proof(cid, rid, item, res)
             ctx["blocked_row"] = ctx.get("blocked_row", 0) + 1 if res["status"] == "blocked" else 0
+            if item["type"] == "flow" and res.get("healed"):
+                _offer_heal(cid, item, res["healed"])
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why")}
+            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
             try:
                 record_created(cid, item, res, rid)
@@ -1888,7 +1946,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):
@@ -1976,6 +2034,8 @@ def handle(cid, ev, quiet=False):
             if not ids:
                 return say(cid, "There are no affected tests to re-test. Press “Is anything new on the site?” to look again.", "text")
             _start(cid, "studio", lambda p: run_suite(cid, p, only=ids), "Re-test the affected tests", echo=not quiet)
+        elif a in ("heal_yes", "heal_no"):
+            heal_apply(cid, a == "heal_yes")
         elif a == "gap_report":
             _start(cid, "studio", lambda p: docs_vs_app(cid, p), "Compare the documents with the application", echo=not quiet)
         elif a == "gap_tests":

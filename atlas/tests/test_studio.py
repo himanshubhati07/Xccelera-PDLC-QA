@@ -479,3 +479,23 @@ def test_report_document_delete_and_retry_word(tmp_path, monkeypatch):
     q = studio.quality(cid)
     assert q["modules"][0]["name"] == "Team" and q["modules"][0]["not_run"] == 1 and q["blocked"] == 0
     assert "BUGS FOUND BEFORE" not in studio.known_bugs_text(cid)
+
+
+def test_renamed_label_waits_for_the_testers_decision(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append((kind, text, k)))
+    item = {"id": "f1", "type": "flow", "title": "Add member", "area": "Team", "steps": [{"do": "goto", "value": "/team"}, {"do": "click", "target": "Add member"}]}
+    studio.state(cid)["suite"] = [item]
+    studio._offer_heal(cid, item, [{"n": 2, "was": "Add member", "now": "Invite member"}])
+    studio._offer_heal(cid, item, [{"n": 2, "was": "Add member", "now": "Invite member"}])
+    assert len(studio.state(cid)["pending_heal"]) == 1 and [b["action"] for b in sent[0][2]["buttons"]] == ["heal_yes", "heal_no"]
+    studio.heal_apply(cid, True)
+    assert item["steps"][1]["target"] == "Invite member" and studio.state(cid)["pending_heal"] == []
+    studio._offer_heal(cid, item, [{"n": 2, "was": "Invite member", "now": "Add person"}])
+    studio.heal_apply(cid, False)
+    bugs = studio.bugs_of(cid)
+    assert len(bugs) == 1 and bugs[0]["confidence"] == "unverified" and "Add person" in bugs[0]["title"] and item["steps"][1]["target"] == "Invite member"
