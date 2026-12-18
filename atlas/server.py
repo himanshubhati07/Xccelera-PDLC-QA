@@ -306,6 +306,14 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.bugs_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/bugs.jira.csv":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.bugs_jira_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/export.xlsx":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.export_xlsx(q["id"]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         if p == "/api/studio/evidence":
             f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
             return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no screenshot"})

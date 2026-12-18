@@ -6,3 +6,5 @@ pytest-playwright==0.10.0
 pytest-html==4.2.0
 pytest-rerunfailures==16.7
 python-dotenv==1.2.4
+openpyxl==3.1.5   # Atlas: Excel export
+pillow==13.0.0    # Atlas: visual comparison

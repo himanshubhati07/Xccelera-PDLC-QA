@@ -17,6 +17,7 @@ from pathlib import Path
 import agentrun
 import agents
 import apiagent
+import crossbrowser
 import pagecheck
 import testdatagen
 import atlas as atlas_mod
@@ -518,6 +519,11 @@ def build_suite(cid, progress):
     if shown:
         suite.append({"id": "PAGE-quality", "type": "pagecheck", "title": "Page quality: fits phone and tablet, accessibility, load time, console errors", "area": "Whole site",
                       "n": min(len(shown), pagecheck.MAX_PAGES), "promise": "every page works on small screens and for screen readers, loads fast and has a clean console"})
+    if shown:
+        suite.append({"id": "XB-compare", "type": "crossbrowser", "title": "Cross-browser: pages look and behave the same in Firefox and Safari (WebKit)", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES) * 2,
+                      "promise": "no page works only in Chrome"})
+        suite.append({"id": "VIS-compare", "type": "visual", "title": "Visual comparison: pages look the same as last time", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES),
+                      "promise": "an unplanned change in how a page looks is caught"})
     suite += _items_from_brief(brief)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
     if chat:
@@ -968,6 +974,46 @@ def save_film(cid, rid, item, frames):
     return film
 
 
+def _exec_crossbrowser(cid, item, ctx, progress):
+    cards, rows = crossbrowser.run_cross(ctx["pw_"], ctx["c"]["url"], ctx["email"], ctx["pw"], ctx["d"]["screens"], progress)
+    errs = [r for r in rows if r.get("error")]
+    done = [r for r in rows if not r.get("error")]
+    out = {"status": "passed", "n_ok": len(done), "transient": False, "cards": cards[:40],
+           "proof_lines": [f"{r['browser']} {r['path']}: " + ("same as Chromium" if not r["diff"] else "; ".join(r["diff"])) for r in done][:40],
+           "summary": f"{len(done)} page checks in Firefox and Safari (WebKit); " + (f"{len(cards)} difference(s) from Chromium logged as bugs" if cards else "all the same as Chromium")
+           + ("; could not use: " + ", ".join(f"{e['browser']} ({e['error']})" for e in errs) if errs else "")}
+    if not done:
+        out["status"], out["summary"] = "skipped", "no other browser could be used: " + "; ".join(f"{e['browser']}: {e['error']}" for e in errs)
+    return out
+
+
+def _exec_visual(cid, item, ctx, progress):
+    folder = API.cdir(cid) / "visual"
+    cards, rows, diffs = crossbrowser.run_visual(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], folder, progress)
+    for name, png in diffs.items():
+        (_evidence_dir(cid) / f"visual-{ctx.get('run', 'x')}-{name}").write_bytes(png)
+    for r in rows:
+        if r.get("file"):
+            r["file"] = f"visual-{ctx.get('run', 'x')}-{r['file']}"
+    saved = [r for r in rows if r["state"] == "baseline saved"]
+    ok = [r for r in rows if r["state"] in ("same", "different")]
+    out = {"status": "passed", "n_ok": len(ok) + len(saved), "transient": False, "cards": cards[:30], "visual": rows,
+           "proof_lines": [f"{r['path']}: {r['state']}" + (f" ({r['diff']}%)" if "diff" in r and r["state"] != "baseline saved" else "") for r in rows][:40],
+           "summary": (f"{len(saved)} page picture(s) saved as the baseline; " if saved else "") + (f"{len(ok)} compared: {len(cards)} look different" if ok else "nothing to compare yet (the next run compares with these pictures)")}
+    ctx["visual_diff"] = bool(cards)
+    return out
+
+
+def visual_accept(cid):
+    folder, n = API.cdir(cid) / "visual", 0
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    for sc in d.get("screens", []):
+        if sc.get("path") and crossbrowser.accept_new(folder, sc["path"]):
+            n += 1
+    audit(cid, "visual_baseline_accepted", f"{n} page(s)", "tester")
+    say(cid, f"Done. {n} page{'s' if n != 1 else ''} will be compared with the new look from the next run." if n else "There is no new picture waiting to be accepted.", "text")
+
+
 def _exec_flow(cid, item, ctx, progress):
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
@@ -1058,7 +1104,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return _batch_result(bt, ctx["c"])
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "pagecheck": _exec_pagecheck, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "pagecheck": _exec_pagecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -1138,7 +1184,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "pagecheck": "Page quality", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "pagecheck": "Page quality", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -1180,6 +1226,7 @@ def run_suite(cid, progress, only=None):
     ctx = {"c": c, "d": d, "email": email, "pw": pw, "hooks": _hooks(cid), "run": rid}
     stopped, agents_ok, idx = False, None, 0
     with sync_playwright() as pw_:
+        ctx["pw_"] = pw_
         br = pw_.chromium.launch(headless=True)
         page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
         signed = False
@@ -1254,19 +1301,22 @@ def run_suite(cid, progress, only=None):
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film")}
+            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
             try:
                 record_created(cid, item, res, rid)
             except Exception:                                         # noqa: BLE001
                 pass
-            if item["type"] == "pagecheck" and res.get("cards") and res["status"] != "failed":
+            if item["type"] in ("pagecheck", "crossbrowser", "visual") and res.get("cards") and res["status"] != "failed":
                 try:
                     got = record_api_bugs(cid, item, res["cards"], rid, c["url"])
                     res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
                     run["results"][-1]["summary"] = res["summary"]
                 except Exception:                                     # noqa: BLE001
                     pass
+            if item["type"] == "visual" and ctx.pop("visual_diff", False):
+                say(cid, "Some pages look different from their saved pictures (red marks show where; see the run report). If the change was planned, accept it as the new normal.", "card", title="Visual changes",
+                    lines=[f"{r['path']}: {r['diff']}% different" for r in res.get("visual", []) if r["state"] == "different"][:8], buttons=[btn("Accept the new look", "visual_accept", "pri")])
             if res["status"] == "failed" and item["id"] in ctl["skip"]:
                 say(cid, f"This one failed, but you asked me to skip it, so I noted it and moved on: {res['summary'][:160]}", "result", status="failed")
                 run["state"] = "running"
@@ -1973,7 +2023,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "visual_accept": "Accept the new look", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):
@@ -2061,6 +2111,8 @@ def handle(cid, ev, quiet=False):
             if not ids:
                 return say(cid, "There are no affected tests to re-test. Press “Is anything new on the site?” to look again.", "text")
             _start(cid, "studio", lambda p: run_suite(cid, p, only=ids), "Re-test the affected tests", echo=not quiet)
+        elif a == "visual_accept":
+            visual_accept(cid)
         elif a in ("heal_yes", "heal_no"):
             heal_apply(cid, a == "heal_yes")
         elif a == "gap_report":
@@ -2170,6 +2222,10 @@ def structured(cid, with_api=True):
         elif it["type"] == "pagecheck" and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in", "steps": ["Open each page at desktop, tablet (768) and phone (390) width", "Check images, fields and buttons for names/labels, the title, the language, the load time and the console"],
                          "expected": "No sideways scrolling, every control has a name, load under 4 s, no console errors", "priority": "P2", "test_data": "none", "kind": "Page quality", "new": False})
+        elif it["type"] in ("crossbrowser", "visual") and with_api:
+            rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in" if it["type"] == "crossbrowser" else "A baseline picture (the first run saves it)",
+                         "steps": ["Open each page in Chromium, Firefox and WebKit; compare title, heading, buttons, fields and console"] if it["type"] == "crossbrowser" else ["Take a picture of each page", "Compare it with the saved baseline (small moving details are ignored)"],
+                         "expected": "The same content in every browser" if it["type"] == "crossbrowser" else "No unplanned visual change", "priority": "P2", "test_data": "none", "kind": "Cross-browser" if it["type"] == "crossbrowser" else "Visual", "new": False})
         elif it["type"] == "apiwrite" and with_api:
             for x in _write_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if x["check"] == "NOAUTH" else "Test account exists; test records allowed",
@@ -2216,6 +2272,71 @@ def forget(cid):
         ST.pop(cid, None)
         CMDS.pop(cid, None)
     shutil.rmtree(DATA / cid, ignore_errors=True)
+
+
+def bugs_jira_csv(cid):
+    """Columns Jira's CSV importer understands (Summary, Issue Type, Priority, Description, Labels, Component/s). Map them in Jira's import wizard."""
+    import csv
+    import io
+    pri = {"Critical": "Highest", "High": "High", "Medium": "Medium", "Low": "Low"}
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Summary", "Issue Type", "Priority", "Description", "Labels", "Component/s", "Status"])
+    for b in bugs_of(cid):
+        ev = b.get("evidence", {})
+        desc = (f"*Where:* {b['module']} > {b['feature']}\n\n*Steps to reproduce:*\n" + "\n".join(f"# {x}" for x in b["steps"]) + f"\n\n*Expected:* {b['expected']}\n*Actual:* {b['actual']}\n\n*Suspected cause:* {b['suspected_cause']}\n"
+                + (f"*Console:* {' | '.join(ev.get('console', []))}\n" if ev.get("console") else "") + (f"*Network:* {' | '.join(str(n.get('method', '')) + ' ' + str(n.get('path', '')) + ' ' + str(n.get('status', '')) for n in ev.get('network', []))}\n" if ev.get("network") else "")
+                + f"\n_Found by QA Atlas ({b['id']}), affected tests: {', '.join(b['affected'])}_")
+        w.writerow([f"[{b['id']}] {b['title']}", "Bug", pri.get(b["severity"], "Medium"), desc, "atlas" + (" needs-review" if b.get("confidence") == "unverified" else ""), b.get("module", ""), "To Do" if b["status"] == "open" else "Done"])
+    return "\ufeff" + out.getvalue()
+
+
+def export_xlsx(cid):
+    """One workbook: Summary, Test cases (with last result colours), Bugs, Latest run."""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    wb = Workbook()
+    head = PatternFill("solid", fgColor="1E293B")
+    col = {"passed": "BBF7D0", "failed": "FECACA", "skipped": "E2E8F0", "blocked": "CBD5E1", "unverified": "FDE68A", "not run": "F1F5F9"}
+
+    def sheet(ws, header, rows, widths, status_col=None):
+        ws.append(header)
+        for c in ws[1]:
+            c.font, c.fill = Font(bold=True, color="FFFFFF"), head
+        for r in rows:
+            ws.append(r)
+        for i, wd in enumerate(widths, 1):
+            ws.column_dimensions[ws.cell(1, i).column_letter].width = wd
+        for row in ws.iter_rows(min_row=2):
+            for c in row:
+                c.alignment = Alignment(wrap_text=True, vertical="top")
+            if status_col is not None and str(row[status_col].value) in col:
+                row[status_col].fill = PatternFill("solid", fgColor=col[str(row[status_col].value)])
+        ws.freeze_panes = "A2"
+    q, c = quality(cid), API.conn(cid)
+    ws = wb.active
+    ws.title = "Summary"
+    for k, v in [("Project", c["name"]), ("Site", c["url"]), ("Quality score", q["score"]), ("Passing %", q["pass_rate"]), ("Open bugs", q["open_bugs"]), ("Blocked", q["blocked"]), ("Unverified", q["unverified"]), ("Test cases", q["cases"])]:
+        ws.append([k, v])
+    ws.append([])
+    ws.append(["Module", "Pass rate %", "Passed", "Failed", "Not run"])
+    for m in q["modules"]:
+        ws.append([m["name"], m["rate"], m["passed"], m["failed"], m["not_run"]])
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 40
+    ls = last_status(cid)
+    sheet(wb.create_sheet("Test cases"), ["Test Case ID", "Module", "Test Scenario", "Preconditions", "Test Steps", "Expected Result", "Priority", "Test Data", "Type", "Last result"],
+          [[r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"], (ls.get(r["item"]) or {}).get("status", "not run")] for r in structured(cid)],
+          [14, 18, 42, 24, 60, 40, 9, 22, 16, 12], 9)
+    sheet(wb.create_sheet("Bugs"), ["Bug ID", "Title", "Module", "Severity", "Status", "Steps to reproduce", "Expected", "Actual", "Suspected cause", "Owner", "Affected tests"],
+          [[b["id"], b["title"], b["module"], b["severity"], b["status"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(b["steps"])), b["expected"], b["actual"], b["suspected_cause"], b["owner"], ", ".join(b["affected"])] for b in bugs_of(cid)],
+          [10, 50, 18, 10, 9, 60, 36, 36, 40, 14, 22])
+    runs = _runs_old_to_new(cid)
+    sheet(wb.create_sheet("Latest run"), ["Test", "Result", "What happened"], [[x["title"], x["status"], x.get("summary", "")] for x in (runs[-1].get("results", []) if runs else [])], [60, 12, 90], 1)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 def bugs_csv(cid):

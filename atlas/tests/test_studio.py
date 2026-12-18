@@ -499,3 +499,20 @@ def test_renamed_label_waits_for_the_testers_decision(tmp_path, monkeypatch):
     studio.heal_apply(cid, False)
     bugs = studio.bugs_of(cid)
     assert len(bugs) == 1 and bugs[0]["confidence"] == "unverified" and "Add person" in bugs[0]["title"] and item["steps"][1]["target"] == "Invite member"
+
+
+def test_excel_and_jira_exports(tmp_path):
+    import io
+    import types
+    import studio
+    from openpyxl import load_workbook
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    item = {"id": "f1", "type": "flow", "title": "Team page", "area": "Team", "steps": [{"do": "goto", "value": "/team"}]}
+    studio.state(cid)["suite"] = [item]
+    studio._record(cid, item, "r1", "k1", "Save button does nothing", "Team", "members", "High", ["Open Team", "Press Save"], "It saves", "Nothing happens", "JS error", None, None, "Frontend")
+    wb = load_workbook(io.BytesIO(studio.export_xlsx(cid)))
+    assert wb.sheetnames == ["Summary", "Test cases", "Bugs", "Latest run"]
+    assert wb["Bugs"]["B2"].value == "Save button does nothing" and wb["Test cases"]["J2"].value == "not run"
+    rows = studio.bugs_jira_csv(cid).splitlines()
+    assert rows[0].lstrip("\ufeff").startswith("Summary,Issue Type,Priority") and "[BUG-001] Save button does nothing" in rows[1] and ",Bug,High," in rows[1]
