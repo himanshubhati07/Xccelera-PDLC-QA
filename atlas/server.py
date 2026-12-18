@@ -233,6 +233,9 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
+        if p.startswith("/ui/") and re.fullmatch(r"/ui/[a-z0-9_-]+\.(js|css)", p):
+            f = ROOT / "ui" / p[4:]
+            return self.send(200, f.read_bytes(), "text/javascript; charset=utf-8" if p.endswith(".js") else "text/css") if f.exists() else self.send(404, {"error": "not found"})
         if p in ("/", "/index.html"):
             return self.send(200, (ROOT / "ui" / "index.html").read_bytes(), "text/html")
         if p == "/api/health":
@@ -271,6 +274,21 @@ class H(BaseHTTPRequestHandler):
                 pdf = pg.pdf(format="A4", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
                 br.close()
             return self.send(200, pdf, "application/pdf")
+        if p == "/api/studio/manual/session_summary":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.session_summary(q["id"], q.get("session", "")))
+            except ValueError as e:
+                return self.send(404, {"error": str(e)})
+        if p in ("/api/studio/rtm", "/api/studio/rtm.csv"):
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.rtm_csv(q["id"]).encode("utf-8"), "text/csv") if p.endswith(".csv") else self.send(200, studio.rtm(q["id"]))
+        if p == "/api/studio/manual":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.manual_view(q["id"], q.get("api") == "1"))
         if p == "/api/studio/schedule":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -334,7 +352,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, studio.export_xlsx(q["id"]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         if p == "/api/studio/evidence":
             f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
-            return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no screenshot"})
+            return self.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg") if f.exists() else self.send(404, {"error": "no screenshot"})
         if p == "/api/studio/runs":
             f = cdir(q.get("id", "x")) / "studio_runs"
             return self.send(200, sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: -r.get("started", 0)) if f.exists() else [])
@@ -423,6 +441,24 @@ class H(BaseHTTPRequestHandler):
             allc = [x for x in conns() if x["id"] != cid] + [c]
             save_json(CONN_FILE, allc)
             return self.send(200, public(c))
+        if p.startswith("/api/studio/manual/") and p.count("/") == 4:
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.manual_do(b["id"], p.rsplit("/", 1)[1], b))
+            except (ValueError, KeyError) as e:
+                return self.send(400, {"error": str(e)})
+        if p == "/api/studio/bug/draft":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.bug_draft(b["id"], str(b.get("case", "")), str(b.get("note", ""))))
+        if p == "/api/studio/bug/new":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.bug_new(b["id"], b))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
         if p == "/api/studio/bug/status":
             if not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})

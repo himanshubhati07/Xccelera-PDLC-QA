@@ -512,7 +512,7 @@ def test_excel_and_jira_exports(tmp_path):
     studio.state(cid)["suite"] = [item]
     studio._record(cid, item, "r1", "k1", "Save button does nothing", "Team", "members", "High", ["Open Team", "Press Save"], "It saves", "Nothing happens", "JS error", None, None, "Frontend")
     wb = load_workbook(io.BytesIO(studio.export_xlsx(cid)))
-    assert wb.sheetnames == ["Summary", "Test cases", "Bugs", "Latest run"]
+    assert wb.sheetnames == ["Summary", "Test cases", "Bugs", "Manual results", "Latest run"]
     assert wb["Bugs"]["B2"].value == "Save button does nothing" and wb["Test cases"]["J2"].value == "not run"
     rows = studio.bugs_jira_csv(cid).splitlines()
     assert rows[0].lstrip("\ufeff").startswith("Summary,Issue Type,Priority") and "[BUG-001] Save button does nothing" in rows[1] and ",Bug,High," in rows[1]

@@ -19,6 +19,7 @@ aside small{color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing
 .btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600;color:var(--ink)}
 .btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri:hover{background:#115e59}
 .btn.bad{color:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
+.page{padding:20px 26px}.page input[type=checkbox],.modal input[type=checkbox]{width:auto}.mflt label{display:inline-flex;gap:4px;align-items:center;margin:0;font-weight:400}.mflt select,.mflt input:not([type=checkbox]),.page .tabs+*{width:auto}.mflt input[type=checkbox]{width:auto}.page h2{margin:0 0 4px}.modal label{display:block;margin:8px 0 2px;font-weight:600;font-size:13px}.modal textarea,.modal input,.modal select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
 .modalbg{position:fixed;inset:0;background:#0f172a99;display:grid;place-items:center;z-index:40}
 .modal{background:#fff;border-radius:14px;padding:20px;width:min(420px,92vw);box-shadow:0 20px 50px #0004}
 .modal h3{margin:0 0 4px}.modal p{margin:0 0 10px;color:var(--mut)}
@@ -78,10 +79,11 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
   <small>Project</small>
   <div class="pick"><select id="psel" title="Project"></select></div>
   <div id="envbox" style="display:none"><small>Environment</small><div class="pick"><select id="esel" title="Which copy of the site is tested"></select></div></div>
-  <div class="nav"><button data-t="chat">💬&nbsp; Chat</button><button data-t="projects">📁&nbsp; Projects</button></div>
+  <div class="nav"><button data-t="chat">💬&nbsp; Chat</button><button data-t="projects">📁&nbsp; Projects</button><button data-t="manual">✋&nbsp; Manual testing</button></div>
   <span class="sp"></span><div class="aiuse" id="aiuse"></div>
 </aside>
 <main id="main"></main>
+<script src="/ui/manual.js"></script>
 <script>
 const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const HOME="_home";let PROJ=[],VIEW="chat",PID=HOME,T=null;
@@ -115,12 +117,12 @@ function askName(){const bg=document.createElement("div");bg.className="modalbg"
   document.body.appendChild(bg);const inp=$("#nm",bg);inp.focus();const close=()=>{bg.remove();drawHeader()};
   const make=async()=>{const v=inp.value.trim();if(!v)return;try{const r=await api("/api/studio/send",{id:HOME,event:{type:"text",text:v}});bg.remove();if(r.id&&r.id!==HOME){localStorage.setItem("atlas_pid",r.id);go("chat",r.id)}else{go("chat",HOME)}}catch(e){toast(e.message)}};
   $("#nc",bg).onclick=close;$("#nk",bg).onclick=make;inp.onkeydown=e=>{if(e.key==="Enter")make();if(e.key==="Escape")close()};bg.onclick=e=>{if(e.target===bg)close()}}
-$("#psel").onchange=e=>{if(e.target.value===NEW){askName();return}if(e.target.value===DEL){askDelete(PROJ.find(p=>p.id===PID));drawHeader();return}localStorage.setItem("atlas_pid",e.target.value);go(VIEW==="projects"?"projects":"chat",e.target.value)};
+$("#psel").onchange=e=>{if(e.target.value===NEW){askName();return}if(e.target.value===DEL){askDelete(PROJ.find(p=>p.id===PID));drawHeader();return}localStorage.setItem("atlas_pid",e.target.value);go(["projects","manual","ai"].includes(VIEW)?VIEW:"chat",e.target.value)};
 document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>go(b.dataset.t,PID));
 window.addEventListener("hashchange",route);
 async function route(){clearInterval(T);await loadProjects();const h=location.hash.replace(/^#\/?/,"").split("/");
-  VIEW=h[0]==="projects"?"projects":"chat";PID=h[1]||localStorage.getItem("atlas_pid")||HOME;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
-  drawHeader();VIEW==="chat"?chat():projects()}
+  VIEW=["projects","manual","ai"].includes(h[0])?h[0]:"chat";PID=h[1]||localStorage.getItem("atlas_pid")||HOME;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
+  drawHeader();VIEW==="chat"?chat():VIEW==="projects"?projects():VIEW==="manual"?manual():aitest()}
 
 // ------------------------------------------------------------------ chat
 const S={since:0,jobSince:0,shot:0,msgs:[],feed:[],run:{}};
@@ -187,6 +189,7 @@ function chat(){S.since=0;S.jobSince=0;S.shot=0;S.msgs=[];S.feed=[];S.run={};
   poll();T=setInterval(poll,1300)}
 
 // ------------------------------------------------------------------ projects
+window.aitest=window.aitest||(()=>{$("#main").innerHTML='<div class="page"><h2>AI testing</h2><p style="color:var(--mut)">Coming next.</p></div>'});
 async function projects(){
   if(PID===HOME||!PROJ.some(p=>p.id===PID)){$("#main").innerHTML=`<div class="pgrid">${PROJ.map(p=>`<div class="pcard" data-p="${esc(p.id)}"><b>${esc(p.name)}</b><div class="u">${esc(p.url||"no address yet")}</div>
     <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip kind">${p.docs} document${p.docs!==1?"s":""}</span><span class="chip kind">${p.items} test item${p.items!==1?"s":""}</span>

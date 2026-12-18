@@ -19,6 +19,7 @@ import agents
 import apiagent
 import apidoc
 import crossbrowser
+import manual as manual_mod
 import pagecheck
 import testdatagen
 import atlas as atlas_mod
@@ -1478,6 +1479,8 @@ def run_suite(cid, progress, only=None):
             skip_reason = None
             if item["id"] in ctl["skip"] and not ctl.get("skip_if_fails"):
                 skip_reason = "you asked me to skip it"
+            elif item["type"] == "flow" and manual_mod.load(API.cdir(cid))["settings"].get("require_approval") and (manual_mod.load(API.cdir(cid))["cases"].get(item.get("tc") or item["id"], {}).get("approval") != "approved"):
+                skip_reason = "this test case is not approved yet (the project runs approved cases only)"
             elif item.get("writes") and not s.get("allow_write"):
                 skip_reason = "it creates test data and you chose read-only"
             elif item["type"] in ("agent", "workflow"):
@@ -1916,6 +1919,220 @@ SEVERITY = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
 
 def _bugs_file(cid):
     return API.cdir(cid) / "bugs.json"
+
+
+# ------------------------------------------------------------------ manual testing
+def manual_view(cid, with_api=False):
+    """All test cases for a person to review and execute (API checks only on request: there are hundreds)."""
+    rows = structured(cid, with_api=with_api)
+    ls = last_status(cid)
+    for r in rows:
+        r["auto"] = ls.get(r.get("item") or "-")
+    d = manual_mod.load(API.cdir(cid))
+    return {"cases": rows, "settings": d["settings"], "summary": manual_mod.summary(rows), "bugs": {b["id"]: b["status"] for b in bugs_of(cid)}, "sessions": d["sessions"]}
+
+
+def _save_shot(cid, prefix, b64):
+    import base64
+    if not b64:
+        return ""
+    raw = base64.b64decode(b64.split(",")[-1])
+    if not raw or len(raw) > 6_000_000 or not raw.startswith((b"\x89PNG", b"\xff\xd8")):
+        raise ValueError("the screenshot must be a PNG or JPEG under 6 MB")
+    fn = f"{prefix}-{int(time.time())}.{'png' if raw.startswith(b'\x89PNG') else 'jpg'}"
+    (_evidence_dir(cid) / fn).write_bytes(raw)
+    return fn
+
+
+def manual_do(cid, what, b):
+    """Every change a person makes in the manual testing view. Returns a small dict for the page."""
+    with LOCK:
+        d = manual_mod.load(API.cdir(cid))
+        by = str(b.get("by", ""))[:60]
+        out = {}
+        if what == "own":
+            out["id"] = manual_mod.add_own(d, b, by)
+        elif what == "result":
+            case = str(b.get("case", ""))
+            shot = _save_shot(cid, f"manual-{slug(case)}", b.get("shot_b64", ""))
+            r = manual_mod.record_result(d, case, str(b.get("status", "")), b.get("comment", ""), by, shot, str(b.get("bug", "")))
+            out["result"] = r
+        elif what == "approve":
+            ids = b.get("ids") or [b.get("case")]
+            for c in [x for x in ids if x]:
+                manual_mod.set_approval(d, str(c), str(b.get("state", "")), b.get("note", ""), by)
+            out["n"] = len([x for x in ids if x])
+        elif what == "edit":
+            out["edited"] = manual_mod.edit(d, str(b.get("case", "")), b.get("fields") or {})
+        elif what == "settings":
+            d["settings"]["require_approval"] = bool(b.get("require_approval"))
+        elif what == "req_link":
+            c = d["cases"].setdefault(str(b.get("case", "")), {})
+            c["req"] = [str(x)[:40] for x in (b.get("req") or [])][:10]
+        elif what == "req_add":
+            n = len(d["requirements"]) + 1
+            txt = str(b.get("text", "")).strip()[:300]
+            if not txt:
+                raise ValueError("write the requirement")
+            d["requirements"].append({"id": f"REQ-M{n:03d}", "text": txt, "source": str(b.get("source", "added by hand"))[:80]})
+            out["id"] = d["requirements"][-1]["id"]
+        elif what == "session_start":
+            out["session"] = manual_mod.start_session(d, b.get("charter", ""), by)
+        elif what == "session_note":
+            out["note"] = manual_mod.add_note(d, str(b.get("session", "")), str(b.get("kind", "note")), b.get("text", ""), _save_shot(cid, "explore", b.get("shot_b64", "")))
+            if not out["note"]:
+                raise ValueError("write a note, in a session that is still running")
+        elif what == "session_end":
+            out["session"] = manual_mod.end_session(d, str(b.get("session", "")))
+        else:
+            raise ValueError("unknown action")
+        manual_mod.save(API.cdir(cid), d)
+    audit(cid, f"manual_{what}", str(b.get("case") or b.get("session") or "")[:80], by or "tester")
+    return out
+
+
+def session_summary(cid, sid):
+    """What an exploratory session found: bug drafts (from the 'bug' notes) and test case ideas (from the 'idea' notes), written up by the AI when it is there."""
+    d = manual_mod.load(API.cdir(cid))
+    ses = next((x for x in d["sessions"] if x["id"] == sid), None)
+    if not ses:
+        raise ValueError("session not found")
+    bugs = [n for n in ses["notes"] if n["kind"] == "bug"]
+    ideas = [n for n in ses["notes"] if n["kind"] in ("idea", "question")]
+    base = {"summary": f"{len(ses['notes'])} notes: {len(bugs)} possible bug(s), {len(ideas)} idea(s) or question(s).",
+            "bugs": [{"title": n["text"].split("\n")[0][:110], "steps": [f"While exploring: {ses['charter']}"], "expected": "", "actual": n["text"][:500], "severity": "Medium", "shot": n.get("shot", "")} for n in bugs],
+            "cases": [{"scenario": n["text"].split("\n")[0][:110], "steps": [n["text"][:300]], "expected": "", "priority": "P2"} for n in ideas], "by": "template"}
+    if not brain.available() or not ses["notes"]:
+        return base
+    try:
+        with brain.project(cid):
+            r = brain.ask_json("A tester explored an application by hand and wrote these notes (in order). Write it up.\nGOAL: " + ses["charter"] + "\nNOTES:\n" + "\n".join(f"- [{n['kind']}] {n['text']}" for n in ses["notes"][:60])
+                               + "\nReturn JSON: {\"summary\": \"3 plain sentences\", \"bugs\": [{\"title\": \"...\", \"steps\": [\"...\"], \"expected\": \"...\", \"actual\": \"...\", \"severity\": \"Critical|High|Medium|Low\"}], "
+                               "\"cases\": [{\"scenario\": \"...\", \"steps\": [\"...\"], \"expected\": \"...\", \"priority\": \"P0|P1|P2|P3\"}]}. Only things the notes say or clearly imply. Do not invent bugs.",
+                               "You turn a tester's exploration notes into bug reports and test cases.", timeout=150)
+    except Exception:                                              # noqa: BLE001
+        return base
+    shots = [n.get("shot", "") for n in bugs]
+    return {"summary": str(r.get("summary") or base["summary"])[:600], "by": "ai",
+            "bugs": [{"title": str(x.get("title", ""))[:140], "steps": [str(y)[:300] for y in (x.get("steps") or [])][:15], "expected": str(x.get("expected", ""))[:400], "actual": str(x.get("actual", ""))[:600],
+                      "severity": x.get("severity") if x.get("severity") in SEVERITIES else "Medium", "shot": shots[i] if i < len(shots) else ""} for i, x in enumerate((r.get("bugs") or [])[:15]) if isinstance(x, dict)],
+            "cases": [{"scenario": str(x.get("scenario", ""))[:140], "steps": [str(y)[:300] for y in (x.get("steps") or [])][:15], "expected": str(x.get("expected", ""))[:400], "priority": x.get("priority") if x.get("priority") in manual_mod.PRIORITIES else "P2"}
+                      for x in (r.get("cases") or [])[:15] if isinstance(x, dict)]}
+
+
+# ------------------------------------------------------------------ requirement traceability matrix
+STOP = set("this that with from have will shall must should user users page when then than into each only also does done make made able allow allows system application"
+           " their there which about using used show shown only the and for are not can all any new one".split())
+
+
+def _words(t):
+    """Words that carry meaning, with a plural 's' removed so 'members' meets 'member'."""
+    return {w[:-1] if w.endswith("s") and len(w) > 4 else w for w in re.findall(r"[a-z]{4,}", (t or "").lower()) if w not in STOP}
+
+
+def rtm(cid):
+    """Requirements (from the documents and from the tester) against test cases, their latest results and bugs. Shows what is not tested at all."""
+    import hashlib
+    d = manual_mod.load(API.cdir(cid))
+    gap = gap_report_of(cid) or {}
+    reqs = [{"id": "REQ-" + hashlib.md5(f["name"].encode()).hexdigest()[:6].upper(), "text": f["name"] + (f": {f['document'][:140]}" if f.get("document") else ""), "source": "documents" + (f" · page {f['screen']}" if f.get("screen") else ""),
+             "name": f["name"], "screen": f.get("screen", ""), "missing": f.get("status") == "missing"} for f in gap.get("features", [])]
+    reqs += [{"id": r["id"], "text": r["text"], "source": r.get("source", "added by hand"), "name": r["text"], "screen": "", "missing": False} for r in d["requirements"]]
+    rows_ = structured(cid, with_api=False)
+    ls = last_status(cid)
+    items = {i["id"]: i for i in state(cid)["suite"]}
+    links = {r["id"]: (d["cases"].get(r["id"], {}).get("req") or []) for r in rows_}
+    bugs = bugs_of(cid)
+    out, summ = [], {"total": 0, "covered": 0, "pass": 0, "fail": 0, "untested": 0}
+    for rq in reqs:
+        rw = _words(rq["text"])
+        found = []
+        for c in rows_:
+            hand = rq["id"] in links.get(c["id"], [])
+            it = items.get(c.get("item") or "-") or {}
+            on_page = bool(rq["screen"]) and any(st.get("do") == "goto" and str(st.get("value", "")).split("?")[0].rstrip("/") == rq["screen"].rstrip("/") for st in it.get("steps", []))
+            score = len(rw & _words(f"{c['scenario']} {c['module']} {c.get('expected', '')}"))
+            need = 1 if len(rw) <= 1 else 2 if len(rw) <= 3 else 3
+            if hand or on_page and score >= 1 or score >= need:
+                found.append((hand, score, c))
+        found.sort(key=lambda x: (not x[0], -x[1]))
+        cases = []
+        for hand, _sc, c in found[:8 if not any(h for h, _s, _c in found) else 12]:
+            auto = ls.get(c.get("item") or "-")
+            st = auto["status"] if auto else (f"manual {c['manual']['status']}" if c.get("manual") else "none")
+            cases.append({"id": c["id"], "title": c["scenario"], "status": st, "linked": hand})
+        for c in rows_:
+            if rq["id"] in links.get(c["id"], []) and c["id"] not in {x["id"] for x in cases}:
+                cases.append({"id": c["id"], "title": c["scenario"], "status": "none", "linked": True})
+        ids = {x["id"] for x in cases}
+        rb = [{"id": b["id"], "status": b["status"]} for b in bugs if set(b.get("affected", [])) & ids or any(it_ in ids for it_ in [b.get("item")])]
+        bad = any(x["status"] in ("failed", "manual fail") for x in cases)
+        good = any(x["status"] in ("passed", "manual pass") for x in cases)
+        state_ = "untested" if not cases else "covered_fail" if bad else "covered_pass" if good else "covered_not_run"
+        summ["total"] += 1
+        summ["untested"] += state_ == "untested"
+        summ["covered"] += state_ != "untested"
+        summ["pass"] += state_ == "covered_pass"
+        summ["fail"] += state_ == "covered_fail"
+        out.append({**{k: rq[k] for k in ("id", "text", "source")}, "cases": cases, "state": state_, "bugs": rb[:6], "missing": rq["missing"]})
+    return {"rows": out, "summary": summ, "links": {k: v for k, v in links.items() if v}}
+
+
+def rtm_csv(cid):
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Requirement ID", "Requirement", "Source", "Test cases", "Results", "Coverage", "Bugs"])
+    names = {"covered_pass": "Covered, passing", "covered_fail": "Covered, failing", "covered_not_run": "Covered, not run yet", "untested": "NOT TESTED"}
+    for r in rtm(cid)["rows"]:
+        w.writerow([r["id"], r["text"], r["source"], ", ".join(c["id"] for c in r["cases"]), ", ".join(f"{c['id']}: {c['status']}" for c in r["cases"]), names[r["state"]], ", ".join(f"{b['id']} ({b['status']})" for b in r["bugs"])])
+    return "\ufeff" + out.getvalue()
+
+
+SEVERITIES = ("Critical", "High", "Medium", "Low")
+
+
+def bug_draft(cid, case, note):
+    """A bug report written from the tester's few words and the test case. Uses the AI when it is there, a plain template when it is not."""
+    row = next((r for r in structured(cid) if r["id"] == case), None) or {}
+    steps = row.get("steps") or []
+    base = {"title": (note.strip().split("\n")[0][:110] or f"Problem in {row.get('scenario', 'the application')}"), "steps": steps, "expected": row.get("expected", ""),
+            "actual": note.strip()[:500], "severity": "Medium", "module": row.get("module", ""), "by": "template"}
+    if not brain.available() or not note.strip():
+        return base
+    try:
+        with brain.project(cid):
+            r = brain.ask_json(f"A tester ran this test case by hand and it failed. Write the bug report.\nTEST CASE: {row.get('scenario', '')}\nSTEPS: {steps}\nEXPECTED: {row.get('expected', '')}\n"
+                               f"WHAT THE TESTER SAW (their words): {note}\nReturn JSON: {{\"title\": \"short, says what is wrong\", \"steps\": [\"numbered reproduction steps, plain words\"], "
+                               f"\"expected\": \"...\", \"actual\": \"what the tester saw, clear\", \"severity\": \"Critical|High|Medium|Low\"}}", "You write clear bug reports for developers. Never invent facts the tester did not say.", timeout=120)
+    except Exception:                                              # noqa: BLE001
+        return base
+    return {"title": str(r.get("title") or base["title"])[:140], "steps": [str(x)[:300] for x in (r.get("steps") or steps)][:20], "expected": str(r.get("expected") or base["expected"])[:500],
+            "actual": str(r.get("actual") or base["actual"])[:600], "severity": r.get("severity") if r.get("severity") in SEVERITIES else "Medium", "module": base["module"], "by": "ai"}
+
+
+def bug_new(cid, b):
+    """A bug a person reports (usually from a failed manual test), with an annotated screenshot."""
+    title = str(b.get("title", "")).strip()[:140]
+    if not title:
+        raise ValueError("the bug needs a title")
+    steps = [str(x).strip()[:300] for x in (b["steps"] if isinstance(b.get("steps"), list) else str(b.get("steps") or "").splitlines()) if str(x).strip()][:25]
+    sev = b.get("severity") if b.get("severity") in SEVERITIES else "Medium"
+    case = str(b.get("case") or "manual")[:30]
+    shot = _save_shot(cid, "bug", b.get("shot_b64", ""))
+    raw = (_evidence_dir(cid) / shot).read_bytes() if shot else None
+    item = {"id": case, "tc": case, "title": title, "area": str(b.get("module") or "Manual")[:80]}
+    bug, _new = _record(cid, item, "manual", f"manual:{slug(title)[:60]}", title, item["area"], str(b.get("feature") or ""), sev, steps or ["(not written)"], str(b.get("expected", ""))[:500],
+                        str(b.get("actual", ""))[:600], "Found by a person while testing by hand", {}, raw, "", "")
+    with LOCK:
+        bugs = bugs_of(cid)
+        for x in bugs:
+            if x["id"] == bug["id"]:
+                x["source"], x["reporter"] = "manual", str(b.get("by", ""))[:60]
+        save_json(_bugs_file(cid), bugs)
+    audit(cid, "bug_reported_by_hand", f"{bug['id']} {title[:80]}", str(b.get("by", "")) or "tester")
+    return bug
 
 
 # ------------------------------------------------------------------ bug lifecycle
@@ -2481,9 +2698,27 @@ def _api_cases(cid, item):
 
 
 def structured(cid, with_api=True):
-    """Every test case with the fields a QA team expects: ID, module, scenario, preconditions, steps, expected result, priority, test data."""
+    """Every test case (written by Atlas or by a person) with the fields a QA team expects, with the reviewer's edits, approval and the latest manual result on top."""
+    d = manual_mod.load(API.cdir(cid))
+    return [manual_mod.overlay(r, d) for r in _structured_raw(cid, with_api) + manual_mod.own_rows(d)]
+
+
+def result_of(row, ls):
+    """The word for 'what happened last': the automated result if there is one, else what a person recorded."""
+    auto, man = ls.get(row.get("item") or "-"), row.get("manual")
+    if auto:
+        return auto["status"]
+    return f"manual {man['status']}" if man else "not run"
+
+
+API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "crossbrowser", "visual")
+
+
+def _structured_raw(cid, with_api=True):
     rows = []
     for it in state(cid)["suite"]:
+        if it["type"] in API_LIKE and not with_api:
+            continue                                      # automatic checks are listed only when asked for: there can be hundreds
         if it["type"] == "flow":
             rows.append({"id": it.get("tc") or it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": it.get("preconditions", ""),
                          "steps": it.get("steps_text") or steps_text(it.get("steps", [])), "expected": it.get("expected", ""), "priority": it.get("priority", "P2"),
@@ -2524,7 +2759,7 @@ def export_csv(cid):
     ls = last_status(cid)
     for r in structured(cid):
         w.writerow([r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"],
-                    (ls.get(r["item"]) or {}).get("status", "not run")])
+                    result_of(r, ls)])
     return "\ufeff" + out.getvalue()
 
 
@@ -2576,7 +2811,8 @@ def export_xlsx(cid):
     from openpyxl.styles import Alignment, Font, PatternFill
     wb = Workbook()
     head = PatternFill("solid", fgColor="1E293B")
-    col = {"passed": "BBF7D0", "failed": "FECACA", "skipped": "E2E8F0", "blocked": "CBD5E1", "unverified": "FDE68A", "not run": "F1F5F9"}
+    col = {"passed": "BBF7D0", "failed": "FECACA", "skipped": "E2E8F0", "blocked": "CBD5E1", "unverified": "FDE68A", "not run": "F1F5F9",
+           "manual pass": "BBF7D0", "manual fail": "FECACA", "manual blocked": "CBD5E1", "manual na": "E2E8F0"}
 
     def sheet(ws, header, rows, widths, status_col=None):
         ws.append(header)
@@ -2604,12 +2840,15 @@ def export_xlsx(cid):
     ws.column_dimensions["A"].width = 34
     ws.column_dimensions["B"].width = 40
     ls = last_status(cid)
-    sheet(wb.create_sheet("Test cases"), ["Test Case ID", "Module", "Test Scenario", "Preconditions", "Test Steps", "Expected Result", "Priority", "Test Data", "Type", "Last result"],
-          [[r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"], (ls.get(r["item"]) or {}).get("status", "not run")] for r in structured(cid)],
+    sheet(wb.create_sheet("Test cases"), ["Test Case ID", "Module", "Test Scenario", "Preconditions", "Test Steps", "Expected Result", "Priority", "Test Data", "Type", "Last result", "Approval"],
+          [[r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"], result_of(r, ls), r.get("approval", "draft")] for r in structured(cid)],
           [14, 18, 42, 24, 60, 40, 9, 22, 16, 12], 9)
     sheet(wb.create_sheet("Bugs"), ["Bug ID", "Title", "Module", "Severity", "Status", "Steps to reproduce", "Expected", "Actual", "Suspected cause", "Owner", "Affected tests"],
           [[b["id"], b["title"], b["module"], b["severity"], b["status"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(b["steps"])), b["expected"], b["actual"], b["suspected_cause"], b["owner"], ", ".join(b["affected"])] for b in bugs_of(cid)],
           [10, 50, 18, 10, 9, 60, 36, 36, 40, 14, 22])
+    md = manual_mod.load(API.cdir(cid))
+    sheet(wb.create_sheet("Manual results"), ["Test Case ID", "When", "Result", "By", "Comment", "Bug"],
+          [[cid_, time.strftime("%Y-%m-%d %H:%M", time.localtime(x["at"])), x["status"], x["by"], x["comment"], x.get("bug", "")] for cid_, rs in md["results"].items() for x in rs], [14, 18, 10, 16, 70, 10], 2)
     runs = _runs_old_to_new(cid)
     sheet(wb.create_sheet("Latest run"), ["Test", "Result", "What happened"], [[x["title"], x["status"], x.get("summary", "")] for x in (runs[-1].get("results", []) if runs else [])], [60, 12, 90], 1)
     buf = io.BytesIO()
