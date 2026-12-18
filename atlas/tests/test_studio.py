@@ -311,3 +311,40 @@ def test_quality_score_test_data_replay_and_environments(tmp_path):
     assert saved["c"]["url"] == "https://shop.example.com" and st["allow_write"] is None and st["approved_agents"] is False, "every environment asks for approval again"
     assert any(m["kind"] == "card" and "CARE" in " ".join(m["lines"]) for m in st["msgs"][-2:]), "a live-looking environment warns"
     assert studio.env_change(cid, "remove", "Main")["envs"][0]["name"] == "Production"
+
+
+def test_upload_summary_and_status_banner(tmp_path):
+    import types
+    import docs
+    import studio
+    from pypdf import PdfWriter
+    good = tmp_path / "guide.md"
+    good.write_text("# Guide\n\n1. Dashboard\nThe dashboard shows numbers for every tender and more words to make it long enough. " * 8 + "\n2. Team page\n\nTeam members are listed here.\n" * 6, encoding="utf-8")
+    info = docs.describe(good, good.read_text(encoding="utf-8"))
+    assert info["chars"] > 300 and not info["warn"] and any("Dashboard" in h for h in info["headings"])
+    pdf = tmp_path / "scan.pdf"
+    w = PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(300, 300)
+    w.write(str(pdf))
+    bad = docs.describe(pdf, docs.read_doc(pdf))
+    assert bad["pages"] == 3 and "Almost no text" in bad["warn"], "a scanned/empty PDF is flagged instead of silently used"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    (tmp_path / "uploads").mkdir()
+    (tmp_path / "uploads" / "guide.md").write_text(good.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "uploads" / "scan.pdf").write_bytes(pdf.read_bytes())
+    studio.add_docs(cid, ["guide.md", "scan.pdf", "missing.pdf"], "user_guide")
+    card = [m for m in studio.state(cid)["msgs"] if m["kind"] == "card"][-1]
+    assert card["title"].startswith("2 documents uploaded and read") and any(x.startswith("✓ guide.md") for x in card["lines"]) and any(x.startswith("⚠ scan.pdf") for x in card["lines"])
+    assert any("could not read missing.pdf" in m["text"] for m in studio.state(cid)["msgs"] if m["kind"] == "text")
+    op = studio.state(cid)["op"]
+    assert op["ended"] and op["ok"] and [s["state"] for s in op["steps"]] == ["done", "done", "done"] and op["summary"] == "2 of 3 read"
+    studio.op_start(cid, "Building", ["a", "b", "c"])
+    studio.op_step(cid, 1, "half way")
+    o = studio.state(cid)["op"]
+    assert [s["state"] for s in o["steps"]] == ["done", "doing", "todo"] and o["steps"][1]["detail"] == "half way" and o["ended"] is None
+    studio.op_end(cid, False, "boom")
+    o = studio.state(cid)["op"]
+    assert o["ok"] is False and [s["state"] for s in o["steps"]] == ["done", "failed", "todo"]
+    assert studio.view(cid)["op"]["summary"] == "boom" and "now" in studio.view(cid)

@@ -97,6 +97,41 @@ def audit_of(cid, limit=60):
 brain.LIMIT_CHECK, brain.RECORD = _ai_check, _ai_record
 
 
+# ------------------------------------------------------------------ what is happening right now (the status banner)
+def op_start(cid, title, steps=None, detail=""):
+    state(cid)["op"] = {"title": title, "steps": [{"label": x, "state": "todo", "detail": "", "t": None} for x in (steps or [])], "started": time.time(), "ended": None, "ok": None, "detail": detail, "summary": ""}
+
+
+def op_step(cid, i, detail=""):
+    o = state(cid).get("op")
+    if not o or i >= len(o["steps"]):
+        return
+    for k, st in enumerate(o["steps"]):
+        if k < i and st["state"] != "done":
+            st["state"] = "done"
+    st = o["steps"][i]
+    if st["state"] != "doing":
+        st["state"], st["t"] = "doing", time.time()
+    if detail:
+        st["detail"] = detail
+
+
+def op_detail(cid, text):
+    o = state(cid).get("op")
+    if o:
+        o["detail"] = text
+
+
+def op_end(cid, ok=True, summary=""):
+    o = state(cid).get("op")
+    if not o or o.get("ended"):
+        return
+    for st in o["steps"]:
+        if st["state"] in ("todo", "doing"):
+            st["state"] = "done" if ok else ("failed" if st["state"] == "doing" else "todo")
+    o["ended"], o["ok"], o["summary"] = time.time(), ok, summary
+
+
 # ------------------------------------------------------------------ state
 def _file(cid):
     return API.cdir(cid) / "studio.json"
@@ -108,6 +143,7 @@ def state(cid):
             s = load_json(_file(cid), None) or {"msgs": [], "suite": [], "brief": None, "run": {"state": "idle"}, "approved_agents": False, "allow_write": None}
             if s["run"].get("state") in ("running", "paused", "paused_by_user"):
                 s["run"]["state"] = "stopped"                         # the server was restarted in the middle of a run
+            s.pop("op", None)
             ST[cid] = s
         return ST[cid]
 
@@ -190,16 +226,20 @@ def ask_docs(cid):
 
 def add_docs(cid, names, kind="user_guide"):
     got, up, have = [], API.cdir(cid) / "uploads", docs_of(cid)
-    for n in names:
+    op_start(cid, f"Reading {len(names)} document{'s' if len(names) != 1 else ''}", [f"Read {n}" for n in names])
+    for i, n in enumerate(names):
+        op_step(cid, i, "extracting the text")
         p = up / re.sub(r"[^A-Za-z0-9._-]", "_", n)
         try:
             text = docs_mod.read_doc(p)
+            info = docs_mod.describe(p, text)
         except Exception as exc:                                       # noqa: BLE001
-            say(cid, f"I could not read {n}: {redact(str(exc), 120)}")
+            say(cid, f"I could not read {n}: {redact(str(exc), 120)}. Is it a damaged or password-protected file?")
             continue
-        have = [d for d in have if d["name"] != n] + [{"name": n, "kind": kind, "text": text}]
-        got.append((n, len(text)))
+        have = [d for d in have if d["name"] != n] + [{"name": n, "kind": kind, "text": text, "info": info}]
+        got.append((n, info))
     save_json(API.cdir(cid) / "docs.json", have)
+    op_end(cid, bool(got), f"{len(got)} of {len(names)} read")
     if got:
         kinds = {d.get("kind", "other") for d in have}
         tips = []
@@ -208,8 +248,15 @@ def add_docs(cid, names, kind="user_guide"):
         for k in ("technical", "architecture", "api"):
             if k not in kinds:
                 tips.append(f"Optional: {DOC_KINDS[k].lower()} (makes the suite stronger).")
-        say(cid, f"Read {', '.join(f'{n} ({max(1, c // 1000)}k characters)' for n, c in got)} as {DOC_KINDS.get(kind, kind).lower()}.", "card",
-            title=f"{len(have)} document{'s' if len(have) > 1 else ''} so far", lines=[f"{DOC_KINDS.get(d.get('kind'), 'Document')}: {d['name']}" for d in have] + tips,
+        lines = []
+        for n, info in got:
+            lines.append(("⚠ " if info["warn"] else "✓ ") + f"{n}: " + (f"{info['pages']} pages, " if info["pages"] else "") + f"{info['chars']:,} characters read as {DOC_KINDS.get(kind, kind).lower()}")
+            if info["headings"]:
+                lines.append("   It covers: " + "; ".join(info["headings"][:6]))
+            if info["warn"]:
+                lines.append("   " + info["warn"])
+        lines += [f"{DOC_KINDS.get(d.get('kind'), 'Document')}: {d['name']}" for d in have if d["name"] not in {n for n, _ in got}]
+        say(cid, f"Read {', '.join(n for n, _ in got)}.", "card", title=f"{len(got)} document{'s' if len(got) != 1 else ''} uploaded and read · {len(have)} in total", lines=lines + tips,
             buttons=[btn("Build my test suite", "build", "pri")], kinds=list(DOC_KINDS.items()))
 
 
@@ -302,23 +349,36 @@ def build_suite(cid, progress):
     if not (c.get("url") and email and pw):
         ask_access(cid, password_only=bool(c.get("url")))
         raise RuntimeError("the address and login are needed first - fill the form in the chat")
+    docs0 = docs_of(cid)
+    op_start(cid, "Building your test suite", ["Explore the site like a user (read-only)", f"Read {len(docs0)} document{'s' if len(docs0) != 1 else ''}", "Write test cases from the documents (the AI part)", "Put the test suite together"])
     say(cid, "Starting. First I explore the site like a user would (read-only) so I know every page and API.", "text")
     progress("Exploring the site")
+    op_step(cid, 0, "opening pages and watching which APIs they call")
+    _plain = progress
+
+    def progress(m, _p=_plain):                                       # noqa: F811  (keeps the job log AND the banner up to date)
+        _p(m)
+        op_step(cid, 0, str(m)[:90])
+    progress.emit, progress.shot = _plain.emit, _plain.shot
     API.do_discover(c, False, True)(progress)
     d = load_json(API.cdir(cid) / "discovery.json", None)
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     entries = agents.detect(d["screens"], d["endpoints"])
     say(cid, f"Explored: {len(d['screens'])} pages, {len(d['endpoints'])} API calls, {len(entries)} places an agent can be started.", "text")
     brief, docs = None, docs_of(cid)
+    op_step(cid, 0, f"done: {len(d['screens'])} pages, {len(d['endpoints'])} API calls")
+    op_step(cid, 1, ", ".join(f"{x['name']} ({max(1, len(x['text']) // 1000)}k characters)" for x in docs) or "no documents: the suite is built from the site only")
     if brain.available():
         progress("Reading the documents and writing the scenarios")
-        say(cid, f"Now I read {len(docs)} document{'s' if len(docs) != 1 else ''} and write step-by-step scenarios from what they promise. This takes a minute or two.", "text")
+        op_step(cid, 2, "the AI is reading your documents and writing scenarios. This usually takes 1 to 5 minutes: nothing is stuck")
+        say(cid, f"Now I read {len(docs)} document{'s' if len(docs) != 1 else ''} and write step-by-step scenarios from what they promise. This takes a few minutes: the banner above shows what I am doing.", "text")
         try:
             brief = brain.ask_json(_brief_prompt(c, d, tabs, docs, entries), BRIEF_SYSTEM)
         except Exception as exc:                                      # noqa: BLE001
             say(cid, f"The AI part failed ({redact(str(exc), 160)}), so I will build the suite from the site only.", "text")
     else:
         say(cid, "The AI part is not available on this computer, so I build the suite from the site only.", "text")
+    op_step(cid, 3, "grouping API checks and adding the scenarios")
     suite = []
     cases = testgen.make_cases(tabs)
     for t in tabs:
@@ -823,6 +883,7 @@ def run_suite(cid, progress, only=None):
                 say(cid, "Resumed.", "text")
             ctx["hooks"]["allow_write"] = bool(s.get("allow_write"))
             progress(f"{idx + 1}/{len(items)} · {item['title']}")
+            op_detail(cid, f"Test {idx + 1} of {len(items)}: {item['title']}")
             if hasattr(progress, "emit"):
                 progress.emit({"kind": "item", "n": idx + 1, "of": len(items), "title": item["title"]})
             _announce(cid, item, idx + 1, len(items))
@@ -1400,10 +1461,14 @@ def _start(cid, kind, fn, label, echo=True):
     if echo:
         say(cid, label, "text", who="user")
     def guarded(progress):
+        op_start(cid, label)
         try:
             with brain.project(cid):
-                return fn(progress)
+                out = fn(progress)
+            op_end(cid, True)
+            return out
         except Exception as exc:                                      # noqa: BLE001
+            op_end(cid, False, redact(str(exc).split("\n")[0], 160))
             st = state(cid)
             if st["run"].get("state") in ("running", "paused"):
                 st["run"]["state"] = "stopped"
@@ -1538,7 +1603,7 @@ def view(cid, since=0):
         handle(cid, {"type": "hello"})
     s = state(cid)
     return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total")}, "suite": len(s["suite"]),
-            "ai": {"available": brain.available(), **(brain.USAGE if cid == HOME else ai_usage(cid))}}
+            "ai": {"available": brain.available(), **(brain.USAGE if cid == HOME else ai_usage(cid))}, "op": s.get("op"), "now": time.time()}
 
 
 # ------------------------------------------------------------------ projects tab

@@ -61,6 +61,10 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 #esel.liveenv{border-color:#dc2626;color:#fecaca}
 .qtile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:120px}.qtile b{display:block;font-size:22px}.qtile small{color:var(--mut)}
 .qring{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;flex:none}.qring div{width:82px;height:82px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:28px;font-weight:800}
+#opbar{display:none;margin:0 12px;padding:10px 12px;border-radius:12px;background:#ecfeff;border:1px solid #a5f3fc}
+#opbar.done{background:#f0fdf4;border-color:#bbf7d0}#opbar.fail{background:#fef2f2;border-color:#fecaca}
+#opbar b{font-size:14px}#opbar .st{display:flex;gap:8px;align-items:baseline;padding:2px 0;font-size:13px}#opbar .st i{font-style:normal;width:16px;text-align:center}
+#opbar .spin{display:inline-block;width:12px;height:12px;border:2px solid #0891b2;border-top-color:transparent;border-radius:50%;animation:sp 0.9s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes sp{to{transform:rotate(360deg)}}
 .empty{color:var(--mut);padding:30px;text-align:center}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;z-index:30}
 @media(max-width:1100px){.stu{grid-template-columns:1fr;height:auto}.msgs{max-height:60vh}}
@@ -112,7 +116,7 @@ async function route(){clearInterval(T);await loadProjects();const h=location.ha
 // ------------------------------------------------------------------ chat
 const S={since:0,jobSince:0,shot:0,msgs:[],feed:[],run:{}};
 async function sendEv(ev){const r=await api("/api/studio/send",{id:PID,event:ev});if(r.id&&r.id!==PID){localStorage.setItem("atlas_pid",r.id);go("chat",r.id);return}poll()}
-async function pickFiles(onDone){const inp=document.createElement("input");inp.type="file";inp.multiple=true;inp.onchange=async()=>{const names=[];for(const f of inp.files){const b64=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result.split(",")[1]);x.readAsDataURL(f)});try{await api("/api/upload",{id:PID,name:f.name,b64});names.push(f.name)}catch(e){toast(e.message)}}if(names.length)onDone(names)};inp.click()}
+async function pickFiles(onDone){const inp=document.createElement("input");inp.type="file";inp.multiple=true;inp.onchange=async()=>{const names=[],tot=inp.files.length;let k=0;for(const f of inp.files){k++;toast(`Uploading ${f.name} (${k} of ${tot}, ${(f.size/1048576).toFixed(1)} MB)…`);const b64=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result.split(",")[1]);x.readAsDataURL(f)});try{await api("/api/upload",{id:PID,name:f.name,b64});names.push(f.name);toast(`${f.name} uploaded. Atlas is reading it now…`)}catch(e){toast("Upload failed: "+f.name+" ("+e.message+")")}}if(names.length)onDone(names)};inp.click()}
 function btnsHtml(m,live){return(m.buttons||[]).length?`<div class="mbtns">${m.buttons.map((b,i)=>`<button class="btn ${b.style||""}" data-m="${m.n}" data-b="${i}" ${live?"":"disabled"}>${esc(b.label)}</button>`).join("")}</div>`:""}
 function msgHtml(m,live){const mine=m.who==="user";
   if(m.kind==="result")return`<div class="bub atlas"><span class="chip ${esc(m.status)}">${esc(m.status==="test_problem"?"test problem":m.status)}</span> ${esc(m.text)}</div>`;
@@ -140,14 +144,22 @@ function drawLive(j){const L=$("#livemsg");if(!L)return;const r=S.run,on=j&&j.st
   if(j&&j.shot&&j.shot.n!==S.shot){S.shot=j.shot.n;$("#livebox").innerHTML=`<img src="/api/live.jpg?id=${encodeURIComponent(PID)}&t=${j.shot.n}"><div style="position:absolute;bottom:6px;left:10px;background:#000a;color:#fff;font-size:11px;padding:2px 8px;border-radius:6px">${esc(j.shot.label||"")}</div>`}
   const pct=r.total?Math.round(100*((r.idx||0)+(r.state==="done"?1:0))/r.total):0;$("#livebar").style.width=pct+"%";$("#liveprog").textContent=r.total&&r.state!=="idle"?`item ${Math.min((r.idx||0)+1,r.total)} of ${r.total}`:"";
   const f=$("#feed");if(f){const near=f.scrollHeight-f.scrollTop-f.clientHeight<40;f.innerHTML=S.feed.slice(-150).map(e=>`<div class="${e.status==="failed"?"f":e.status==="passed"?"p":"s"}">${esc(e.t)}</div>`).join("");if(near)f.scrollTop=f.scrollHeight}}
+function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+function drawOp(){const bar=$("#opbar");if(!bar)return;const o=S.op;if(!o){bar.style.display="none";return}
+  const now=S.skew+Date.now()/1000,run=o.ended==null;if(!run&&now-o.ended>25){bar.style.display="none";return}
+  bar.style.display="block";bar.className=run?"":o.ok?"done":"fail";
+  const paused=S.run&&S.run.state==="paused"?" · waiting for you below":S.run&&S.run.state==="paused_by_user"?" · paused by you":"";
+  bar.innerHTML=`<div style="display:flex;justify-content:space-between;gap:8px"><b>${run?'<span class="spin"></span>':o.ok?"✓ ":"✕ "}${esc(o.title)}${paused}</b><span style="color:var(--mut)">${mmss((run?now:o.ended)-o.started)}${run?" elapsed":" total"}</span></div>`
+    +(o.steps.length?o.steps.map((s,i)=>`<div class="st"><i>${s.state==="done"?"✓":s.state==="failed"?"✕":s.state==="doing"?"⏳":"•"}</i><span style="${s.state==="todo"?"color:var(--mut)":""}">${i+1}. ${esc(s.label)}${s.state==="doing"?` <b>· ${mmss(now-s.t)}</b>`:""}${s.detail&&s.state!=="todo"?`<br><span style="color:var(--mut)">${esc(s.detail)}</span>`:""}</span></div>`).join(""):(o.detail?`<div class="st"><span style="color:var(--mut)">${esc(o.detail)}</span></div>`:""))
+    +(!run&&o.summary?`<div class="st"><span>${esc(o.summary)}</span></div>`:"")}
 async function poll(){if(VIEW!=="chat")return;const pid=PID;
-  try{const v=await api(`/api/studio/chat?id=${encodeURIComponent(pid)}&since=${S.since}`);if(pid!==PID)return;S.run=v.run||{};
+  try{const v=await api(`/api/studio/chat?id=${encodeURIComponent(pid)}&since=${S.since}`);if(pid!==PID)return;S.run=v.run||{};S.op=v.op;S.skew=(v.now||Date.now()/1000)-Date.now()/1000;drawOp();
     if(v.msgs.length){S.msgs=S.msgs.concat(v.msgs);S.since=v.total}
     $("#aiuse").textContent=v.ai.available?`AI: ${v.ai.calls}${v.ai.limit?" of "+v.ai.limit:""} calls · ${(v.ai.tokens_in/1000).toFixed(0)}k in / ${(v.ai.tokens_out/1000).toFixed(1)}k out`:"AI part not available on this computer";
     if(pid!==HOME){const j=await api(`/api/job?id=${encodeURIComponent(pid)}&since=${S.jobSince}`);if(j.events){j.events.forEach(e=>{const l=feedLine(e);if(l)S.feed.push(l)});if(j.total!==undefined)S.jobSince=j.total}drawLive(j)}else drawLive(null);
     if(v.msgs.length)drawChat()}catch(e){}}
 function chat(){S.since=0;S.jobSince=0;S.shot=0;S.msgs=[];S.feed=[];S.run={};
-  $("#main").innerHTML=`<div class="stu"><div class="chatp"><header>✦ Atlas chat <span style="font-weight:400;color:var(--mut)">${PID===HOME?"· no project selected":"· "+esc((PROJ.find(p=>p.id===PID)||{}).name)}</span></header><div class="msgs" id="msgs"></div>
+  $("#main").innerHTML=`<div class="stu"><div class="chatp"><header>✦ Atlas chat <span style="font-weight:400;color:var(--mut)">${PID===HOME?"· no project selected":"· "+esc((PROJ.find(p=>p.id===PID)||{}).name)}</span></header><div id="opbar"></div><div class="msgs" id="msgs"></div>
   <div class="composer"><input id="cin" placeholder="${PID===HOME?"Type the project name, for example: ELB tender":"Ask or tell Atlas: test the Rules tab · is anything new? · continue"}" autocomplete="off"><button class="btn pri" id="csend">Send</button></div></div>
   <div class="livep"><header><span class="livedot" id="ldot"></span> Watch live <span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:12px;color:var(--mut);margin-right:8px"></span><span id="runctl" style="display:none;gap:6px"><button class="btn" data-ctl="pause" id="cpause">⏸ Pause</button><button class="btn pri" data-ctl="resume" id="cresume" style="display:none">▶ Resume</button><button class="btn bad" data-ctl="stop">■ Stop</button></span></header>
   <div class="livebox" id="livebox">The browser picture appears here while Atlas works</div><div style="height:4px;background:#e2e8f0"><div id="livebar" style="height:4px;width:0;background:var(--acc2);transition:width .4s"></div></div>
