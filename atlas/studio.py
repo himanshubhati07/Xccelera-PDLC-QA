@@ -796,9 +796,11 @@ def handle_home(ev):
         if not text:
             return {"id": HOME}
         say(HOME, text, "text", who="user")
-        name = re.sub(r"^(create|new|make|start|banao|bana do)( a)?( new)?( project)?( called| named| name)?[:\s]+", "", text, flags=re.I).strip() or text
-        if len(name) > 60 or len(name.split()) > 8:
-            say(HOME, "That is a long name. Give me a short project name (for example: ELB tender).")
+        m = re.search(r"(?:called|named|name is|name:)\s+[\"“']?([^\"”'.,!?]+)", text, re.I)
+        name = m.group(1).strip() if m else re.sub(r"^(create|new|make|start|banao|bana do)( a)?( new)?( project)?[:\s]+", "", text, flags=re.I).strip() or text
+        chatty = re.match(r"^(i |i'|we |can you|could you|please|pls|want|let'?s|hello|hi\b|hey|help|test |create$|new project$)", name, re.I) and not m
+        if chatty or len(name) > 60 or len(name.split()) > 6:
+            say(HOME, "Sure. What is the project called? Just the name, for example: ELB tender.")
             return {"id": HOME}
         return {"id": start_project(name)}
     return {"id": HOME}

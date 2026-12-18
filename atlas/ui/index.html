@@ -5,22 +5,24 @@
 <style>
 :root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f4f6fb;--card:#fff;--acc:#0f766e;--acc2:#14b8a6;--soft:#ccfbf1;--bad:#dc2626;--badbg:#fee2e2;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
-body{font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
-header.top{display:flex;align-items:center;gap:14px;padding:10px 18px;background:#0f172a;color:#e2e8f0;flex:none;flex-wrap:wrap}
-.brand{display:flex;gap:9px;align-items:center;color:#fff;font-weight:700;font-size:17px}
+body{font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:row}
+aside{width:248px;flex:none;background:#0f172a;color:#cbd5e1;display:flex;flex-direction:column;padding:16px 12px;gap:6px}
+.brand{display:flex;gap:9px;align-items:center;color:#fff;font-weight:700;font-size:17px;padding:2px 6px 14px}
 .brand i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#14b8a6,#6366f1);display:grid;place-items:center;font-style:normal;font-size:15px}
-.pick{display:flex;gap:8px;align-items:center}
-.pick select{background:#1e293b;color:#fff;border:1px solid #475569;border-radius:9px;padding:8px 12px;font:inherit;font-weight:600;min-width:240px;max-width:340px}
+aside small{color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 6px}
+.pick select{width:100%;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:10px;padding:10px 12px;font:inherit;font-weight:600;margin-top:4px;cursor:pointer}
 .pick select:focus{outline:2px solid var(--acc2)}
-.tabs{display:flex;gap:4px;margin-left:8px}
-.tabs button{background:transparent;border:0;color:#cbd5e1;padding:8px 14px;border-radius:9px;font:inherit;font-weight:600;cursor:pointer}
-.tabs button.on{background:var(--acc);color:#fff}.tabs button:hover:not(.on){background:#1e293b}
-.sp{flex:1}.aiuse{font-size:12px;color:#94a3b8}
+.nav{display:flex;flex-direction:column;gap:4px;margin-top:14px}
+.nav button{display:flex;gap:10px;align-items:center;text-align:left;background:transparent;border:0;color:#cbd5e1;padding:10px 12px;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+.nav button.on{background:var(--acc);color:#fff}.nav button:hover:not(.on){background:#1e293b}
+.sp{flex:1}.aiuse{font-size:12px;color:#94a3b8;padding:8px 6px;border-top:1px solid #1e293b}
 .btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600;color:var(--ink)}
 .btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri:hover{background:#115e59}
 .btn.bad{color:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
-header.top .btn{white-space:nowrap;background:#14b8a6;border-color:#14b8a6;color:#052e2b}
-main{flex:1;min-height:0;padding:14px 18px}
+.modalbg{position:fixed;inset:0;background:#0f172a99;display:grid;place-items:center;z-index:40}
+.modal{background:#fff;border-radius:14px;padding:20px;width:min(420px,92vw);box-shadow:0 20px 50px #0004}
+.modal h3{margin:0 0 4px}.modal p{margin:0 0 10px;color:var(--mut)}
+main{flex:1;min-width:0;height:100vh;padding:14px 18px;overflow:auto}
 input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:9px;padding:9px 11px;width:100%;background:#fff;color:var(--ink)}
 label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#e2e8f0;color:#334155}
@@ -61,12 +63,13 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 @media(max-width:1100px){.stu{grid-template-columns:1fr;height:auto}.msgs{max-height:60vh}}
 </style></head>
 <body>
-<header class="top">
+<aside>
   <div class="brand"><i>✓</i> QA Atlas</div>
-  <div class="pick"><select id="psel" title="Project"></select><button class="btn" id="pnew">＋ New project</button></div>
-  <div class="tabs"><button data-t="chat">Chat</button><button data-t="projects">Projects</button></div>
-  <span class="sp"></span><span class="aiuse" id="aiuse"></span>
-</header>
+  <small>Project</small>
+  <div class="pick"><select id="psel" title="Project"></select></div>
+  <div class="nav"><button data-t="chat">💬&nbsp; Chat</button><button data-t="projects">📁&nbsp; Projects</button></div>
+  <span class="sp"></span><div class="aiuse" id="aiuse"></div>
+</aside>
 <main id="main"></main>
 <script>
 const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -76,11 +79,15 @@ async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"PO
 function ago(t){if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"}
 function go(view,pid){location.hash=`#/${view}/${pid||PID}`}
 async function loadProjects(){PROJ=await api("/api/studio/projects")}
-function drawHeader(){const sel=$("#psel");sel.innerHTML=`<option value="${HOME}">— No project selected —</option>`+PROJ.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");sel.value=PROJ.some(p=>p.id===PID)?PID:HOME;
-  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===VIEW))}
-$("#psel").onchange=e=>{localStorage.setItem("atlas_pid",e.target.value);go(VIEW==="projects"?"projects":"chat",e.target.value)};
-$("#pnew").onclick=()=>{localStorage.setItem("atlas_pid",HOME);go("chat",HOME)};
-document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>go(b.dataset.t,PID));
+const NEW="__new__";
+function drawHeader(){const sel=$("#psel");sel.innerHTML=`<option value="${HOME}">— No project selected —</option>`+PROJ.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")+`<option value="${NEW}">＋ Create new project…</option>`;sel.value=PROJ.some(p=>p.id===PID)?PID:HOME;
+  document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===VIEW))}
+function askName(){const bg=document.createElement("div");bg.className="modalbg";bg.innerHTML=`<div class="modal"><h3>New project</h3><p>Just the name. Atlas asks for everything else in the chat.</p><input id="nm" placeholder="for example: ELB tender" autocomplete="off"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" id="nc">Cancel</button><button class="btn pri" id="nk">Create project</button></div></div>`;
+  document.body.appendChild(bg);const inp=$("#nm",bg);inp.focus();const close=()=>{bg.remove();drawHeader()};
+  const make=async()=>{const v=inp.value.trim();if(!v)return;try{const r=await api("/api/studio/send",{id:HOME,event:{type:"text",text:v}});bg.remove();if(r.id&&r.id!==HOME){localStorage.setItem("atlas_pid",r.id);go("chat",r.id)}else{go("chat",HOME)}}catch(e){toast(e.message)}};
+  $("#nc",bg).onclick=close;$("#nk",bg).onclick=make;inp.onkeydown=e=>{if(e.key==="Enter")make();if(e.key==="Escape")close()};bg.onclick=e=>{if(e.target===bg)close()}}
+$("#psel").onchange=e=>{if(e.target.value===NEW){askName();return}localStorage.setItem("atlas_pid",e.target.value);go(VIEW==="projects"?"projects":"chat",e.target.value)};
+document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>go(b.dataset.t,PID));
 window.addEventListener("hashchange",route);
 async function route(){clearInterval(T);await loadProjects();const h=location.hash.replace(/^#\/?/,"").split("/");
   VIEW=h[0]==="projects"?"projects":"chat";PID=h[1]||localStorage.getItem("atlas_pid")||HOME;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
