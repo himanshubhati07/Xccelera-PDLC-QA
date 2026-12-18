@@ -114,9 +114,15 @@ MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "90"))      # one 
 SAFE_HOST = re.compile(r"(localhost|127\.|\.local\b|staging|stage|test|dev|qa|uat|demo|preview|sandbox)", re.I)
 
 
-def looks_live(url):
-    """True when the address does not look like a test/staging place: writing there touches real people's data."""
-    host = re.sub(r"^https?://", "", url or "").split("/")[0].lower()
+def _host(url):
+    return re.sub(r"^https?://", "", url or "").split("/")[0].lower()
+
+
+def looks_live(url, conn=None):
+    """True when the address does not look like a test/staging place: writing there touches real people's data. A host the tester said is a test site is never 'live'."""
+    host = _host(url)
+    if conn and host in (conn.get("safe_hosts") or []):
+        return False
     return bool(host) and not SAFE_HOST.search(host)
 
 
@@ -1180,14 +1186,19 @@ def _ok_write(cid):
     if unattended(cid):
         return False                          # nobody is there to say yes: read-only, and the question stays open for the next attended run
     url = API.conn(cid)["url"]
-    live_site = looks_live(url)
+    live_site = looks_live(url, API.conn(cid))
     if live_site:
         say(cid, "This site does not look like a test or staging site, so creating data is BLOCKED by default: records made there are real and other people can see them.", "card",
             title="Test data · LIVE SITE · blocked", lines=[f"Site: {url}", "Read-only tests still run (looking, opening pages, API reads).", "Tests that save data are skipped unless you override this on purpose. The override is written to the audit log."],
-            buttons=[btn("Keep it read-only", "write_no", "pri"), btn("I understand: allow ATLAS-TEST records on this live site", "write_live", "bad")])
+            buttons=[btn("Keep it read-only", "write_no", "pri"), btn("This is our TEST site: allow ATLAS-TEST records and never warn about it again", "write_safe"),
+                     btn("It is a real site, but I understand: allow ATLAS-TEST records this time", "write_live", "bad")])
         cmd = _wait(cid).get("cmd")
-        s["allow_write"] = cmd == "write_live"
-        audit(cid, "live_write_override" if s["allow_write"] else "live_write_blocked", url, "tester")
+        s["allow_write"] = cmd in ("write_live", "write_safe")
+        if cmd == "write_safe":
+            c2 = dict(API.conn(cid))
+            c2["safe_hosts"] = sorted(set(c2.get("safe_hosts", [])) | {_host(url)})
+            API.save_conn(c2)
+        audit(cid, {"write_safe": "site_marked_as_test_site", "write_live": "live_write_override"}.get(cmd, "live_write_blocked"), url, "tester")
     else:
         say(cid, "Some tests need data to exist first (for example a tender before its stages can be tested). May I create test records? They are named ATLAS-TEST-… "
                  "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data",
@@ -2096,7 +2107,7 @@ def env_view(cid):
     c = API.conn(cid)
     envs = envs_of(c)
     act = next((e["name"] for e in envs if e["url"] == c.get("url")), envs[0]["name"])
-    return {"active": act, "envs": [{**e, "live": looks_live(e["url"])} for e in envs]}
+    return {"active": act, "envs": [{**e, "live": looks_live(e["url"], c)} for e in envs]}
 
 
 def env_change(cid, action, name="", url=""):
@@ -2131,7 +2142,7 @@ def env_change(cid, action, name="", url=""):
         save(cid)
         audit(cid, "environment_switched", f"{e['name']}: {e['url']}", "tester")
         say(cid, f"Now testing {e['name']} ({e['url']}).", "card", title="Environment changed",
-            lines=([f"CARE: this does not look like a test or staging site. I will ask again before creating any test records."] if looks_live(e["url"]) else [])
+            lines=([f"CARE: this does not look like a test or staging site. I will ask again before creating any test records."] if looks_live(e["url"], API.conn(cid)) else [])
             + ["The test suite stays the same. If the two sites differ, press “Is anything new on the site?”.", "Approvals for test records and agent tests are asked again for this environment."],
             buttons=[btn("Is anything new on the site?", "check_changes"), btn("Start testing everything", "run", "pri")])
     elif action == "remove":
@@ -2851,7 +2862,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "visual_accept": "Accept the new look", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_safe": "This is our test site: allow test records", "visual_accept": "Accept the new look", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):

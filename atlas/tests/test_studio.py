@@ -734,3 +734,22 @@ def test_gaps_are_labelled_by_where_they_come_from_and_junk_is_dropped(tmp_path,
     (tmp_path / "docs.json").write_text(json.dumps([{"name": "guide.md", "kind": "user_guide", "text": "hello"}]), encoding="utf-8")
     studio._suite_card(cid, [], brief)
     assert any(l.startswith("Not covered yet (from the documents): Review queue") for l in sent[-1]) and studio.suite_view(cid)["gaps_from_docs"] is True
+
+
+def test_a_site_the_tester_calls_a_test_site_is_never_blocked_again(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = tmp_path.name
+    conn = {"id": cid, "name": "P", "url": "https://tender.xccelera.ai", "envs": []}
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: conn, save_conn=lambda c, pw="": conn.update(c), creds=lambda c: ("a", "b"))
+    cards = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: cards.append((k.get("title", ""), [b["action"] for b in k.get("buttons", [])])))
+    assert studio.looks_live("https://tender.xccelera.ai", conn) is True and studio.looks_live("https://shop-staging.example.com", conn) is False
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "write_safe"})
+    assert studio._ok_write(cid) is True
+    assert "write_safe" in cards[0][1] and "LIVE SITE" in cards[0][0] and conn["safe_hosts"] == ["tender.xccelera.ai"]
+    assert studio.looks_live("https://tender.xccelera.ai/portfolio", conn) is False and studio.env_view(cid)["envs"][0]["live"] is False
+    studio.state(cid)["allow_write"] = None                           # the next environment switch or project asks again, but without the live warning
+    cards.clear()
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "write_yes"})
+    assert studio._ok_write(cid) is True and cards[0][0] == "Test data"
