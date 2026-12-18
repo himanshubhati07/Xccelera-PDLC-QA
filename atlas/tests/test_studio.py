@@ -171,3 +171,30 @@ def test_documents_versus_application_report(tmp_path, monkeypatch):
     assert by["Billing invoices"]["status"] == "missing_in_app", "a page the AI invented is not trusted"
     assert [u["path"] for u in rep["undocumented"]] == ["/secret"] and rep["counts"] == {"tested": 1, "not_tested": 1, "missing_in_app": 1}
     assert studio.gap_report_of(cid)["counts"]["tested"] == 1
+
+
+def test_guardrails_count_limit_and_log(tmp_path, monkeypatch):
+    import types
+    import brain
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://tender.example.com"})
+    assert studio.looks_live("https://tender.xccelera.ai") and studio.looks_live("https://app.example.com")
+    assert not studio.looks_live("https://pdlc-staging.xccelera.ai") and not studio.looks_live("http://127.0.0.1:8000") and not studio.looks_live("https://studio-demo.test.io")
+    monkeypatch.setattr(brain, "IMPL", lambda p, s: "{}")
+    monkeypatch.setattr(studio, "MAX_AI_CALLS", 2)
+    with brain.project(cid):
+        brain.ask("a")
+        studio._ai_record(cid, {"cost_usd": 0.5, "tokens_in": 100, "tokens_out": 20})          # what a real call reports
+        studio._ai_record(cid, {"cost_usd": 0.5, "tokens_in": 100, "tokens_out": 20})
+        try:
+            brain.ask("b")
+            raise AssertionError("the third call must be refused")
+        except brain.BrainError as e:
+            assert "limit of 2 AI calls" in str(e)
+    u = studio.ai_usage(cid)
+    assert u["calls"] == 2 and u["tokens_in"] == 200 and u["limit"] == 2
+    brain.ask("outside any project is never limited")
+    studio.audit(cid, "test_data_allowed", "on a site that looks LIVE", "tester")
+    rows = studio.audit_of(cid)
+    assert rows[0]["action"] == "test_data_allowed" and rows[0]["who"] == "tester" and rows[1]["action"] == "ai_limit", "newest first"

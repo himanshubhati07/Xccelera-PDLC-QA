@@ -3,6 +3,7 @@
 Used for reading documents, turning scenarios into steps, diagnosing a failed step and answering chat questions.
 Tests replace IMPL with a fake so nothing is spent.
 """
+import contextlib
 import json
 import os
 import re
@@ -15,6 +16,20 @@ CLAUDE = shutil.which("claude") or "claude"
 USAGE = {"calls": 0, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}
 IMPL = None                                   # tests: fn(prompt, system) -> str
 LOCK = threading.Lock()
+_LOCAL = threading.local()
+LIMIT_CHECK = None                            # fn(project_id): raises BrainError when the project used up its AI budget
+RECORD = None                                 # fn(project_id, usage dict): remembers what one call used
+
+
+@contextlib.contextmanager
+def project(cid):
+    """Everything asked inside this block is counted for (and limited per) this project."""
+    old = getattr(_LOCAL, "cid", None)
+    _LOCAL.cid = cid
+    try:
+        yield
+    finally:
+        _LOCAL.cid = old
 
 
 class BrainError(RuntimeError):
@@ -26,6 +41,9 @@ def available():
 
 
 def ask(prompt, system="You are a careful senior QA engineer. Be concrete and brief.", timeout=300):
+    cid = getattr(_LOCAL, "cid", None)
+    if LIMIT_CHECK and cid:
+        LIMIT_CHECK(cid)
     if IMPL:
         return IMPL(prompt, system)
     cmd = [CLAUDE, "-p", "--output-format", "json", "--no-session-persistence", "--system-prompt", system, "--tools="]
@@ -49,6 +67,9 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
         USAGE["cost_usd"] += float(d.get("total_cost_usd") or 0)
         USAGE["tokens_in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
         USAGE["tokens_out"] += int(u.get("output_tokens") or 0)
+    if RECORD and cid:
+        RECORD(cid, {"cost_usd": float(d.get("total_cost_usd") or 0), "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
+                     "tokens_out": int(u.get("output_tokens") or 0)})
     return str(d.get("result") or "")
 
 

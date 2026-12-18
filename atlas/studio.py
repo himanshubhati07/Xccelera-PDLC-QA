@@ -4,6 +4,8 @@ The chat is a small state machine (it never gets lost); the AI (brain.py) is use
 reading the documents into scenarios, understanding what the tester asks for, diagnosing a failed step, finding what is new on the site.
 Cid "_home" is the chat with no project selected: it asks for a project name and creates the project.
 """
+import json
+import os
 import queue
 import re
 import shutil
@@ -31,6 +33,67 @@ DOC_KINDS = {"user_guide": "User guide", "technical": "Technical document", "arc
 YES = re.compile(r"^(continue|go on|proceed|next|ok|okay|yes|haan|ha|aage|aage badho|chalo|theek hai|resume)\b", re.I)
 NO = re.compile(r"^(stop|ruko|band|cancel|no|nahi|abort)\b", re.I)
 VERDICT = {"product_bug": "Looks like a product bug", "test_problem": "Looks like a problem in the test", "data_missing": "Looks like data is missing on the site", "unclear": "Not sure"}
+
+
+# ------------------------------------------------------------------ guardrails: AI budget, time limit, live-site care, audit log
+MAX_AI_CALLS = int(os.environ.get("ATLAS_MAX_AI_CALLS", "400"))           # per project, all time
+MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "90"))      # one run
+SAFE_HOST = re.compile(r"(localhost|127\.|\.local\b|staging|stage|test|dev|qa|uat|demo|preview|sandbox)", re.I)
+
+
+def looks_live(url):
+    """True when the address does not look like a test/staging place: writing there touches real people's data."""
+    host = re.sub(r"^https?://", "", url or "").split("/")[0].lower()
+    return bool(host) and not SAFE_HOST.search(host)
+
+
+def _usage_file(cid):
+    return API.cdir(cid) / "ai_usage.json"
+
+
+def ai_usage(cid):
+    u = load_json(_usage_file(cid), {"calls": 0, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0})
+    return {**u, "limit": MAX_AI_CALLS}
+
+
+def _ai_check(cid):
+    if cid == HOME:
+        return
+    if ai_usage(cid)["calls"] >= MAX_AI_CALLS:
+        audit(cid, "ai_limit", f"stopped at {MAX_AI_CALLS} AI calls")
+        raise brain.BrainError(f"this project used its limit of {MAX_AI_CALLS} AI calls. Raise ATLAS_MAX_AI_CALLS to allow more")
+
+
+def _ai_record(cid, usage):
+    if cid == HOME:
+        return
+    with LOCK:
+        u = ai_usage(cid)
+        u.pop("limit", None)
+        for k in ("cost_usd", "tokens_in", "tokens_out"):
+            u[k] = u.get(k, 0) + usage.get(k, 0)
+        u["calls"] += 1
+        save_json(_usage_file(cid), u)
+
+
+def audit(cid, action, detail="", who="atlas"):
+    """One line per important thing: who approved what, when a run started or stopped, when a limit was hit."""
+    try:
+        with LOCK, open(API.cdir(cid) / "audit.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": int(time.time()), "who": who, "action": action, "detail": str(detail)[:300]}) + "\n")
+    except Exception:                                                  # noqa: BLE001
+        pass
+
+
+def audit_of(cid, limit=60):
+    f = API.cdir(cid) / "audit.jsonl"
+    if not f.exists():
+        return []
+    rows = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return rows[-limit:][::-1]
+
+
+brain.LIMIT_CHECK, brain.RECORD = _ai_check, _ai_record
 
 
 # ------------------------------------------------------------------ state
@@ -516,6 +579,7 @@ def _hooks(cid):
             buttons=[btn(f"You (Atlas) press “{label}”", "hitl_atlas", "pri"), btn("I will do it myself", "hitl_me"), btn("Skip this part", "skip")])
         cmd = _wait(cid)
         k = cmd.get("cmd")
+        audit(cid, "approval_point", f"“{label}”: " + {"hitl_me": "the tester did it", "hitl_atlas": "Atlas pressed it after the tester allowed it"}.get(k, "skipped"), "tester")
         if k == "hitl_me":
             say(cid, "OK. Do it now, then press Done and I carry on.", "card", title="Waiting for you", lines=[f"Do “{label}” yourself."], buttons=[btn("Done", "hitl_done", "pri")])
             _wait(cid)
@@ -566,8 +630,10 @@ def _ok_agents(cid):
         buttons=[btn("Yes, run the agent tests", "approve", "pri"), btn("Skip the agent tests", "skip_agents")])
     if _wait(cid).get("cmd") == "approve":
         s["approved_agents"] = True
+        audit(cid, "agent_tests_approved", "the tester allowed real input to the site's agent", "tester")
         save(cid)
         return True
+    audit(cid, "agent_tests_declined", "", "tester")
     return False
 
 
@@ -575,10 +641,13 @@ def _ok_write(cid):
     s = state(cid)
     if s.get("allow_write") is not None:
         return s["allow_write"]
+    live_site = looks_live(API.conn(cid).get("url"))
+    warn = [f"CARE: {API.conn(cid)['url']} does not look like a test or staging site. Records created there are real and other people can see them."] if live_site else []
     say(cid, "Some tests need data to exist first (for example a tender before its stages can be tested). May I create test records? They are named ATLAS-TEST-… "
-             "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data", lines=["Yes: I create ATLAS-TEST records and upload sample files.", "No: I only look (read-only); scenarios that need data are skipped."],
-        buttons=[btn("Yes, create test records", "write_yes", "pri"), btn("No, read-only", "write_no")])
+             "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data" + (" · LIVE SITE" if live_site else ""), lines=warn + ["Yes: I create ATLAS-TEST records and upload sample files.", "No: I only look (read-only); scenarios that need data are skipped."],
+        buttons=[btn("Yes, create test records" + (" on the live site" if live_site else ""), "write_yes", "bad" if live_site else "pri"), btn("No, read-only", "write_no", "pri" if live_site else "")])
     s["allow_write"] = _wait(cid).get("cmd") == "write_yes"
+    audit(cid, "test_data_allowed" if s["allow_write"] else "test_data_declined", ("on a site that looks LIVE: " if live_site else "") + API.conn(cid)["url"], "tester")
     save(cid)
     return s["allow_write"]
 
@@ -700,6 +769,7 @@ def run_suite(cid, progress, only=None):
     CMDS[cid] = queue.Queue()
     ctl = CTL[cid] = {"pause": False, "stop": False, "skip": set(), "go": threading.Event(), "ids": [i["id"] for i in items]}
     save(cid)
+    audit(cid, "run_started", f"{len(items)} items, scope {'some' if only else 'all'}", "tester")
     say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. I tell you what I test, and I stop at the first problem.", "text")
     if any(i.get("writes") for i in items):
         _ok_write(cid)
@@ -716,6 +786,11 @@ def run_suite(cid, progress, only=None):
             item = items[idx]
             run["idx"] = idx
             if ctl["stop"]:
+                stopped = True
+                break
+            if time.time() - run["started"] > MAX_RUN_MINUTES * 60:
+                say(cid, f"I stopped because this run reached the time limit of {MAX_RUN_MINUTES} minutes. The results so far are saved. Start again to test the rest.", "text")
+                audit(cid, "run_time_limit", f"{MAX_RUN_MINUTES} minutes")
                 stopped = True
                 break
             if ctl["pause"]:
@@ -804,6 +879,7 @@ def run_suite(cid, progress, only=None):
     ok = sum(1 for r in run["results"] if r["status"] == "passed")
     bad = sum(1 for r in run["results"] if r["status"] == "failed")
     run["state"], run["ended"] = ("stopped" if stopped else "done"), int(time.time())
+    audit(cid, "run_" + run["state"], f"{ok} passed, {bad} problems")
     (API.cdir(cid) / "studio_runs").mkdir(exist_ok=True)
     save_json(API.cdir(cid) / "studio_runs" / f"{rid}.json", run)
     ai = f"AI use in this session: {brain.USAGE['calls']} calls" if brain.USAGE["calls"] else "No AI calls used."
@@ -959,6 +1035,7 @@ def control(cid, what):
     if not (live(cid) and ctl):
         return False
     run, items = s["run"], s["suite"]
+    audit(cid, "run_" + what, "", "tester")
     if what == "pause":
         ctl["pause"] = True
         say(cid, "I will pause as soon as the test in progress finishes. Nothing new starts after that.", "text", buttons=[btn("Resume", "resume", "pri"), btn("Stop the run", "stop", "bad")])
@@ -1042,6 +1119,11 @@ def talk_live(cid, text):
     return False
 
 
+def _route_scoped(cid, text):
+    with brain.project(cid):
+        _route(cid, text)
+
+
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
                "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_no": "No, read-only"}
@@ -1052,7 +1134,8 @@ def _start(cid, kind, fn, label, echo=True):
         say(cid, label, "text", who="user")
     def guarded(progress):
         try:
-            return fn(progress)
+            with brain.project(cid):
+                return fn(progress)
         except Exception as exc:                                      # noqa: BLE001
             st = state(cid)
             if st["run"].get("state") in ("running", "paused"):
@@ -1147,9 +1230,9 @@ def handle(cid, ev, quiet=False):
         elif s["run"].get("state") == "paused" and cid in CMDS and NO.match(text):
             CMDS[cid].put({"cmd": "stop"})
         elif live(cid):
-            threading.Thread(target=_route, args=(cid, text), daemon=True).start()
+            threading.Thread(target=_route_scoped, args=(cid, text), daemon=True).start()
         else:
-            threading.Thread(target=_route, args=(cid, text), daemon=True).start()
+            threading.Thread(target=_route_scoped, args=(cid, text), daemon=True).start()
     return {"id": cid}
 
 
@@ -1177,7 +1260,7 @@ def view(cid, since=0):
         handle(cid, {"type": "hello"})
     s = state(cid)
     return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total")}, "suite": len(s["suite"]),
-            "ai": {"available": brain.available(), **brain.USAGE}}
+            "ai": {"available": brain.available(), **(brain.USAGE if cid == HOME else ai_usage(cid))}}
 
 
 # ------------------------------------------------------------------ projects tab

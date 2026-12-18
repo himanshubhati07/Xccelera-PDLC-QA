@@ -248,6 +248,10 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.export_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/audit":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.audit_of(q["id"]))
         if p == "/api/studio/gaps":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
