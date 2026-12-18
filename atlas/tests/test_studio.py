@@ -348,3 +348,48 @@ def test_upload_summary_and_status_banner(tmp_path):
     o = studio.state(cid)["op"]
     assert o["ok"] is False and [s["state"] for s in o["steps"]] == ["done", "failed", "todo"]
     assert studio.view(cid)["op"]["summary"] == "boom" and "now" in studio.view(cid)
+
+
+def test_forms_reach_the_ai_failed_tests_can_be_rewritten_and_chat_knows_the_facts(tmp_path, monkeypatch):
+    import json
+    import types
+    import brain
+    import studio
+    d = {"screens": [{"path": "/tenders", "name": "Tenders", "deep": [{"via": "New tender", "boxes": [
+        {"label": "Client", "placeholder": "Choose a client or type a new name", "required": True, "tag": "input"}, {"label": "Tender name", "placeholder": "", "tag": "input"}],
+        "checks": [{"label": "CCTV", "kind": "checkbox"}], "files": [], "btns": [{"text": "Close dialog", "inDialog": True}, {"text": "Cancel", "inDialog": True}, {"text": "Create and open", "inDialog": True}]}]}]}
+    ft = studio.forms_text(d)
+    assert "“New tender” opens a form" in ft and "Client (required)" in ft and "CCTV (checkbox)" in ft and "Create and open" in ft and "Close dialog" not in ft
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    (tmp_path / "discovery.json").write_text(json.dumps(d), encoding="utf-8")
+    item = {"id": "S2", "tc": "TC-HOM-002", "type": "flow", "title": "Create a test tender", "area": "Home", "promise": "creates a tender", "test_data": "ATLAS-TEST Tender 1",
+            "steps": [{"do": "goto", "value": "/tenders"}, {"do": "click", "target": "New tender"}, {"do": "fill", "target": "Name", "value": "ATLAS-TEST Tender 1"}, {"do": "click", "target": "Create"}]}
+    st = studio.state(cid)
+    st["suite"] = [item]
+    res = {"steps": [{"n": 4, "do": "click", "target": "Create", "status": "failed", "detail": "nothing happened", "hint": {"buttons": ["Cancel", "Create and open"], "fields": ["Client", "Tender name"], "headings": [], "url": "x"}}]}
+    seen = {}
+
+    def fake(prompt, system):
+        seen["p"] = prompt
+        return json.dumps({"what_was_wrong": "The form also needs a Client and a Project.", "steps": [{"do": "goto", "value": "/tenders"}, {"do": "click", "target": "New tender"}, {"do": "fill", "target": "Client", "value": "ATLAS-TEST Client"},
+                                                                                                    {"do": "fill", "target": "Tender name", "value": "ATLAS-TEST Tender 1"}, {"do": "click", "target": "Create and open"}, {"do": "dance"}]})
+    monkeypatch.setattr(brain, "IMPL", fake)
+    assert studio.repair_item(cid, item, res) is True
+    assert "Client (required)" in seen["p"] and "Create and open" in seen["p"] and "fields: ['Client', 'Tender name']" in seen["p"], "the AI sees the real form and the real page"
+    assert [x["do"] for x in item["steps"]][-1] == "click" and len(item["steps"]) == 5 and item["repairs"] == 1, "an invented step is dropped"
+    assert item["steps_text"][2] == "Type “ATLAS-TEST Client” into “Client”" or "Client" in item["steps_text"][2]
+    assert studio.repair_item(cid, item, res) is True and studio.repair_item(cid, item, res) is False, "at most two rewrites per test"
+    monkeypatch.setattr(brain, "IMPL", lambda p, s_: json.dumps({"steps": [{"do": "click", "target": "x"}]}))
+    item["repairs"] = 0
+    assert studio.repair_item(cid, item, res) is False, "unusable steps are not accepted"
+    # an unclear failure is saved as an unverified bug, not as a confirmed product bug
+    fl = {"status": "failed", "steps": [{"n": 6, "do": "expect_text", "value": "ATLAS-TEST Tender 1", "status": "failed", "detail": "did not appear"}], "api_errors": [], "evidence": {},
+          "diagnosis": {"verdict": "unclear", "plain": "Not sure.", "for_developer": "Check the Create tender flow."}}
+    b, new = studio.record_flow_bug(cid, item, fl, "r1")
+    assert new and b["title"].startswith("Needs review:") and b["confidence"] == "unverified" and b["severity"] == "Medium"
+    # the chat is given the latest problem, its steps, the forms and the documents
+    studio.say(cid, "Problem in: Create a test tender", "issue", item="S2", lines=["Step 6: expect_text ATLAS-TEST Tender 1 -> did not appear"])
+    (tmp_path / "docs.json").write_text(json.dumps([{"name": "guide.pdf", "kind": "user_guide", "text": "A tender belongs to a client and a project."}]), encoding="utf-8")
+    ctx = studio._chat_context(cid)
+    assert "did not appear" in ctx and "ATLAS-TEST Tender 1" in ctx and "Client (required)" in ctx and "belongs to a client" in ctx

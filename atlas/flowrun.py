@@ -124,7 +124,9 @@ def page_hint(page):
     try:
         btns = [x.strip() for x in page.locator("button:visible,a:visible,[role=tab]:visible").all_inner_texts() if x.strip()][:14]
         heads = [x.strip() for x in page.locator("h1:visible,h2:visible").all_inner_texts() if x.strip()][:4]
-        return {"url": page.url, "headings": heads, "buttons": btns}
+        fields = [x.strip() for x in page.locator("input:visible,textarea:visible,select:visible").evaluate_all(
+            "els => els.map(e => ((e.closest('label')||{}).innerText || e.getAttribute('aria-label') || e.placeholder || e.name || '').split('\\n')[0])") if x and x.strip()][:12]
+        return {"url": page.url, "headings": heads, "buttons": btns, "fields": fields}
     except Exception:
         return {"url": page.url, "headings": [], "buttons": []}
 

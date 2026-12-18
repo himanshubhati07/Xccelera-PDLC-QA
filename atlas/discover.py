@@ -160,14 +160,15 @@ SURFACE_JS = """() => {
   const files = [...document.querySelectorAll('input[type=file]')].map(e => ({accept: e.accept || '', multiple: e.multiple, label: labelFor(e), name: e.name || e.id || ''}));
   const boxes = [...document.querySelectorAll('textarea,[contenteditable=""],[contenteditable="true"],[role=textbox],input[type=text],input[type=number],input[type=url],input:not([type]),select')].filter(vis).map(e => ({
     tag: e.tagName.toLowerCase(), type: e.type || '', placeholder: clean(e.placeholder || e.getAttribute('aria-label') || e.getAttribute('data-placeholder') || '').slice(0, 80),
-    name: e.name || e.id || '', label: labelFor(e), inForm: !!e.closest('form'), inDialog: !!e.closest('[role=dialog],dialog,.modal'), rows: e.rows || 0,
+    name: e.name || e.id || '', label: labelFor(e), inForm: !!e.closest('form'), inDialog: !!e.closest('[role=dialog],dialog,.modal'), rows: e.rows || 0, required: !!e.required || e.getAttribute('aria-required') === 'true',
     options: e.tagName === 'SELECT' ? [...e.options].slice(0, 8).map(o => clean(o.text)) : []}));
   const btns = [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(vis).map(b => ({
     text: clean(b.innerText || b.value || b.getAttribute('aria-label') || b.title).slice(0, 60), disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true',
     inNav: !!b.closest('nav,aside,header,[role=navigation]'), inDialog: !!b.closest('[role=dialog],dialog,.modal')}));
   const chips = [...document.querySelectorAll('button,[role=button],a')].filter(b => vis(b) && !b.closest('nav,aside,header,[role=navigation]')).map(b => clean(b.innerText))
     .filter(t => t.length >= 25 && t.length <= 220 && t.split(' ').length >= 5).slice(0, 8);
-  return {files, boxes, btns, chips};
+  const checks = [...document.querySelectorAll('input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch]')].map(e => ({kind: e.type || e.getAttribute('role'), label: labelFor(e), inDialog: !!e.closest('[role=dialog],dialog,.modal')})).filter(c => c.label);
+  return {files, boxes, btns, chips, checks};
 }"""
 LAUNCH = re.compile(r"^\+?\s*(new|add|create|upload|import|attach|start)\b", re.I)
 NO_LAUNCH = re.compile(r"chat|conversation|message|delete|remove|log.?out|sign.?out|invite|member|user", re.I)
@@ -229,7 +230,7 @@ def inspect_surfaces(page):
     try:
         return page.evaluate(SURFACE_JS)
     except Exception:
-        return {"files": [], "boxes": [], "btns": [], "chips": []}
+        return {"files": [], "boxes": [], "btns": [], "chips": [], "checks": []}
 
 
 def deep_inspect(page, path, base, snap, limit=6):
@@ -246,9 +247,9 @@ def deep_inspect(page, path, base, snap, limit=6):
             page.wait_for_timeout(900)
             after = inspect_surfaces(page)
             key = lambda it: json.dumps(it, sort_keys=True)                                            # noqa: E731
-            seen = {key(x) for x in before["files"] + before["boxes"] + before["btns"]}
-            new = {k: [x for x in after[k] if key(x) not in seen] for k in ("files", "boxes", "btns")}
-            if new["files"] or new["boxes"]:
+            seen = {key(x) for x in before["files"] + before["boxes"] + before["btns"] + before.get("checks", [])}
+            new = {k: [x for x in after.get(k, []) if key(x) not in seen] for k in ("files", "boxes", "btns", "checks")}
+            if new["files"] or new["boxes"] or new["checks"]:
                 out.append({"via": name, **new})
                 snap(f"Looked inside '{name}'")
             page.keyboard.press("Escape")

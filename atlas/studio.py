@@ -288,7 +288,11 @@ API FEATURES SEEN BY TAB:
 AGENT ENTRY POINTS FOUND:
 {found or '(none)'}
 
-{td_block(c['id'])}DOCUMENTS (the user guide is the main source; the others add detail):
+{td_block(c['id'])}FORMS (found by OPENING each form read-only, never submitting; use these exact labels):
+{forms_text(d) or '(none)'}
+A scenario that creates something must fill EVERY field its form needs (a Client or Project field usually has to be chosen or typed: write {{"do":"fill","target":"Client","value":"ATLAS-TEST Client"}}), then press the form's OWN submit button by its exact label, then check the result on the page that follows.
+
+DOCUMENTS (the user guide is the main source; the others add detail):
 {docs_mod.pack(docs) or '(no documents were given: base everything on the site map)'}
 
 Write the test plan as JSON:
@@ -302,6 +306,22 @@ Write the test plan as JSON:
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
 {STEPS_HELP}"""
+
+
+def forms_text(d):
+    """The forms Atlas opened on the site (read-only, never submitted), as text for the AI: exact labels, what is required, the form's own buttons."""
+    out = []
+    for sc in d.get("screens", []):
+        for x in sc.get("deep") or []:
+            fields = []
+            for b in x.get("boxes", []):
+                lab = b.get("label") or b.get("placeholder") or b.get("name")
+                fields.append(f"{lab}" + (" (required)" if b.get("required") else "") + (f" [choose one of: {', '.join(b['options'][:5])}]" if b.get("options") else (f" [placeholder: {b['placeholder']}]" if b.get("placeholder") and b.get("placeholder") != lab else "")))
+            fields += [f"{c['label']} ({c.get('kind') or 'option'})" for c in x.get("checks", [])]
+            btns = [b["text"] for b in x.get("btns", []) if b.get("inDialog") and b["text"] and not re.search(r"^close", b["text"], re.I)]
+            files = [f.get("label") or f.get("name") or "file" for f in x.get("files", [])]
+            out.append(f"- On {sc['path']}, the button “{x['via']}” opens a form. Fields: {'; '.join(fields) or 'none'}." + (f" File fields: {', '.join(files)}." if files else "") + (f" The form's own buttons: {', '.join(btns)}." if btns else ""))
+    return "\n".join(out[:25])
 
 
 def td_block(cid):
@@ -602,8 +622,46 @@ def _wait(cid, hours=6):
 
 
 def _issue(cid, item, title, lines, buttons=None):
+    fix = [btn("Fix this test and run it again", "repair")] if item.get("type") == "flow" else []
     say(cid, title, "issue", item=item["id"], lines=lines,
-        buttons=buttons or [btn("Continue", "continue", "pri"), btn("Run this again", "retry"), btn("Skip it", "skip"), btn("Stop the run", "stop", "bad")])
+        buttons=buttons or [btn("Continue", "continue", "pri")] + fix + [btn("Run this again", "retry"), btn("Skip it", "skip"), btn("Stop the run", "stop", "bad")])
+
+
+ALLOWED_DO = {"goto", "click", "fill", "press", "expect_text", "expect_no_text", "expect_url", "expect_visible", "wait", "upload"}
+
+
+def repair_item(cid, item, res):
+    """The AI rewrites a scenario that failed, now knowing what the page really offered (its buttons and fields) and the forms found on the site. Returns True when the steps were replaced."""
+    if not brain.available():
+        say(cid, "The AI part is not available on this computer, so I can not rewrite the test.", "text")
+        return False
+    if item.get("repairs", 0) >= 2:
+        say(cid, "I already rewrote this test twice. Please look at it by hand: it may be a real problem.", "text")
+        return False
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    f = next((x for x in res.get("steps", []) if x["status"] == "failed"), None) or {}
+    hint = f.get("hint") or {}
+    prompt = (f"This browser test failed. Rewrite its steps so it follows what the page REALLY offers.\nScenario: {item['title']}. Promise: {item.get('promise') or '-'}. Expected: {item.get('expected') or '-'}.\n"
+              f"Current steps: {json.dumps(item['steps'])}\nThe failed step: {f.get('do')} {f.get('target') or f.get('value') or ''} -> {f.get('detail')}\n"
+              f"The page offered buttons: {hint.get('buttons')}; fields: {hint.get('fields')}; headings: {hint.get('headings')}; address: {hint.get('url')}\n"
+              f"{td_block(cid)}FORMS found on the site (exact labels):\n{forms_text(d) or '(none)'}\n"
+              "A form that creates something needs EVERY field it asks for filled (use ATLAS-TEST names), then its own submit button, then a check of the result on the page that follows. "
+              "A list page may show a parent (a client or project) instead of the new item: check where the new thing really appears.\n"
+              f'Return JSON: {{"what_was_wrong": "one plain sentence for a non-technical tester", "steps": [ ... ]}}\n{STEPS_HELP}')
+    try:
+        r = brain.ask_json(prompt, BRIEF_SYSTEM, timeout=240)
+    except Exception as exc:                                                       # noqa: BLE001
+        say(cid, f"I could not rewrite the test: {redact(str(exc), 140)}", "text")
+        return False
+    steps = [x for x in (r.get("steps") or []) if isinstance(x, dict) and x.get("do") in ALLOWED_DO]
+    if len(steps) < 2 or steps[0].get("do") != "goto":
+        say(cid, "The AI's new steps were not usable, so I kept the old test.", "text")
+        return False
+    item["steps"], item["steps_text"], item["repairs"] = steps, steps_text(steps), item.get("repairs", 0) + 1
+    save(cid)
+    audit(cid, "test_rewritten", f"{item.get('tc') or item['id']}: {r.get('what_was_wrong', '')[:160]}", "atlas")
+    say(cid, "I rewrote this test and run it again now.", "card", title="Test rewritten", lines=[r.get("what_was_wrong") or "The steps did not match the page."] + [f"{i + 1}. {x}" for i, x in enumerate(item["steps_text"])])
+    return True
 
 
 def _diagnose(cid, item, res):
@@ -946,6 +1004,13 @@ def run_suite(cid, progress, only=None):
                     if k == "retry":
                         run["state"] = "running"
                         break
+                    if k == "repair":
+                        run["state"] = "running"
+                        op_detail(cid, f"Rewriting “{item['title']}”")
+                        if repair_item(cid, item, res):
+                            break                                        # run the rewritten test again
+                        run["state"] = "paused"
+                        say(cid, "What now?", "text", buttons=[btn("Continue", "continue", "pri"), btn("Skip it", "skip"), btn("Stop the run", "stop", "bad")])
                     if k == "stop":
                         stopped = True
                         break
@@ -1241,7 +1306,7 @@ def _tc_steps(item, upto=None):
     return st[:upto] if upto else st
 
 
-def _record(cid, item, run_id, key, title, module, feature, severity, steps, expected, actual, cause, evidence=None, shot=None, owner=""):
+def _record(cid, item, run_id, key, title, module, feature, severity, steps, expected, actual, cause, evidence=None, shot=None, owner="", confidence=""):
     """Save one bug. The same root cause (same `key`) in one project becomes ONE bug with several affected test cases."""
     with LOCK:
         bugs = bugs_of(cid)
@@ -1257,7 +1322,7 @@ def _record(cid, item, run_id, key, title, module, feature, severity, steps, exp
         bid = f"BUG-{len(bugs) + 1:03d}"
         b = {"id": bid, "key": key, "title": title, "module": module, "feature": feature, "severity": severity, "priority": {"Critical": "P0", "High": "P1", "Medium": "P2", "Low": "P3"}.get(severity, "P2"),
              "steps": steps, "expected": expected, "actual": actual, "suspected_cause": cause, "owner": owner, "evidence": evidence or {}, "affected": [tc], "item": item["id"], "runs": [run_id],
-             "status": "open", "first_seen": int(time.time()), "last_seen": int(time.time()), "screenshot": ""}
+             "status": "open", "first_seen": int(time.time()), "last_seen": int(time.time()), "screenshot": "", "confidence": confidence}
         if shot:
             fn = f"{bid}.jpg"
             (_evidence_dir(cid) / fn).write_bytes(shot)
@@ -1280,13 +1345,16 @@ def record_flow_bug(cid, item, res, run_id):
         key = f"ui:{item.get('area', '')}:{f['do']}:{(f.get('target') or f.get('value') or '')[:40]}"
         title = f"{item['title']}: step {f['n']} failed ({f['do']} {f.get('target') or f.get('value') or ''})"
         sev, cause = ("High" if dg.get("verdict") == "product_bug" else "Medium"), dg.get("for_developer") or "A screen element or text promised by the documents is missing."
+        if dg.get("verdict") != "product_bug":
+            title = "Needs review: " + title
+            cause = "Atlas could not tell if this is a product bug or a mistake in the test. Check by hand first. " + cause
     else:
         return None
     actual = (f["detail"] if f else f"HTTP {api['status']}") + (f". The page offered: {', '.join(f.get('hint', {}).get('buttons', [])[:6])}" if f and f.get("hint") else "")
     steps = _tc_steps(item, f["n"] if f else None)
     evd = {"url": ev.get("url", ""), "console": ev.get("console", []), "network": ev.get("network", [])}
     return _record(cid, item, run_id, key, title, item.get("area", ""), item["title"], sev, steps, item.get("expected") or item.get("promise") or "The step works",
-                   actual, cause, evd, ev.get("screenshot"), "Developer (screen/feature)")
+                   actual, cause, evd, ev.get("screenshot"), "Developer (screen/feature)", "" if (api or dg.get("verdict") == "product_bug") else "unverified")
 
 
 def record_api_bugs(cid, item, cards, run_id, base):
@@ -1333,10 +1401,11 @@ def _route(cid, text):
             return handle(cid, {"type": "action", "action": "run_items", "ids": ids}, quiet=True)
         return say(cid, "I can build and run the suite. Free questions need the AI part, which is not available on this computer.")
     recent = [f"{r['title']}: {r['status']} - {r.get('summary', '')}" for r in s["run"].get("results", [])][-8:]
+    ctx = _chat_context(cid)
     items = [{"id": i["id"], "title": i["title"], "area": i.get("area", "")} for i in s["suite"]][:80]
     try:
         r = brain.ask_json(
-            f"Project {c['name']} ({c['url']}). Documents: {[d.get('name') for d in docs_of(cid)]}. Suite items: {items}. Latest results: {recent}.\n"
+            f"Project {c['name']} ({c['url']}). Documents: {[d.get('name') for d in docs_of(cid)]}. Suite items: {items}. Latest results: {recent}.\n{ctx}"
             f"The tester wrote: {text!r}\nDecide what they want. Return JSON: "
             '{"intent":"run_all|run_some|whats_new|build|answer","ids":["item ids that match, for run_some"],"reply":"short friendly answer in the tester\'s language (Hinglish ok); for answer give the real answer"}',
             "You are Atlas, a QA assistant inside a testing tool. You route requests and answer briefly.", timeout=120)
@@ -1447,6 +1516,28 @@ def talk_live(cid, text):
     return False
 
 
+def _chat_context(cid):
+    """What Atlas knows right now, so a question like “which client did the test use?” can be answered from facts instead of guessing."""
+    s = state(cid)
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    parts = []
+    last = next((m for m in reversed(s["msgs"]) if m.get("kind") == "issue"), None)
+    if last:
+        it = next((i for i in s["suite"] if i["id"] == last.get("item")), None)
+        parts.append("The latest problem shown to the tester: " + " | ".join(last.get("lines", []))[:1200])
+        if it and it.get("steps"):
+            parts.append(f"The steps of that test ({it['title']}): " + json.dumps(it["steps"])[:1500] + f" Test data it uses: {it.get('test_data') or 'none'}.")
+    ft = forms_text(d)
+    if ft:
+        parts.append("Forms found on the site:\n" + ft[:2500])
+    if state(cid).get("brief") and s["brief"].get("summary"):
+        parts.append("What the product does: " + s["brief"]["summary"])
+    docs = docs_of(cid)
+    if docs:
+        parts.append("DOCUMENT EXCERPTS (answer from these when the question is about the product):\n" + docs_mod.pack(docs, cap=9000))
+    return ("\n".join(parts) + "\nIf the answer is in the context above, answer it directly and say which test step or document line it comes from. Do not say you lack information that is above.\n") if parts else ""
+
+
 def _route_scoped(cid, text):
     with brain.project(cid):
         _route(cid, text)
@@ -1454,7 +1545,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):
