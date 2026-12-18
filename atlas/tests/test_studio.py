@@ -716,3 +716,21 @@ def test_address_without_https_is_fixed_not_refused(tmp_path, monkeypatch):
     assert saved["url"] == "https://tender.xccelera.ai" and "ASK" not in sent
     studio.submit_access(cid, {"url": "not a site", "email": "a@b.c", "password": "x"})
     assert "ASK" in sent and any("does not look like a website address" in x for x in sent)
+
+
+def test_gaps_are_labelled_by_where_they_come_from_and_junk_is_dropped(tmp_path, monkeypatch):
+    import json
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append(k.get("lines", [])))
+    brief = {"summary": "s", "gaps": ["No user guide supplied, so promised behaviours are inferred", "Review queue actions", "Permission enforcement for non-admin users"]}
+    assert studio.real_gaps(cid, brief) == (["Review queue actions", "Permission enforcement for non-admin users"], False)
+    studio._suite_card(cid, [], brief)
+    lines = sent[-1]
+    assert any(l.startswith("Not covered yet (my own list from exploring the site; no documents were given): Review queue") for l in lines) and not any("No user guide" in l for l in lines)
+    (tmp_path / "docs.json").write_text(json.dumps([{"name": "guide.md", "kind": "user_guide", "text": "hello"}]), encoding="utf-8")
+    studio._suite_card(cid, [], brief)
+    assert any(l.startswith("Not covered yet (from the documents): Review queue") for l in sent[-1]) and studio.suite_view(cid)["gaps_from_docs"] is True

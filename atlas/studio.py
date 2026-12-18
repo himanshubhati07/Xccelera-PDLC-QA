@@ -361,7 +361,17 @@ set "writes": true on that scenario, and use upload steps for files. Scenarios t
 Approval or sign-off buttons (Approve, Sign off) may be used in a scenario when the guide describes them: the tester is asked before each such click."""
 
 
+GAP_JUNK = re.compile(r"no (user guide|documents?|docs?)\b.*(suppl|provid|given)|promised behaviou?rs are inferred|documents? (were|was) not (given|provided)", re.I)
+
+
+def real_gaps(cid, brief):
+    """The 'not covered yet' lines worth showing, and where they come from (documents, or only the AI's own look at the site)."""
+    lines = [g for g in (brief or {}).get("gaps", []) if isinstance(g, str) and g.strip() and not GAP_JUNK.search(g)][:8]
+    return lines, bool([d for d in docs_of(cid) if d.get("text")])
+
+
 def _brief_prompt(c, d, tabs, docs, entries, focus=None):
+    gap_what = "important things the documents describe that you did NOT write a scenario for" if any(x.get("text") for x in docs or []) else "important parts of the site (pages, forms, features) that you did NOT write a scenario for"
     screens = "\n".join(f"- {s['name']}  {s['path']}" for s in d.get("screens", [])[:70])
     feats = "\n".join(f"- {t['name']}: " + ", ".join(f['name'] for f in t['features'][:8]) for t in tabs[:30])
     found = "\n".join(f"- {e['kind']}: {e['label']} (page {e['path']})" for e in entries[:15])
@@ -393,7 +403,7 @@ Write the test plan as JSON:
      "priority": "P0 (login, data loss, security) | P1 (core flow) | P2 (normal) | P3 (cosmetic)", "preconditions": "what must be true before (logged in as ..., a tender exists ...)",
      "test_data": "data used, or none", "expected": "the expected result in one plain sentence",
      "steps": [ {{"do":"goto","value":"/path from the SITE MAP"}}, {{"do":"click","target":"visible label"}}, {{"do":"expect_text","value":"text a user would see"}} ]}} ],
- "gaps": ["important things the documents describe that you did NOT write a scenario for (one short line each, at most 8)"],
+ "gaps": ["{gap_what} (one short line each, at most 8; never write a line about missing documents)"],
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
 {STEPS_HELP}"""
@@ -568,11 +578,12 @@ def _explore(cid, c, progress):
 def _suite_card(cid, suite, brief):
     n = {k: sum(1 for i in suite if i["type"] == k) for k in ("api", "flow", "agent", "workflow")}
     checks = sum(i.get("n", 0) for i in suite if i["type"] == "api")
+    gaps, has_docs = real_gaps(cid, brief)
     say(cid, "Your test suite is ready.", "card", title="Test suite",
         lines=([brief["summary"]] if brief and brief.get("summary") else [])
         + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios, {n['agent']} agent chat test, {n['workflow']} staged workflow"]
         + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:40]
-        + ([f"Not covered yet (from the documents): {g}" for g in (brief or {}).get("gaps", [])[:8]] if brief else [])
+        + ([f"Not covered yet ({'from the documents' if has_docs else 'my own list from exploring the site; no documents were given'}): {g}" for g in gaps] if brief else [])
         + ["You can start everything, or tell me what to test, for example: “test the Rules tab” or “check the new features”."],
         buttons=[btn("Start testing everything", "run", "pri"), btn("Documents versus the application", "gap_report"), btn("Rebuild the suite", "build")])
 
@@ -3113,7 +3124,7 @@ def suite_view(cid):
             row["detail"] = {"preconditions": i.get("preconditions", ""), "test_data": i.get("test_data", ""), "expected": i.get("expected", ""), "steps": i.get("steps_text") or steps_text(i.get("steps", []))}
         items.append(row)
     return {"items": items, "docs": [{"name": d["name"], "kind": d.get("kind", "other"), "chars": len(d.get("text", ""))} for d in docs_of(cid)],
-            "summary": (s.get("brief") or {}).get("summary", ""), "gaps": (s.get("brief") or {}).get("gaps", []), "cases": len(structured(cid))}
+            "summary": (s.get("brief") or {}).get("summary", ""), "gaps": real_gaps(cid, s.get("brief"))[0], "gaps_from_docs": real_gaps(cid, s.get("brief"))[1], "cases": len(structured(cid))}
 
 
 JOB_LOCAL = threading.local()          # the job a thread belongs to (set by the server), so a deleted project's job can be cut off
