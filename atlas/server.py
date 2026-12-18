@@ -359,8 +359,6 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p, b = urlparse(self.path).path, self.body()
-        if p == "/api/studio/new":
-            return self.send(200, {"id": studio.new_project()})
         if p == "/api/studio/testdata":
             if not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})

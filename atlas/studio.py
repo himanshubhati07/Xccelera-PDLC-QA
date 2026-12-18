@@ -16,6 +16,7 @@ import uuid
 import agentrun
 import agents
 import apiagent
+import pagecheck
 import atlas as atlas_mod
 import brain
 import discover
@@ -511,6 +512,10 @@ def build_suite(cid, progress):
             wc = apiagent.make_cases([e for f in t["features"] for e in f["endpoints"] if e["key"] in eps])
             suite.append({"id": f"APIW-{slug(t['name'])}", "type": "apiwrite", "title": f"API create/update tests: {t['name']}", "area": t["name"], "endpoints": eps, "n": len(wc),
                           "writes": True, "promise": "calls that save data refuse bad input politely and need a login"})
+    shown = [sc for sc in d["screens"] if not sc.get("error") and sc.get("path")]
+    if shown:
+        suite.append({"id": "PAGE-quality", "type": "pagecheck", "title": "Page quality: fits phone and tablet, accessibility, load time, console errors", "area": "Whole site",
+                      "n": min(len(shown), pagecheck.MAX_PAGES), "promise": "every page works on small screens and for screen readers, loads fast and has a clean console"})
     suite += _items_from_brief(brief)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
     if chat:
@@ -882,6 +887,18 @@ def _exec_apiwrite(cid, item, ctx, progress):
     return out
 
 
+def _exec_pagecheck(cid, item, ctx, progress):
+    cards, rows = pagecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress)
+    opened = [r for r in rows if not r.get("error")]
+    out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60],
+           "proof_lines": [f"{r['path']} opened in {r['ms']} ms, {r['findings']} finding(s)" for r in opened],
+           "summary": f"{len(opened)} of {len(rows)} pages checked; " + (f"{len(cards)} quality finding(s) logged as bugs (the run goes on)" if cards else "nothing to report on phone, tablet, accessibility, speed or console")}
+    if rows and not opened:
+        out["status"], out["summary"] = "failed", "no page could be opened: " + rows[0].get("error", "")
+        out["transient"] = True
+    return out
+
+
 def _exec_flow(cid, item, ctx, progress):
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
@@ -972,7 +989,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return _batch_result(bt, ctx["c"])
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "pagecheck": _exec_pagecheck, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -1052,7 +1069,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "pagecheck": "Page quality", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -1172,6 +1189,13 @@ def run_suite(cid, progress, only=None):
                 record_created(cid, item, res, rid)
             except Exception:                                         # noqa: BLE001
                 pass
+            if item["type"] == "pagecheck" and res.get("cards") and res["status"] != "failed":
+                try:
+                    got = record_api_bugs(cid, item, res["cards"], rid, c["url"])
+                    res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
+                    run["results"][-1]["summary"] = res["summary"]
+                except Exception:                                     # noqa: BLE001
+                    pass
             if res["status"] == "failed" and item["id"] in ctl["skip"]:
                 say(cid, f"This one failed, but you asked me to skip it, so I noted it and moved on: {res['summary'][:160]}", "result", status="failed")
                 run["state"] = "running"
@@ -1649,14 +1673,27 @@ def record_api_bugs(cid, item, cards, run_id, base):
     out = []
     for x in cards:
         w, dev = x["where"], x["developer"]
-        key = f"api:{x['key']}:{w.get('endpoint', '')}"
+        page_q = w.get("feature") == "page quality"
+        key = f"page:{x['key']}" if page_q else f"api:{x['key']}:{w.get('endpoint', '')}"      # the same page problem on 8 pages is ONE bug
         sev = x.get("severity") or ("Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High"))
         method = dev.get("method") or "GET"
         steps = ["Sign in as the test admin" if "AUTH" not in x["key"] and x["key"] != "w_noauth" else "Do not sign in", f"Send {method} {base}{dev.get('path') or ''}" + (f" with the body {dev['body']}" if dev.get("body") else ""),
                  "Compare the reply with the expected result"]
-        b = _record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, steps, "A clean, correct answer without internal details",
-                    f"HTTP {dev.get('http')}: {dev.get('detail')}", "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
+        b = _record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, x.get("steps") or steps, x.get("expected") or "A clean, correct answer without internal details",
+                    x.get("actual") or f"HTTP {dev.get('http')}: {dev.get('detail')}", "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
                     None, x["owner"])
+        if page_q:
+            bug, _new = b
+            pages = bug.setdefault("evidence", {}).setdefault("pages", [])
+            if w.get("endpoint") and w["endpoint"] not in pages:
+                pages.append(w["endpoint"])
+                bug["actual"] = f"On {len(pages)} page{'s' if len(pages) != 1 else ''}: {', '.join(pages[:8])}" + (" …" if len(pages) > 8 else "") + f". First seen: {x['developer'].get('detail', '')}"
+                with LOCK:
+                    allb = bugs_of(cid)
+                    for o in allb:
+                        if o["id"] == bug["id"]:
+                            o["evidence"], o["actual"] = bug["evidence"], bug["actual"]
+                    save_json(_bugs_file(cid), allb)
         out.append(b)
     return out
 
@@ -2043,6 +2080,9 @@ def structured(cid, with_api=True):
             for x in _api_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Test account exists" if x["check"] != "AUTH" else "Not signed in",
                              "steps": x["steps"], "expected": x["expected"], "priority": x["priority"], "test_data": x.get("path") or "none", "kind": "API check", "new": bool(it.get("new"))})
+        elif it["type"] == "pagecheck" and with_api:
+            rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in", "steps": ["Open each page at desktop, tablet (768) and phone (390) width", "Check images, fields and buttons for names/labels, the title, the language, the load time and the console"],
+                         "expected": "No sideways scrolling, every control has a name, load under 4 s, no console errors", "priority": "P2", "test_data": "none", "kind": "Page quality", "new": False})
         elif it["type"] == "apiwrite" and with_api:
             for x in _write_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if x["check"] == "NOAUTH" else "Test account exists; test records allowed",

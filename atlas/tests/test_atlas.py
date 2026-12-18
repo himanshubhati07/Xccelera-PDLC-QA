@@ -45,7 +45,7 @@ def test_norm_path_and_redact():
 
 
 def test_openapi_found_and_spa_rejected(site, found):
-    assert found["url"].endswith("/openapi.json") and len(found["api"]) == 7
+    assert found["url"].endswith("/openapi.json") and len(found["api"]) == 8
 
 
 def test_browser_capture_finds_screens_login_and_calls(found):
