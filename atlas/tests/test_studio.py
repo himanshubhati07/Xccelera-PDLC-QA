@@ -667,3 +667,52 @@ def test_fill_handles_select_lists_and_choose_or_type_comboboxes():
         pg.set_content("<input id=t>")
         assert flowrun.fill_smart(pg, pg.locator("#t"), "hello", "Name").startswith("typed into")
         b.close()
+
+
+def test_deleting_a_project_stops_its_running_job_and_it_cannot_recreate_the_folder(tmp_path, monkeypatch):
+    import threading
+    import time as _t
+    import server
+    import studio
+    monkeypatch.setattr(server, "DATA", tmp_path)
+    monkeypatch.setattr(studio, "DATA", tmp_path)
+    studio.API = server._studio_api()
+    cid = "doomed"
+    (tmp_path / cid).mkdir()
+    out = {}
+    started = threading.Event()
+
+    def long_job(progress):
+        started.set()
+        for _ in range(60):
+            _t.sleep(0.1)
+            server.cdir(cid)                                   # every touch of the project is checked
+        out["finished_normally"] = True
+
+    job, err = server.start_job(cid, "studio", long_job)
+    assert started.wait(5) and not err
+    studio.state(cid)
+    server.JOBS.pop(cid)["cancel"] = True                      # what the delete handler does
+    studio.forget(cid)
+    job_thread_done = _t.time() + 5
+    while job["state"] == "running" and _t.time() < job_thread_done:
+        _t.sleep(0.1)
+    assert job["state"] == "error" and "deleted" in job["msg"] and "finished_normally" not in out
+    assert not (tmp_path / cid).exists(), "a deleted project's job must not bring its folder back"
+    assert server.JOBS.get(cid) is None, "the new project with the same name starts without that job's feed"
+
+
+def test_address_without_https_is_fixed_not_refused(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = tmp_path.name
+    saved = {}
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": ""}, save_conn=lambda c, pw: saved.update(c), creds=lambda c: ("", ""))
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda *a, **k: sent.append(a[1] if len(a) > 1 else ""))
+    monkeypatch.setattr(studio, "ask_access", lambda *a, **k: sent.append("ASK"))
+    monkeypatch.setattr(studio, "_start", lambda *a, **k: None)
+    studio.submit_access(cid, {"url": " tender.xccelera.ai/ ", "email": "a@b.c", "password": "x"})
+    assert saved["url"] == "https://tender.xccelera.ai" and "ASK" not in sent
+    studio.submit_access(cid, {"url": "not a site", "email": "a@b.c", "password": "x"})
+    assert "ASK" in sent and any("does not look like a website address" in x for x in sent)

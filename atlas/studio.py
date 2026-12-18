@@ -275,9 +275,11 @@ def ask_access(cid, password_only=False):
 
 
 def submit_access(cid, v):
-    url = (v.get("url") or "").strip()
+    url = re.sub(r"\s+", "", v.get("url") or "")
+    if url and not url.startswith(("http://", "https://")) and re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}(:\d+)?(/|$)", url):
+        url = "https://" + url                                         # tender.xccelera.ai is enough: https:// is added
     if not url.startswith(("http://", "https://")):
-        say(cid, "The address must start with https:// - please fill it again.")
+        say(cid, "That does not look like a website address. Type it like https://tender.xccelera.ai")
         return ask_access(cid)
     c = dict(API.conn(cid))
     c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip())
@@ -1583,7 +1585,10 @@ def _run_item_once(cid, item, ctx, progress):
     """Agent items need their own browser, so they run in a fresh thread (sync Playwright cannot nest)."""
     box = {}
 
+    parent_job = getattr(JOB_LOCAL, "job", None)
+
     def work():
+        JOB_LOCAL.job = parent_job
         try:
             with brain.project(cid):                                   # AI calls made inside this thread count for this project
                 box["res"] = EXEC[item["type"]](cid, item, ctx, progress)
@@ -3111,13 +3116,28 @@ def suite_view(cid):
             "summary": (s.get("brief") or {}).get("summary", ""), "gaps": (s.get("brief") or {}).get("gaps", []), "cases": len(structured(cid))}
 
 
+JOB_LOCAL = threading.local()          # the job a thread belongs to (set by the server), so a deleted project's job can be cut off
+
+
+def cancelled(cid=None):
+    j = getattr(JOB_LOCAL, "job", None)
+    return bool(j and j.get("cancel") and (cid is None or j.get("cid") == cid))
+
+
 def forget(cid):
-    """Delete a project completely: its chat, suite, documents, uploads and results."""
+    """Delete a project completely: its chat, suite, documents, uploads and results. A job still running for it is told to stop and may not touch the project again."""
     if not cid or cid == HOME or ".." in cid or "/" in cid:
         return
     with LOCK:
+        ctl = CTL.pop(cid, None)
+        if ctl:
+            ctl["stop"] = True
+            ctl["go"].set()
+        q = CMDS.pop(cid, None)
+        if q:
+            q.put({"cmd": "stop"})                                        # a job that waits for an answer wakes up and ends
         ST.pop(cid, None)
-        CMDS.pop(cid, None)
+        UNATTENDED.pop(cid, None)
     shutil.rmtree(DATA / cid, ignore_errors=True)
 
 

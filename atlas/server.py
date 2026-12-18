@@ -44,7 +44,13 @@ def creds(c):
     return c.get("email", ""), ""
 
 
+class ProjectDeleted(RuntimeError):
+    pass
+
+
 def cdir(cid):
+    if studio.cancelled(cid):
+        raise ProjectDeleted("this project was deleted while the job was running: the job stops here")      # a deleted project's job must not recreate its folder
     d = DATA / cid
     d.mkdir(exist_ok=True)
     return d
@@ -64,10 +70,11 @@ def start_job(cid, kind, fn):
         j = JOBS.get(cid)
         if j and j["state"] == "running":
             return None, f"a {j['kind']} job is already running for this connection"
-        JOBS[cid] = {"id": uuid.uuid4().hex[:6], "kind": kind, "state": "running", "msg": "Starting", "started": time.time(), "result": None, "events": []}
+        JOBS[cid] = {"cid": cid, "id": uuid.uuid4().hex[:6], "kind": kind, "state": "running", "msg": "Starting", "started": time.time(), "result": None, "events": []}
     job = JOBS[cid]
 
     def work():
+        studio.JOB_LOCAL.job = job
         try:
             job["result"] = fn(Progress(job, cdir(cid) / "live.jpg"))
             job["state"], job["msg"] = "done", "Finished"
@@ -516,6 +523,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "confirm is required"})
             save_json(CONN_FILE, [x for x in conns() if x["id"] != b.get("id")])
             PASSWORDS.pop(b.get("id"), None)
+            with LOCK:
+                zombie = JOBS.pop(b.get("id"), None)
+            if zombie:
+                zombie["cancel"] = True                                    # its thread ends at the next touch of the project
             studio.forget(b.get("id"))
             return self.send(200, {"ok": True})
         if p == "/api/judge":
