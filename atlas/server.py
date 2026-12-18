@@ -248,6 +248,22 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.export_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/quality":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.quality(q["id"]))
+        if p == "/api/studio/testdata":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.td_of(q["id"]))
+        if p == "/api/studio/testdata.csv":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.td_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p == "/api/studio/env":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.env_view(q["id"]))
         if p == "/api/studio/audit":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -327,6 +343,20 @@ class H(BaseHTTPRequestHandler):
         p, b = urlparse(self.path).path, self.body()
         if p == "/api/studio/new":
             return self.send(200, {"id": studio.new_project()})
+        if p == "/api/studio/testdata":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, {"values": studio.td_save(b["id"], b.get("values") or [])})
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p == "/api/studio/env":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.env_change(b["id"], b.get("action", ""), b.get("name", ""), b.get("url", "")))
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
         if p == "/api/studio/send":
             if b.get("id") != studio.HOME and not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})

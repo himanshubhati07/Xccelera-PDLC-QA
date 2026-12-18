@@ -198,3 +198,116 @@ def test_guardrails_count_limit_and_log(tmp_path, monkeypatch):
     studio.audit(cid, "test_data_allowed", "on a site that looks LIVE", "tester")
     rows = studio.audit_of(cid)
     assert rows[0]["action"] == "test_data_allowed" and rows[0]["who"] == "tester" and rows[1]["action"] == "ai_limit", "newest first"
+
+
+def test_self_healing_finds_a_renamed_label_but_never_crosses_risk_classes():
+    from playwright.sync_api import sync_playwright
+    srv, base = fake_site.start()
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            pg = b.new_page()
+            pg.set_content("<nav><a href='#'>Dashboard</a> <button>Save changes</button> <button>Delete team</button> <button>Approve gate</button></nav><label>Full name<input placeholder='Your full name'></label>")
+            assert flowrun.heal(pg, "Dashbord") == "Dashboard", "a typo"
+            assert flowrun.heal(pg, "Save") == "Save changes", "an extra word (a write label stays a write label)"
+            assert flowrun.heal(pg, "Open") is None, "nothing close: do not guess"
+            assert flowrun.heal(pg, "Delete tea") == "Delete team", "a destructive label may only heal to a destructive label"
+            assert flowrun.heal(pg, "Gate 1") is None, "an ordinary label never becomes an approval button"
+            hooks = {}
+            st, detail = flowrun.do_step(pg, base, {"do": "expect_visible", "target": "Dashbord"}, hooks=hooks)
+            assert st == "passed" and hooks["healed_now"] == {"was": "Dashbord", "now": "Dashboard"} and "now calls it" in detail
+            r = flowrun.run_flow(pg, base, [{"do": "expect_visible", "target": "Dashbord"}, {"do": "expect_visible", "target": "Nothing like it"}])
+            assert r["healed"] == [{"n": 1, "was": "Dashbord", "now": "Dashboard"}] and not r["ok"], "heals what is close, still fails what is not"
+            b.close()
+    finally:
+        srv.shutdown()
+
+
+def test_regression_impact_names_the_existing_tests_that_touch_what_changed():
+    import impact
+
+    def scr(path, name, btns):
+        return {"path": path, "name": name, "surfaces": {"btns": [{"text": b, "inNav": False} for b in btns], "chips": [], "files": [], "boxes": []}}
+
+    def ep(m, p, keys):
+        return {"method": m, "path": p, "shape": {"keys": keys}}
+    old = {"screens": [scr("/team", "Team", ["Add member", "Export"]), scr("/items", "Items", ["Search"]), scr("/old", "Old page", [])], "endpoints": [ep("GET", "/api/team", ["id", "email"]), ep("GET", "/api/items", ["id"]), ep("GET", "/api/gone", ["x"])]}
+    new = {"screens": [scr("/team", "Team", ["Add member"]), scr("/items", "Items", ["Search"]), scr("/fresh", "Fresh", [])], "endpoints": [ep("GET", "/api/team", ["id", "email", "role"]), ep("GET", "/api/items", ["id"]), ep("GET", "/api/fresh", ["y"])]}
+    d = impact.diff(old, new)
+    assert d["added_pages"] == {"/fresh": "Fresh"} and d["gone_pages"] == {"/old": "Old page"} and d["changed_pages"]["/team"]["removed"] == ["Export"]
+    assert d["added_eps"] == ["GET /api/fresh"] and d["gone_eps"] == ["GET /api/gone"] and d["changed_eps"]["GET /api/team"]["added"] == ["role"] and impact.total(d) == 6
+    suite = [{"id": "f1", "type": "flow", "title": "Export the team", "steps": [{"do": "goto", "value": "/team"}, {"do": "click", "target": "Export"}]},
+             {"id": "f2", "type": "flow", "title": "Search items", "steps": [{"do": "goto", "value": "/items?x=1"}, {"do": "click", "target": "Search"}]},
+             {"id": "a1", "type": "api", "title": "API checks: Team", "cases": ["TC-TEA-001", "TC-TEA-002"]},
+             {"id": "a2", "type": "api", "title": "API checks: Items", "cases": ["TC-ITE-001"]},
+             {"id": "a3", "type": "api", "title": "API checks: Gone", "cases": ["TC-GON-001"]}, {"id": "n1", "type": "flow", "title": "new one", "new": True, "steps": [{"do": "goto", "value": "/team"}]}]
+    cmap = {"TC-TEA-001": "GET /api/team", "TC-TEA-002": "GET /api/team", "TC-ITE-001": "GET /api/items"}
+    hit = {h["id"]: h["reasons"] for h in impact.impacted(suite, d, cmap)}
+    assert set(hit) == {"f1", "a1", "a3"}, "unchanged items (f2, a2) and brand-new items are left alone"
+    assert any("Export" in r for r in hit["f1"]) and any("role" in r for r in hit["a1"]) and any("does not exist" in r for r in hit["a3"])
+
+
+def _proj(tmp_path, saved):
+    import types
+    import studio
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: saved.get("c"), save_conn=lambda c, password="": saved.update(c=c))
+    return tmp_path.name
+
+
+def test_quality_score_test_data_replay_and_environments(tmp_path):
+    import json
+    import studio
+    saved = {"c": {"id": "x", "name": "Shop", "url": "https://shop-staging.example.com"}}
+    cid = _proj(tmp_path, saved)
+    st = studio.state(cid)
+    st["suite"] = [{"id": "a", "title": "A", "type": "flow", "tc": "TC-A-001", "steps": [{"do": "fill", "target": "Name", "value": "{{Tender name}}"}]}, {"id": "b", "title": "B", "type": "api", "cases": []}]
+    # --- quality: two runs, B flips back and forth, one open High bug
+    (tmp_path / "studio_runs").mkdir()
+    for n, (sa, sb) in enumerate([("passed", "failed"), ("passed", "passed"), ("passed", "failed")]):
+        (tmp_path / "studio_runs" / f"r{n}.json").write_text(json.dumps({"id": f"r{n}", "started": 1000 + n, "state": "done", "results": [{"item": "a", "title": "A", "status": sa}, {"item": "b", "title": "B", "status": sb}]}), encoding="utf-8")
+    (tmp_path / "bugs.json").write_text(json.dumps([{"id": "BUG-001", "severity": "High", "status": "open", "item": "b", "affected": ["b"]}]), encoding="utf-8")
+    q = studio.quality(cid)
+    assert q["pass_rate"] == 50 and q["open_bugs"] == 1 and q["severity"]["High"] == 1 and q["unstable"][0]["item"] == "b" and len(q["trend"]) == 3
+    assert q["score"] == studio.quality_score(0.5, q["coverage"] / 100, [{"severity": "High"}]) and 0 <= q["score"] <= 100
+    assert studio.quality_score(None, 1, []) is None and studio.quality_score(1.0, 1.0, []) == 100
+    # --- a passing run marks the open bug fixed; a failing one does not
+    studio._mark_fixed(cid, {"id": "r9", "results": [{"item": "a", "status": "passed"}]})
+    assert studio.bugs_of(cid)[0]["status"] == "open"
+    assert studio._mark_fixed(cid, {"id": "r9", "results": [{"item": "b", "status": "passed"}]}) == ["BUG-001"] and studio.bugs_of(cid)[0]["status"] == "fixed"
+    # --- test data: own values, {{vars}}, secrets refused, created list + csv
+    studio.td_save(cid, [{"key": "Tender name", "value": "ATLAS-TEST-Tower"}, {"key": "", "value": "x"}])
+    assert studio.td_values(cid) == {"Tender name": "ATLAS-TEST-Tower"}
+    assert studio.td_vars(st["suite"][0]["steps"], studio.td_values(cid))[0]["value"] == "ATLAS-TEST-Tower" and st["suite"][0]["steps"][0]["value"] == "{{Tender name}}", "the saved scenario is not changed"
+    try:
+        studio.td_save(cid, [{"key": "Admin password", "value": "x"}])
+        raise AssertionError("secrets must be refused")
+    except ValueError as e:
+        assert "never saved" in str(e)
+    st["allow_write"] = True
+    studio.record_created(cid, st["suite"][0], {"steps": [{"do": "fill", "target": "Name", "value": "ATLAS-TEST-Tower", "status": "passed"}, {"do": "click", "target": "Save", "status": "passed"},
+                                                          {"do": "click", "target": "Save", "status": "skipped"}]}, "r9")
+    cr = studio.td_of(cid)["created"]
+    assert [c["kind"] for c in cr] == ["text typed", "button pressed"] and "ATLAS-TEST-Tower" in studio.td_csv(cid)
+    st["allow_write"] = False
+    studio.record_created(cid, st["suite"][0], {"steps": [{"do": "fill", "value": "ATLAS-TEST-x", "status": "passed"}]}, "r9")
+    assert len(studio.td_of(cid)["created"]) == 2, "read-only runs create nothing, so nothing is listed"
+    # --- replay comparison
+    cmp_ = studio.compare_runs([{"item": "a", "status": "failed"}, {"item": "b", "status": "passed"}, {"item": "c", "status": "failed"}, {"item": "d", "status": "passed"}],
+                               [{"item": "a", "status": "passed"}, {"item": "b", "status": "failed"}, {"item": "c", "status": "failed"}, {"item": "d", "status": "passed"}])
+    assert [c["change"] for c in cmp_] == ["fixed", "new_failure", "still_failing", "same"]
+    # --- environments
+    v = studio.env_view(cid)
+    assert v["active"] == "Main" and v["envs"][0]["live"] is False
+    studio.env_change(cid, "add", "Production", "shop.example.com")
+    assert saved["c"]["envs"][-1] == {"name": "Production", "url": "https://shop.example.com"} and studio.env_view(cid)["envs"][-1]["live"] is True
+    for bad in (("add", "Production", "https://x.example.com"), ("add", "", "https://x.example.com"), ("add", "Bad", "not a url"), ("remove", "Main", ""), ("use", "Nope", "")):
+        try:
+            studio.env_change(cid, *bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    st["allow_write"], st["approved_agents"] = True, True
+    studio.env_change(cid, "use", "Production")
+    assert saved["c"]["url"] == "https://shop.example.com" and st["allow_write"] is None and st["approved_agents"] is False, "every environment asks for approval again"
+    assert any(m["kind"] == "card" and "CARE" in " ".join(m["lines"]) for m in st["msgs"][-2:]), "a live-looking environment warns"
+    assert studio.env_change(cid, "remove", "Main")["envs"][0]["name"] == "Production"

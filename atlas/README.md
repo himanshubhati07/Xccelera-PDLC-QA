@@ -49,3 +49,13 @@ Deleting a project asks twice. Running an agent and the AI judge need `confirm`.
 
 ## Known limits
 Only APIs the UI calls are seen (OpenAPI fills the rest). Login must be an email + password form. Paths with ids are tested only when the browser saw an example id.
+
+## Quality, safety and day-to-day tools (Projects tab and chat)
+
+- **Quality dashboard**: one score per project (what passes, what is covered, open bugs), the last runs as bars, unstable tests, and how the score is worked out.
+- **Regression impact**: "Is anything new on the site?" also lists pages/APIs that CHANGED and the existing tests that touch them; one button re-tests only those.
+- **Replay**: re-run an old run (or one bug) and get a fixed / still failing / newly failing comparison; a bug whose test passes again is marked fixed.
+- **Self-healing**: a renamed button or field (typo, extra word) is found by its closest label and reported as "label changed"; it never heals across risk classes (a normal label never becomes delete/approve).
+- **Test data**: your own values used as `{{name}}` in scenarios (no passwords), and a clean-up list of what Atlas created (Atlas never deletes).
+- **Environments**: add Staging/Production for one project and switch in the sidebar; approvals are asked again per environment and a live-looking site shows a warning.
+- **Guardrails**: AI calls per project (`ATLAS_MAX_AI_CALLS`), run time limit (`ATLAS_MAX_RUN_MINUTES`), activity log of who allowed what.

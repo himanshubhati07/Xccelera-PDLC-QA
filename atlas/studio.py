@@ -20,6 +20,7 @@ import brain
 import discover
 import docs as docs_mod
 import explain
+import impact
 import flowrun
 import testgen
 from core import DATA, load_json, redact, save_json, slug
@@ -240,7 +241,7 @@ API FEATURES SEEN BY TAB:
 AGENT ENTRY POINTS FOUND:
 {found or '(none)'}
 
-DOCUMENTS (the user guide is the main source; the others add detail):
+{td_block(c['id'])}DOCUMENTS (the user guide is the main source; the others add detail):
 {docs_mod.pack(docs) or '(no documents were given: base everything on the site map)'}
 
 Write the test plan as JSON:
@@ -254,6 +255,11 @@ Write the test plan as JSON:
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
 {STEPS_HELP}"""
+
+
+def td_block(cid):
+    v = td_values(cid)
+    return ("TEST DATA the tester wants used (write {{name}} in a fill step's value to use one; never invent other data for these):\n" + "\n".join(f"- {k}" for k in v) + "\n\n") if v else ""
 
 
 def steps_text(steps):
@@ -373,20 +379,25 @@ def check_changes(cid, progress):
     save_json(API.cdir(cid) / "discovery.prev.json", old)
     API.do_discover(c, False, True)(progress)
     new = load_json(f, None)
-    os_, ns_ = _screen_keys(old), _screen_keys(new)
-    added_pages = {p: n for p, n in ns_.items() if p not in os_}
-    gone_pages = {p: n for p, n in os_.items() if p not in ns_}
-    added_eps = sorted(_ep_keys(new) - _ep_keys(old))
-    if not (added_pages or gone_pages or added_eps):
+    dff = impact.diff(old, new)
+    if not impact.total(dff):
         say(cid, "Nothing new: the pages and APIs are the same as when the suite was built.", "text")
         return {"changes": 0}
-    lines = [f"New page: {n} ({p})" for p, n in added_pages.items()] + [f"Page not found anymore: {n} ({p})" for p, n in gone_pages.items()] + [f"New API call: {k}" for k in added_eps[:25]]
-    say(cid, "I found changes.", "card", title=f"{len(added_pages) + len(added_eps)} new things, {len(gone_pages)} gone", lines=lines,
-        buttons=[btn("Test the new things", "test_new", "pri"), btn("Not now", "not_now")])
+    tabs = atlas_mod.build(new["endpoints"], new["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
+    cmap = {x["id"]: x["endpoint"] for x in testgen.make_cases(tabs)}
+    hit = impact.impacted(state(cid)["suite"], dff, cmap)
+    lines = ([f"New page: {n} ({p})" for p, n in dff["added_pages"].items()] + [f"Page not found anymore: {n} ({p})" for p, n in dff["gone_pages"].items()]
+             + [f"Page changed: {v['name']} ({p}): " + impact._page_reason(v)[9:-1] for p, v in dff["changed_pages"].items()]
+             + [f"New API call: {k}" for k in dff["added_eps"][:25]] + [f"API call removed: {k}" for k in dff["gone_eps"][:15]] + [f"API call changed: {k}: " + impact._ep_reason(v)[9:-1] for k, v in list(dff["changed_eps"].items())[:15]])
+    if hit:
+        lines += [f"Existing test affected: {h['title']}: {h['reasons'][0]}" for h in hit[:12]]
+    new_n = len(dff["added_pages"]) + len(dff["added_eps"])
+    say(cid, "I found changes.", "card", title=f"{new_n} new things, {len(dff['gone_pages']) + len(dff['gone_eps'])} gone, {len(dff['changed_pages']) + len(dff['changed_eps'])} changed · {len(hit)} existing tests affected", lines=lines,
+        buttons=([btn("Test the new things" + (" and the affected tests" if hit else ""), "test_new", "pri")] if new_n else []) + ([btn("Re-test the affected tests", "retest_impacted", "" if new_n else "pri")] if hit else []) + [btn("Not now", "not_now")])
     s = state(cid)
-    s["pending_new"] = {"pages": added_pages, "eps": added_eps, "gone": gone_pages}
+    s["pending_new"] = {"pages": dff["added_pages"], "eps": dff["added_eps"], "gone": dff["gone_pages"], "impacted": [h["id"] for h in hit]}
     save(cid)
-    return {"changes": len(added_pages) + len(added_eps)}
+    return {"changes": impact.total(dff), "impacted": len(hit)}
 
 
 def build_new_items(cid, progress):
@@ -564,6 +575,7 @@ def _hooks(cid):
             folder = API.cdir(cid) / "auto" / uuid.uuid4().hex[:6]
             folder.mkdir(parents=True, exist_ok=True)
             (folder / name).write_bytes(data)
+            td_created(cid, "file made", name, f"sample .{fmt} file for “{label}” (on this computer; it was added to the site only if the test uploaded it)", run_id=state(cid)["run"].get("id", ""))
             say(cid, f"I made a small sample .{fmt} file for “{label}” myself.", "text")
             return str(folder / name)
         say(cid, f"I need a real file for “{label}”" + (f" (.{fmt})" if fmt else "") + ". I cannot make this type myself. Upload one, or skip this test.", "need_file",
@@ -604,11 +616,13 @@ def _exec_api(cid, item, ctx, progress):
 
 
 def _exec_flow(cid, item, ctx, progress):
-    r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], item["steps"], progress, progress.shot, ctx["hooks"])
+    r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
     out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {},
-           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")}
+           "healed": r.get("healed", []),
+           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")
+           + "".join(f". Label changed on the page: “{h['was']}” is now “{h['now']}” (tell the team if this was not planned)" for h in r.get("healed", [])[:2])}
     if not r["ok"] and any("no file was given" in x.get("detail", "") for x in r["steps"]) and not r["api_errors"]:
         out["status"], out["summary"] = "skipped", "needs a file you did not provide"
     elif not r["ok"]:
@@ -758,13 +772,14 @@ def run_suite(cid, progress, only=None):
         ask_access(cid, password_only=True)
         raise RuntimeError("the login is needed first - fill the form in the chat")
     s = state(cid)
-    items = [i for i in s["suite"] if not only or i["id"] in set(only)]
+    items = [i for i in s["suite"] if only is None or i["id"] in set(only)]            # an empty list means "nothing", never "everything"
     if not items:
         say(cid, "I found nothing in the suite that matches. Tell me another name, or start everything.", "text", buttons=[btn("Start testing everything", "run", "pri")])
         return {}
     d = load_json(API.cdir(cid) / "discovery.json", None)
     rid = uuid.uuid4().hex[:8]
-    run = {"id": rid, "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all"}
+    run = {"id": rid, "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all",
+           "env": (next((e["name"] for e in envs_of(c) if e["url"] == c["url"]), "Main")), "url": c["url"]}
     s["run"] = run
     CMDS[cid] = queue.Queue()
     ctl = CTL[cid] = {"pause": False, "stop": False, "skip": set(), "go": threading.Event(), "ids": [i["id"] for i in items]}
@@ -832,6 +847,10 @@ def run_suite(cid, progress, only=None):
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
             keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
+            try:
+                record_created(cid, item, res, rid)
+            except Exception:                                         # noqa: BLE001
+                pass
             if res["status"] == "failed" and item["id"] in ctl["skip"]:
                 say(cid, f"This one failed, but you asked me to skip it, so I noted it and moved on: {res['summary'][:160]}", "result", status="failed")
                 run["state"] = "running"
@@ -876,6 +895,7 @@ def run_suite(cid, progress, only=None):
             idx += 1
         br.close()
     CTL.pop(cid, None)
+    fixed = _mark_fixed(cid, run)
     ok = sum(1 for r in run["results"] if r["status"] == "passed")
     bad = sum(1 for r in run["results"] if r["status"] == "failed")
     run["state"], run["ended"] = ("stopped" if stopped else "done"), int(time.time())
@@ -884,10 +904,240 @@ def run_suite(cid, progress, only=None):
     save_json(API.cdir(cid) / "studio_runs" / f"{rid}.json", run)
     ai = f"AI use in this session: {brain.USAGE['calls']} calls" if brain.USAGE["calls"] else "No AI calls used."
     say(cid, "Stopped." if stopped else "Finished.", "card", title="Result",
-        lines=[f"{ok} passed, {bad} had problems, {len(run['results']) - ok - bad} skipped or test problems", ai],
+        lines=[f"{ok} passed, {bad} had problems, {len(run['results']) - ok - bad} skipped or test problems", ai] + ([f"Looks fixed now: {', '.join(fixed)}"] if fixed else []),
         buttons=[btn("Test everything again", "run"), btn("Is anything new on the site?", "check_changes")])
     save(cid)
-    return {"ok": ok, "failed": bad}
+    return {"ok": ok, "failed": bad, "run": rid}
+
+
+# ------------------------------------------------------------------ quality dashboard
+SEV_WEIGHT = {"Critical": 25, "High": 10, "Medium": 4, "Low": 1}
+
+
+def _runs_old_to_new(cid):
+    f = API.cdir(cid) / "studio_runs"
+    return sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: r.get("started", 0)) if f.exists() else []
+
+
+def quality_score(pass_rate, coverage, open_bugs):
+    """0-100. Half is how much of what ran passes, 30% how much of the product is covered, 20% is lost to open bugs by severity."""
+    if pass_rate is None:
+        return None
+    bug_part = max(0, 100 - sum(SEV_WEIGHT.get(b["severity"], 4) for b in open_bugs))
+    cov = 0 if coverage is None else coverage
+    return round(0.5 * pass_rate * 100 + 0.3 * cov * 100 + 0.2 * bug_part)
+
+
+def quality(cid):
+    runs, suite, bugs, gap = _runs_old_to_new(cid), state(cid)["suite"], bugs_of(cid), gap_report_of(cid)
+    status = last_status(cid)
+    ids = {i["id"] for i in suite}
+    latest = {k: v for k, v in status.items() if k in ids}
+    done = [v for v in latest.values() if v["status"] in ("passed", "failed")]
+    pass_rate = (sum(1 for v in done if v["status"] == "passed") / len(done)) if done else None
+    if gap and gap.get("features"):
+        coverage = gap["counts"]["tested"] / len(gap["features"])
+        cov_note = f"{gap['counts']['tested']} of {len(gap['features'])} documented features are tested"
+    else:
+        coverage = (len(latest) / len(ids)) if ids else None
+        cov_note = f"{len(latest)} of {len(ids)} test items have been run (run “Documents versus the application” for a better number)"
+    open_bugs = [b for b in bugs if b["status"] == "open"]
+    trend = []
+    for r in runs[-10:]:
+        ex = [x for x in r.get("results", []) if x["status"] in ("passed", "failed")]
+        trend.append({"at": r.get("started"), "passed": sum(1 for x in ex if x["status"] == "passed"), "failed": sum(1 for x in ex if x["status"] == "failed"), "env": r.get("env", ""),
+                      "rate": round(100 * sum(1 for x in ex if x["status"] == "passed") / len(ex)) if ex else None})
+    flips = {}
+    for r in runs:
+        for x in r.get("results", []):
+            if x["status"] in ("passed", "failed"):
+                flips.setdefault(x["item"], []).append(x["status"])
+    unstable = [{"item": k, "title": next((i["title"] for i in suite if i["id"] == k), k), "changes": sum(1 for a, b in zip(v, v[1:]) if a != b)} for k, v in flips.items() if sum(1 for a, b in zip(v, v[1:]) if a != b) >= 2]
+    sev = {k: sum(1 for b in open_bugs if b["severity"] == k) for k in SEV_WEIGHT}
+    return {"score": quality_score(pass_rate, coverage, open_bugs), "pass_rate": None if pass_rate is None else round(pass_rate * 100), "coverage": None if coverage is None else round(coverage * 100), "coverage_note": cov_note,
+            "open_bugs": len(open_bugs), "fixed_bugs": sum(1 for b in bugs if b["status"] == "fixed"), "severity": sev, "trend": trend, "unstable": unstable[:6], "items": len(suite), "cases": len(structured(cid)),
+            "never_run": sum(1 for i in ids if i not in latest), "ai": ai_usage(cid), "last_run": runs[-1].get("started") if runs else None,
+            "how": "Score = 50% of what ran passes + 30% coverage of the documented features + 20% minus open bugs (Critical 25, High 10, Medium 4, Low 1 points each)."}
+
+
+# ------------------------------------------------------------------ test data manager
+SECRETISH = re.compile(r"pass(word)?|secret|token|api.?key|otp|pin\b", re.I)
+
+
+def _td_file(cid):
+    return API.cdir(cid) / "testdata.json"
+
+
+def td_of(cid):
+    d = load_json(_td_file(cid), {"values": [], "created": []})
+    return {"values": d.get("values", []), "created": d.get("created", [])}
+
+
+def td_values(cid):
+    return {v["key"]: v["value"] for v in td_of(cid)["values"]}
+
+
+def td_save(cid, values):
+    """The tester's own test data (names, emails, numbers). Passwords and keys are refused: they must never be saved in files."""
+    clean = []
+    for v in (values or [])[:30]:
+        k, val = str(v.get("key", "")).strip()[:60], str(v.get("value", "")).strip()[:200]
+        if not k or not val:
+            continue
+        if SECRETISH.search(k):
+            raise ValueError(f"“{k}” looks like a secret. Passwords and keys are never saved here: put them in the project's login or in the .env file.")
+        clean.append({"key": k, "value": val})
+    with LOCK:
+        d = td_of(cid)
+        d["values"] = clean
+        save_json(_td_file(cid), d)
+    audit(cid, "test_data_saved", f"{len(clean)} value(s)", "tester")
+    return clean
+
+
+def td_vars(steps, vals):
+    """Copy of the steps with {{key}} replaced by the tester's value, so one scenario can run with the tester's own data."""
+    if not vals:
+        return steps
+    def sub(x):
+        return re.sub(r"\{\{\s*([^}]+?)\s*\}\}", lambda m: vals.get(m.group(1), m.group(0)), x) if isinstance(x, str) else x
+    return [{k: sub(v) for k, v in st.items()} for st in steps]
+
+
+def td_created(cid, kind, name, note="", item="", run_id=""):
+    with LOCK:
+        d = td_of(cid)
+        d["created"].append({"at": int(time.time()), "run": run_id, "item": item, "kind": kind, "name": str(name)[:160], "note": note[:200]})
+        d["created"] = d["created"][-300:]
+        save_json(_td_file(cid), d)
+
+
+def record_created(cid, item, res, run_id):
+    """What a run that was allowed to write left behind on the site. Atlas never deletes, so this is the clean-up list for the team."""
+    if not state(cid).get("allow_write"):
+        return
+    if item["type"] == "flow":
+        for st in res.get("steps", []):
+            if st["status"] != "passed":
+                continue
+            if st["do"] == "fill" and "ATLAS-TEST" in str(st.get("value") or ""):
+                td_created(cid, "text typed", st["value"], f"typed into “{st.get('target')}”", item["id"], run_id)
+            elif st["do"] == "upload":
+                td_created(cid, "file added", st.get("target") or "file", "a sample file", item["id"], run_id)
+            elif st["do"] == "click" and flowrun.WRITE.search(str(st.get("target") or "")):
+                td_created(cid, "button pressed", st["target"], "may have created or changed a record", item["id"], run_id)
+    elif item["type"] in ("agent", "workflow") and res.get("status") != "skipped":
+        td_created(cid, item["type"] + " run", item["title"], "may have created records named ATLAS-TEST-… on the site", item["id"], run_id)
+
+
+def td_csv(cid):
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["When", "Kind", "Name", "Note", "Test item", "Run"])
+    for c in td_of(cid)["created"]:
+        w.writerow([time.strftime("%Y-%m-%d %H:%M", time.localtime(c["at"])), c["kind"], c["name"], c["note"], c.get("item", ""), c.get("run", "")])
+    return "﻿" + out.getvalue()
+
+
+# ------------------------------------------------------------------ environments (staging / production ...)
+def envs_of(c):
+    envs = list(c.get("envs") or [])
+    if not any(e["url"] == c.get("url") for e in envs):
+        envs.insert(0, {"name": c.get("env") or "Main", "url": c.get("url", "")})
+    return envs
+
+
+def env_view(cid):
+    c = API.conn(cid)
+    envs = envs_of(c)
+    act = next((e["name"] for e in envs if e["url"] == c.get("url")), envs[0]["name"])
+    return {"active": act, "envs": [{**e, "live": looks_live(e["url"])} for e in envs]}
+
+
+def env_change(cid, action, name="", url=""):
+    c = API.conn(cid)
+    if not c:
+        raise ValueError("project not found")
+    envs, name = envs_of(c), re.sub(r"\s+", " ", name or "").strip()[:30]
+    if action == "add":
+        url = (url or "").strip().rstrip("/")
+        if url and not url.startswith(("http://", "https://")):
+            url = "https://" + url
+        if not name or not re.match(r"^https?://[^/\s]+\.[^/\s]+|^https?://localhost|^https?://127\.", url):
+            raise ValueError("a name and a full address are needed, for example Staging and https://staging.example.com")
+        if any(e["name"].lower() == name.lower() for e in envs):
+            raise ValueError(f"there is already an environment called {name}")
+        if len(envs) >= 6:
+            raise ValueError("at most 6 environments per project")
+        envs.append({"name": name, "url": url})
+        c["envs"] = envs
+        API.save_conn(c)
+        audit(cid, "environment_added", f"{name}: {url}", "tester")
+    elif action == "use":
+        if live(cid):
+            raise ValueError("a run is in progress. Stop it first, then switch the environment")
+        e = next((x for x in envs if x["name"] == name), None)
+        if not e:
+            raise ValueError("no such environment")
+        c["envs"], c["url"], c["env"] = envs, e["url"], e["name"]
+        API.save_conn(c)
+        s = state(cid)
+        s["allow_write"], s["approved_agents"] = None, False                 # every environment asks again
+        save(cid)
+        audit(cid, "environment_switched", f"{e['name']}: {e['url']}", "tester")
+        say(cid, f"Now testing {e['name']} ({e['url']}).", "card", title="Environment changed",
+            lines=([f"CARE: this does not look like a test or staging site. I will ask again before creating any test records."] if looks_live(e["url"]) else [])
+            + ["The test suite stays the same. If the two sites differ, press “Is anything new on the site?”.", "Approvals for test records and agent tests are asked again for this environment."],
+            buttons=[btn("Is anything new on the site?", "check_changes"), btn("Start testing everything", "run", "pri")])
+    elif action == "remove":
+        cur = next((e["name"] for e in envs if e["url"] == c.get("url")), "")
+        if name == cur:
+            raise ValueError("this is the environment in use: switch to another one first")
+        c["envs"] = [e for e in envs if e["name"] != name]
+        API.save_conn(c)
+        audit(cid, "environment_removed", name, "tester")
+    return env_view(cid)
+
+
+# ------------------------------------------------------------------ replay: run an old run again and compare
+def compare_runs(old, new):
+    ns = {r["item"]: r for r in new}
+    out = []
+    for o in old:
+        n = ns.get(o["item"])
+        if not n:
+            continue
+        bad = ("failed", "test_problem")
+        change = ("fixed" if o["status"] in bad and n["status"] == "passed" else "new_failure" if o["status"] == "passed" and n["status"] == "failed"
+                  else "still_failing" if o["status"] in bad and n["status"] in bad else "same")
+        out.append({"item": o["item"], "title": o.get("title", ""), "was": o["status"], "now": n["status"], "change": change})
+    return out
+
+
+def replay(cid, progress, run_id):
+    f = API.cdir(cid) / "studio_runs" / f"{re.sub(r'[^A-Za-z0-9_-]', '', run_id)}.json"
+    old = load_json(f, None)
+    if not old:
+        say(cid, "I could not find that run anymore.", "text")
+        return {}
+    have = {i["id"] for i in state(cid)["suite"]}
+    ids = [r["item"] for r in old.get("results", []) if r["item"] in have]
+    if not ids:
+        say(cid, "None of the tests of that run exist in the suite anymore.", "text")
+        return {}
+    audit(cid, "run_replayed", f"{run_id}: {len(ids)} items", "tester")
+    out = run_suite(cid, progress, only=ids)
+    new = load_json(API.cdir(cid) / "studio_runs" / f"{out.get('run', '')}.json", None) if out.get("run") else None
+    if not new:
+        return out
+    cmp_ = compare_runs(old.get("results", []), new.get("results", []))
+    lab = {"fixed": "Fixed", "new_failure": "Newly failing", "still_failing": "Still failing", "same": "Same"}
+    n = {k: sum(1 for x in cmp_ if x["change"] == k) for k in lab}
+    say(cid, "Here is the replay compared with the earlier run.", "card", title=f"Replay: {n['fixed']} fixed, {n['new_failure']} newly failing, {n['still_failing']} still failing",
+        lines=[f"{lab[x['change']]}: {x['title']} ({x['was']} → {x['now']})" for x in cmp_ if x["change"] != "same"][:14] or ["Every test gave the same result as before."])
+    return out
 
 
 # ------------------------------------------------------------------ bugs (evidence-based, grouped by root cause)
@@ -896,6 +1146,23 @@ SEVERITY = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
 
 def _bugs_file(cid):
     return API.cdir(cid) / "bugs.json"
+
+
+def _mark_fixed(cid, run):
+    """A bug whose test item passes in this run is marked fixed (verified by this run). A later failure opens a NEW bug: that is a regression."""
+    passed = {r["item"] for r in run.get("results", []) if r["status"] == "passed"}
+    done = []
+    with LOCK:
+        bugs = bugs_of(cid)
+        for b in bugs:
+            if b["status"] == "open" and b.get("item") in passed:
+                b["status"], b["fixed_at"], b["fixed_in_run"] = "fixed", int(time.time()), run.get("id", "")
+                done.append(b["id"])
+        if done:
+            save_json(_bugs_file(cid), bugs)
+    for x in done:
+        audit(cid, "bug_fixed", f"{x} passed again in run {run.get('id', '')}", "atlas")
+    return done
 
 
 def bugs_of(cid):
@@ -1196,9 +1463,20 @@ def handle(cid, ev, quiet=False):
             _start(cid, "studio", lambda p: check_changes(cid, p), "Is anything new on the site?", echo=not quiet)
         elif a == "test_new":
             def go(p):
+                keep = list((s.get("pending_new") or {}).get("impacted") or [])
                 ids = build_new_items(cid, p)
-                return run_suite(cid, p, only=ids)
+                return run_suite(cid, p, only=ids + keep)
             _start(cid, "studio", go, "Test the new things", echo=not quiet)
+        elif a == "replay":
+            rid = ev.get("run") or ""
+            _start(cid, "studio", lambda p: replay(cid, p, rid), "Replay that run", echo=not quiet)
+        elif a == "retest_impacted":
+            ids = list((s.get("pending_new") or {}).get("impacted") or [])
+            s["pending_new"] = None
+            save(cid)
+            if not ids:
+                return say(cid, "There are no affected tests to re-test. Press “Is anything new on the site?” to look again.", "text")
+            _start(cid, "studio", lambda p: run_suite(cid, p, only=ids), "Re-test the affected tests", echo=not quiet)
         elif a == "gap_report":
             _start(cid, "studio", lambda p: docs_vs_app(cid, p), "Compare the documents with the application", echo=not quiet)
         elif a == "gap_tests":

@@ -15,6 +15,7 @@ Clicks are checked: delete / pay / send / publish ... are never pressed; Approve
 (create, save, submit, upload, run ...) are done only when test data is allowed (hooks["allow_write"]). Otherwise the step is skipped and says why.
 Every 5xx answer from the site's own API while a scenario runs is reported too, even when the screen looked fine.
 """
+import difflib
 import re
 import time
 from urllib.parse import urlparse
@@ -48,6 +49,55 @@ def locate(page, target):
         except Exception:
             continue
     return None, f"nothing visible matches '{t}'"
+
+
+def _norm(t):
+    return re.sub(r"[^a-z0-9 ]", "", str(t).lower()).strip()
+
+
+def _kinds(label):
+    return (bool(DESTRUCTIVE.search(label)), bool(GATE.search(label)), bool(WRITE.search(label)))
+
+
+def heal(page, target, field=False):
+    """The label on the page that most likely IS `target` after a small rename (typo, extra word, plural). Never across risk classes:
+    a harmless label can not turn into a delete / approve / write button. Returns the label or None."""
+    t = _norm(target)
+    if len(t) < 3:
+        return None
+    cands = []
+    try:
+        cands += page.locator("button:visible,a:visible,[role=tab]:visible,[role=menuitem]:visible").all_inner_texts()
+        cands += page.locator("[aria-label]:visible").evaluate_all("els => els.map(e => e.getAttribute('aria-label'))")
+        if field:
+            cands += page.locator("label:visible").all_inner_texts()
+            cands += page.locator("input:visible,textarea:visible,select:visible").evaluate_all("els => els.map(e => e.placeholder || e.getAttribute('aria-label') || e.name || '')")
+    except Exception:
+        return None
+    best, score = None, 0.0
+    for c in {x.strip() for x in cands if x and 2 < len(x.strip()) <= 80}:
+        n = _norm(c)
+        r = difflib.SequenceMatcher(None, t, n).ratio()
+        if n and min(len(t), len(n)) >= 4 and (t in n or n in t):
+            r = max(r, 0.85)
+        if r > score and _kinds(c) == _kinds(str(target)):
+            best, score = c, r
+    return best if score >= 0.75 and _norm(best) != t else None
+
+
+def _find(page, tgt, hooks, field=False):
+    """locate(), and when nothing matches, the same element under a slightly changed label (recorded in hooks["healed_now"])."""
+    loc, how = locate(page, tgt)
+    if loc:
+        return loc, how
+    alt = heal(page, tgt, field)
+    if alt:
+        loc2, how2 = locate(page, alt)
+        if loc2:
+            if hooks is not None:
+                hooks["healed_now"] = {"was": str(tgt), "now": alt}
+            return loc2, how2 + f" (the page now calls it '{alt}', the test said '{tgt}')"
+    return loc, how
 
 
 def file_input(page, target):
@@ -96,7 +146,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         label = str(tgt or "")
         if DESTRUCTIVE.search(label):
             return "skipped", f"'{tgt}' could destroy or send data, so Atlas never presses it"
-        loc, how = locate(page, tgt)
+        loc, how = _find(page, tgt, hooks)
         if not loc:
             return "failed", f"could not find {how}"
         who = ""
@@ -120,7 +170,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
     if do == "fill":
         if not (hooks or {}).get("allow_write") and re.search(r"ATLAS-TEST", str(val or "")):
             return "skipped", "typing test data is not allowed (read-only)"
-        loc, how = locate(page, tgt)
+        loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
             return "failed", f"could not find {how}"
         loc.fill(str(val or ""), timeout=6000)
@@ -160,7 +210,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             page.wait_for_timeout(400)
         return "failed", f"the address is {urlparse(page.url).path}, not {val}"
     if do == "expect_visible":
-        loc, how = locate(page, tgt)
+        loc, how = _find(page, tgt, hooks)
         return ("passed", f"{how} is visible") if loc else ("failed", f"{how}")
     if do == "wait":
         page.wait_for_timeout(int(min(float(val or 1), 5) * 1000))
@@ -203,14 +253,19 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     page.on("console", on_console)
     page.on("pageerror", on_pageerror)
     page.on("requestfailed", on_reqfail)
-    out, ok, evidence = [], True, {}
+    out, ok, evidence, healed = [], True, {}, []
+    hooks = {} if hooks is None else hooks
     for i, st in enumerate(steps):
         t0 = time.time()
+        hooks["healed_now"] = None
         try:
             status, detail = do_step(page, base, st, hooks=hooks)
         except Exception as exc:                                              # noqa: BLE001
             status, detail = "failed", str(exc).split("\n")[0][:200]
         rec = {"n": i + 1, "do": st.get("do"), "target": st.get("target"), "value": st.get("value"), "status": status, "detail": detail, "ms": int((time.time() - t0) * 1000)}
+        if hooks.get("healed_now"):
+            rec["healed"] = hooks["healed_now"]
+            healed.append({"n": i + 1, **hooks["healed_now"]})
         out.append(rec)
         if progress:
             progress.emit({"kind": "step", "n": i + 1, "of": len(steps), "do": st.get("do"), "target": st.get("target") or st.get("value") or "", "status": status, "detail": detail})
@@ -234,4 +289,4 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     evidence.update(console=console[:8], network=net[:10])
     if not ok and "screenshot" not in evidence:
         evidence["screenshot"] = None
-    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence}
+    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed}
