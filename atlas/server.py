@@ -248,6 +248,20 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.export_csv(q["id"]).encode("utf-8"), "text/csv")
+        if p in ("/api/studio/report.html", "/api/studio/report.pdf"):
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            html = studio.report_html(q["id"], q.get("run"))
+            if p.endswith(".html"):
+                return self.send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw_:
+                br = pw_.chromium.launch()
+                pg = br.new_page()
+                pg.set_content(html)
+                pdf = pg.pdf(format="A4", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
+                br.close()
+            return self.send(200, pdf, "application/pdf")
         if p == "/api/studio/quality":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -377,6 +391,11 @@ class H(BaseHTTPRequestHandler):
             allc = [x for x in conns() if x["id"] != cid] + [c]
             save_json(CONN_FILE, allc)
             return self.send(200, public(c))
+        if p == "/api/studio/doc/delete":
+            if not b.get("confirm") or not conn(b.get("id", "")):
+                return self.send(400, {"error": "confirm and a project are required"})
+            ok, msg = studio.remove_doc(b["id"], str(b.get("name", "")))
+            return self.send(200 if ok else 409, {"ok": True, "message": msg} if ok else {"error": msg})
         if p == "/api/connections/delete":
             if not b.get("confirm"):
                 return self.send(400, {"error": "confirm is required"})

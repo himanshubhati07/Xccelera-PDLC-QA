@@ -289,6 +289,21 @@ def ask_docs(cid):
         kinds=list(DOC_KINDS.items()), buttons=[btn("No documents, just explore the site", "no_docs")])
 
 
+def remove_doc(cid, name):
+    """Take one document out of the project (its text and the uploaded file). The suite already built is not changed: rebuild it to drop what came from this document."""
+    if live(cid):
+        return False, "A test run is going on. Stop it first."
+    have = docs_of(cid)
+    if not any(d["name"] == name for d in have):
+        return False, "That document is not in this project."
+    save_json(API.cdir(cid) / "docs.json", [d for d in have if d["name"] != name])
+    f = API.cdir(cid) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    if f.is_file():
+        f.unlink()
+    audit(cid, "document_removed", name, "tester")
+    return True, f"Removed {name}. The tests already built stay as they are: press “Rebuild the suite” to build them again without this document."
+
+
 def add_docs(cid, names, kind="user_guide"):
     got, up, have = [], API.cdir(cid) / "uploads", docs_of(cid)
     op_start(cid, f"Reading {len(names)} document{'s' if len(names) != 1 else ''}", [f"Read {n}" for n in names])
@@ -353,7 +368,7 @@ API FEATURES SEEN BY TAB:
 AGENT ENTRY POINTS FOUND:
 {found or '(none)'}
 
-{td_block(c['id'])}FORMS (found by OPENING each form read-only, never submitting; use these exact labels):
+{known_bugs_text(c['id'])}{td_block(c['id'])}FORMS (found by OPENING each form read-only, never submitting; use these exact labels):
 {forms_text(d) or '(none)'}
 TABS (clicked read-only, to see what each one shows):
 {tabs_text(d) or '(none)'}
@@ -373,6 +388,16 @@ Write the test plan as JSON:
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
 {STEPS_HELP}"""
+
+
+def known_bugs_text(cid):
+    """Bugs found before, so the next suite re-checks them (a fixed bug that comes back is the most common regression)."""
+    try:
+        bugs = bugs_of(cid)
+    except Exception:                                              # noqa: BLE001
+        return ""
+    rows = [f"- {b['id']} ({b['status']}, {b['severity']}): {b['title']}" + (f" [{b.get('module')}]" if b.get("module") else "") for b in bugs[-12:] if b.get("confidence") != "unverified"]
+    return ("BUGS FOUND BEFORE ON THIS SITE (write one scenario that re-checks each fixed or open bug on its page, so a return of the problem is caught):\n" + "\n".join(rows) + "\n\n") if rows else ""
 
 
 def forms_text(d):
@@ -894,16 +919,26 @@ def _ok_agents(cid):
 
 
 def _ok_write(cid):
+    """Ask once per environment whether test records may be created. On a site that looks LIVE the answer is NO unless the tester overrides it on purpose."""
     s = state(cid)
     if s.get("allow_write") is not None:
         return s["allow_write"]
-    live_site = looks_live(API.conn(cid).get("url"))
-    warn = [f"CARE: {API.conn(cid)['url']} does not look like a test or staging site. Records created there are real and other people can see them."] if live_site else []
-    say(cid, "Some tests need data to exist first (for example a tender before its stages can be tested). May I create test records? They are named ATLAS-TEST-… "
-             "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data" + (" · LIVE SITE" if live_site else ""), lines=warn + ["Yes: I create ATLAS-TEST records and upload sample files.", "No: I only look (read-only); scenarios that need data are skipped."],
-        buttons=[btn("Yes, create test records" + (" on the live site" if live_site else ""), "write_yes", "bad" if live_site else "pri"), btn("No, read-only", "write_no", "pri" if live_site else "")])
-    s["allow_write"] = _wait(cid).get("cmd") == "write_yes"
-    audit(cid, "test_data_allowed" if s["allow_write"] else "test_data_declined", ("on a site that looks LIVE: " if live_site else "") + API.conn(cid)["url"], "tester")
+    url = API.conn(cid)["url"]
+    live_site = looks_live(url)
+    if live_site:
+        say(cid, "This site does not look like a test or staging site, so creating data is BLOCKED by default: records made there are real and other people can see them.", "card",
+            title="Test data · LIVE SITE · blocked", lines=[f"Site: {url}", "Read-only tests still run (looking, opening pages, API reads).", "Tests that save data are skipped unless you override this on purpose. The override is written to the audit log."],
+            buttons=[btn("Keep it read-only", "write_no", "pri"), btn("I understand: allow ATLAS-TEST records on this live site", "write_live", "bad")])
+        cmd = _wait(cid).get("cmd")
+        s["allow_write"] = cmd == "write_live"
+        audit(cid, "live_write_override" if s["allow_write"] else "live_write_blocked", url, "tester")
+    else:
+        say(cid, "Some tests need data to exist first (for example a tender before its stages can be tested). May I create test records? They are named ATLAS-TEST-… "
+                 "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data",
+            lines=["Yes: I create ATLAS-TEST records and upload sample files.", "No: read-only tests only; tests that need data are skipped and say so."],
+            buttons=[btn("Yes, create test records", "write_yes", "pri"), btn("No, read-only", "write_no")])
+        s["allow_write"] = _wait(cid).get("cmd") == "write_yes"
+        audit(cid, "test_data_allowed" if s["allow_write"] else "test_data_declined", url, "tester")
     save(cid)
     return s["allow_write"]
 
@@ -1251,10 +1286,58 @@ def quality(cid):
                 flips.setdefault(x["item"], []).append(x["status"])
     unstable = [{"item": k, "title": next((i["title"] for i in suite if i["id"] == k), k), "changes": sum(1 for a, b in zip(v, v[1:]) if a != b)} for k, v in flips.items() if sum(1 for a, b in zip(v, v[1:]) if a != b) >= 2]
     sev = {k: sum(1 for b in open_bugs if b["severity"] == k) for k in SEV_WEIGHT}
-    return {"score": quality_score(pass_rate, coverage, open_bugs), "pass_rate": None if pass_rate is None else round(pass_rate * 100), "coverage": None if coverage is None else round(coverage * 100), "coverage_note": cov_note,
+    mods = {}
+    for i in suite:
+        v = latest.get(i["id"])
+        m = mods.setdefault(i.get("area") or "Other", {"name": i.get("area") or "Other", "passed": 0, "failed": 0, "other": 0, "not_run": 0})
+        if not v:
+            m["not_run"] += 1
+        elif v["status"] in ("passed", "failed"):
+            m[v["status"]] += 1
+        else:
+            m["other"] += 1
+    modules = sorted(({**m, "rate": round(100 * m["passed"] / (m["passed"] + m["failed"])) if m["passed"] + m["failed"] else None} for m in mods.values()), key=lambda m: (m["rate"] is None, m["rate"] or 0))
+    return {"modules": modules, "blocked": sum(1 for v in latest.values() if v["status"] == "blocked"), "unverified": sum(1 for v in latest.values() if v["status"] == "unverified"),
+            "automated": len(ids), "score": quality_score(pass_rate, coverage, open_bugs), "pass_rate": None if pass_rate is None else round(pass_rate * 100), "coverage": None if coverage is None else round(coverage * 100), "coverage_note": cov_note,
             "open_bugs": len(open_bugs), "fixed_bugs": sum(1 for b in bugs if b["status"] == "fixed"), "severity": sev, "trend": trend, "unstable": unstable[:6], "items": len(suite), "cases": len(structured(cid)),
             "never_run": sum(1 for i in ids if i not in latest), "ai": ai_usage(cid), "last_run": runs[-1].get("started") if runs else None,
             "how": "Score = 50% of what ran passes + 30% coverage of the documented features + 20% minus open bugs (Critical 25, High 10, Medium 4, Low 1 points each)."}
+
+
+# ------------------------------------------------------------------ shareable report (one HTML file, optional PDF)
+def report_html(cid, run_id=None):
+    """A single self-contained HTML page: score, results of one run (the latest by default), proof screenshots and the open bugs. Opens anywhere, prints to PDF."""
+    import base64
+    import html as H
+    c, q = API.conn(cid), quality(cid)
+    runs = _runs_old_to_new(cid)
+    run = next((r for r in runs if r.get("id") == run_id), None) if run_id else (runs[-1] if runs else None)
+    bugs = [b for b in bugs_of(cid) if b["status"] == "open"]
+    ev = _evidence_dir(cid)
+
+    def img(fn):
+        f = ev / str(fn or "")
+        return f'<img src="data:image/jpeg;base64,{base64.b64encode(f.read_bytes()).decode()}" style="max-width:520px;border:1px solid #cbd5e1;border-radius:6px">' if fn and f.is_file() and f.parent == ev else ""
+    col = {"passed": "#16a34a", "failed": "#dc2626", "skipped": "#64748b", "blocked": "#475569", "unverified": "#d97706"}
+    rows = ""
+    for x in (run or {}).get("results", []):
+        pr = x.get("proof") or {}
+        rows += (f'<tr><td>{H.escape(x.get("title", ""))}</td><td style="color:{col.get(x["status"], "#000")};font-weight:600">{H.escape(x["status"])}</td><td>{H.escape(x.get("summary", ""))}'
+                 + (f'<br>{img(pr.get("screenshot"))}' if pr.get("screenshot") else "") + "</td></tr>")
+    brows = "".join(f'<div style="border:1px solid #fecaca;background:#fef2f2;border-radius:8px;padding:10px;margin:8px 0"><b>{H.escape(b["id"])} · {H.escape(b["severity"])}</b> {H.escape(b["title"])}<br>'
+                    f'<small>Module: {H.escape(str(b.get("module", "")))} · Owner: {H.escape(str(b.get("owner", "")))}</small><ol>' + "".join(f"<li>{H.escape(str(st))}</li>" for st in b.get("steps", [])) + "</ol>"
+                    f'<div><b>Expected:</b> {H.escape(str(b.get("expected", "")))}<br><b>Actual:</b> {H.escape(str(b.get("actual", "")))}</div></div>' for b in bugs)
+    mods = "".join(f'<tr><td>{H.escape(m["name"])}</td><td>{"-" if m["rate"] is None else str(m["rate"]) + "%"}</td><td>{m["passed"]}</td><td>{m["failed"]}</td><td>{m["not_run"]}</td></tr>' for m in q["modules"])
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime((run or {}).get("started") or time.time()))
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>QA report: {H.escape(c['name'])}</title><style>
+body{{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#0f172a}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #e2e8f0;padding:6px 8px;text-align:left;vertical-align:top}}
+th{{background:#f1f5f9}}.k{{display:inline-block;margin:4px 10px 4px 0;padding:8px 14px;background:#f1f5f9;border-radius:8px}}</style></head><body>
+<h1>QA report: {H.escape(c['name'])}</h1><p>{H.escape(c['url'])} · run on {when}{(' · environment ' + H.escape(str(run.get('env', '')))) if run and run.get('env') else ''}</p>
+<div><span class="k">Quality score <b>{'-' if q['score'] is None else q['score']}</b></span><span class="k">Passing <b>{'-' if q['pass_rate'] is None else str(q['pass_rate']) + '%'}</b></span>
+<span class="k">Open bugs <b>{q['open_bugs']}</b></span><span class="k">Blocked <b>{q['blocked']}</b></span><span class="k">Unverified <b>{q['unverified']}</b></span></div>
+<h2>Pass rate by module</h2><table><tr><th>Module</th><th>Pass rate</th><th>Passed</th><th>Failed</th><th>Not run</th></tr>{mods}</table>
+<h2>Results of this run</h2><table><tr><th>Test</th><th>Result</th><th>What happened / proof</th></tr>{rows or '<tr><td colspan=3>No run yet.</td></tr>'}</table>
+<h2>Open bugs ({len(bugs)})</h2>{brows or '<p>None.</p>'}<p style="color:#64748b;font-size:12px">Made by QA Atlas. Evidence is from the real run; nothing was changed on the site except records named ATLAS-TEST.</p></body></html>"""
 
 
 # ------------------------------------------------------------------ test data manager
@@ -1707,7 +1790,18 @@ def show_screenshot(cid):
     say(cid, "", "card", title=f"Screenshot of {b['id']}", lines=[b["title"]], image=b["screenshot"])
 
 
+def retry_now(cid):
+    """'retry' typed while a run waits at a problem: run that test again (same as the button)."""
+    if live(cid) and state(cid)["run"].get("state") == "paused" and cid in CMDS:
+        say(cid, "Running it again.", "text")
+        CMDS[cid].put({"cmd": "retry"})
+        return True
+    say(cid, "Nothing is waiting to be run again. Retry works when the run has stopped at a problem.", "text")
+    return False
+
+
 LIVE_TALK = [
+    (re.compile(r"^(retry|try again|run (it|this) again|dobara|phir se|fir se)\b", re.I), retry_now),
     (re.compile(r"\b(pause|hold on|wait a (moment|sec)|ruko|thehro|rok do)\b", re.I), lambda c: control(c, "pause")),
     (re.compile(r"^(resume|continue|go on|carry on|chalu karo|aage badho)\b", re.I), lambda c: control(c, "resume")),
     (re.compile(r"\b(stop|cancel|abort|band karo|bas karo)\b", re.I), lambda c: control(c, "stop")),
@@ -1757,7 +1851,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):

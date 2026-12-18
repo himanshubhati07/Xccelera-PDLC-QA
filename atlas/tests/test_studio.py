@@ -458,3 +458,24 @@ def test_retry_only_for_network_problems_and_pass_needs_proof(tmp_path, monkeypa
     assert studio.verified(flow, no_shot)["status"] == "unverified"
     good = {"status": "passed", "summary": "ok", "steps": [{"status": "passed", "do": "expect_text", "detail": ""}], "evidence": {"screenshot": b"x"}}
     assert studio.verified(flow, good)["status"] == "passed"
+
+
+def test_report_document_delete_and_retry_word(tmp_path, monkeypatch):
+    import json
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P <b>", "url": "https://x.test"})
+    (tmp_path / "uploads").mkdir()
+    (tmp_path / "uploads" / "guide.md").write_text("hi", encoding="utf-8")
+    (tmp_path / "docs.json").write_text(json.dumps([{"name": "guide.md", "kind": "user_guide", "text": "hi"}]), encoding="utf-8")
+    studio.state(cid)["suite"] = [{"id": "f1", "type": "flow", "title": "Team page", "area": "Team", "steps": []}]
+    ok, msg = studio.remove_doc(cid, "guide.md")
+    assert ok and studio.docs_of(cid) == [] and not (tmp_path / "uploads" / "guide.md").exists() and "Rebuild" in msg
+    assert studio.remove_doc(cid, "guide.md")[0] is False
+    html = studio.report_html(cid)
+    assert "QA report: P &lt;b&gt;" in html and "<b>" not in html.split("<h1>")[1].split("</h1>")[0], "project names are escaped"
+    assert "Pass rate by module" in html and "Team" in html
+    q = studio.quality(cid)
+    assert q["modules"][0]["name"] == "Team" and q["modules"][0]["not_run"] == 1 and q["blocked"] == 0
+    assert "BUGS FOUND BEFORE" not in studio.known_bugs_text(cid)
