@@ -264,6 +264,10 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.env_view(q["id"]))
+        if p == "/api/studio/map":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.app_map(q["id"]))
         if p == "/api/studio/audit":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})

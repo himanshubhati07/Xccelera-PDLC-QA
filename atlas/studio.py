@@ -290,6 +290,8 @@ AGENT ENTRY POINTS FOUND:
 
 {td_block(c['id'])}FORMS (found by OPENING each form read-only, never submitting; use these exact labels):
 {forms_text(d) or '(none)'}
+TABS (clicked read-only, to see what each one shows):
+{tabs_text(d) or '(none)'}
 A scenario that creates something must fill EVERY field its form needs (a Client or Project field usually has to be chosen or typed: write {{"do":"fill","target":"Client","value":"ATLAS-TEST Client"}}), then press the form's OWN submit button by its exact label, then check the result on the page that follows.
 
 DOCUMENTS (the user guide is the main source; the others add detail):
@@ -322,6 +324,14 @@ def forms_text(d):
             files = [f.get("label") or f.get("name") or "file" for f in x.get("files", [])]
             out.append(f"- On {sc['path']}, the button “{x['via']}” opens a form. Fields: {'; '.join(fields) or 'none'}." + (f" File fields: {', '.join(files)}." if files else "") + (f" The form's own buttons: {', '.join(btns)}." if btns else ""))
     return "\n".join(out[:25])
+
+
+def tabs_text(d):
+    out = []
+    for sc in d.get("screens", []):
+        if sc.get("tabs"):
+            out.append(f"- On {sc['path']} there are tabs: " + "; ".join(f"“{t['name']}”" + (f" (shows: {', '.join(t['buttons'][:4] + t['fields'][:3])})" if (t["buttons"] or t["fields"]) else "") for t in sc["tabs"]))
+    return "\n".join(out[:20])
 
 
 def td_block(cid):
@@ -1264,6 +1274,40 @@ def replay(cid, progress, run_id):
     say(cid, "Here is the replay compared with the earlier run.", "card", title=f"Replay: {n['fixed']} fixed, {n['new_failure']} newly failing, {n['still_failing']} still failing",
         lines=[f"{lab[x['change']]}: {x['title']} ({x['was']} → {x['now']})" for x in cmp_ if x["change"] != "same"][:14] or ["Every test gave the same result as before."])
     return out
+
+
+# ------------------------------------------------------------------ the application map: what Atlas learned by exploring
+def app_map(cid):
+    """Everything the exploration found, page by page, with what is tested and what the documents say. Pure data: nothing is opened."""
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    if not d:
+        return {"pages": [], "totals": {}}
+    suite, gap = state(cid)["suite"], gap_report_of(cid) or {}
+    documented = {f["screen"]: f for f in gap.get("features", []) if f.get("screen")}
+    undocumented = {u["path"] for u in gap.get("undocumented", [])}
+    by_page = {}
+    for e in d.get("endpoints", []):
+        for sc in e.get("screens", []) or []:
+            by_page.setdefault(sc, []).append(f"{e['method']} {e['path']}")
+    pages = []
+    for sc in d.get("screens", []):
+        sf = sc.get("surfaces") or {}
+        btns = []
+        for b in sf.get("btns", []):
+            if not b.get("inNav") and b["text"] and b["text"] not in btns and not b.get("inDialog"):
+                btns.append(b["text"])
+        tests = [i for i in suite if (i["type"] == "flow" and any(st.get("do") == "goto" and str(st.get("value", "")).split("?")[0].rstrip("/") == sc["path"].rstrip("/") for st in i.get("steps", [])))
+                 or (i["type"] == "api" and i.get("area") == sc["name"])]
+        forms = [{"opener": x["via"], "fields": [b.get("label") or b.get("placeholder") for b in x.get("boxes", [])] + [c["label"] for c in x.get("checks", [])],
+                  "required": [b.get("label") for b in x.get("boxes", []) if b.get("required")], "buttons": [b["text"] for b in x.get("btns", []) if b.get("inDialog") and not re.match(r"close", b["text"], re.I)],
+                  "files": [f.get("label") or "file" for f in x.get("files", [])]} for x in sc.get("deep") or []]
+        pages.append({"path": sc["path"], "name": sc["name"], "title": sc.get("title", ""), "error": sc.get("error", ""), "buttons": btns[:14], "fields": [b.get("label") or b.get("placeholder") for b in sf.get("boxes", [])][:10],
+                      "uploads": [f.get("label") or "file" for f in sf.get("files", [])], "forms": forms, "tabs": sc.get("tabs") or [],
+                      "stages": [{"name": g["name"], "actions": g.get("actions", [])} for g in sc.get("stages") or []], "apis": sorted(set(by_page.get(sc["name"], [])))[:12],
+                      "tests": [{"id": i["id"], "title": i["title"]} for i in tests][:6], "documented": (documented.get(sc["path"]) or {}).get("name", ""), "undocumented": sc["path"] in undocumented})
+    return {"at": d.get("at"), "pages": pages, "login": bool(d.get("login")), "totals": {
+        "pages": len(pages), "apis": len(d.get("endpoints", [])), "forms": sum(len(p["forms"]) for p in pages), "tabs": sum(len(p["tabs"]) for p in pages),
+        "workflows": sum(1 for p in pages if p["stages"]), "uploads": sum(1 for p in pages if p["uploads"] or any(f["files"] for f in p["forms"])), "untested": sum(1 for p in pages if not p["tests"] and not p["error"])}}
 
 
 # ------------------------------------------------------------------ bugs (evidence-based, grouped by root cause)

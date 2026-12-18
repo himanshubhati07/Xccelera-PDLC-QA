@@ -393,3 +393,35 @@ def test_forms_reach_the_ai_failed_tests_can_be_rewritten_and_chat_knows_the_fac
     (tmp_path / "docs.json").write_text(json.dumps([{"name": "guide.pdf", "kind": "user_guide", "text": "A tender belongs to a client and a project."}]), encoding="utf-8")
     ctx = studio._chat_context(cid)
     assert "did not appear" in ctx and "ATLAS-TEST Tender 1" in ctx and "Client (required)" in ctx and "belongs to a client" in ctx
+
+
+def test_application_map_and_tab_walk(tmp_path):
+    import json
+    import types
+    import discover
+    import studio
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        html = """<div role=tablist><button role=tab onclick="document.getElementById('x').innerHTML='<button>Export rules</button><input placeholder=Search>'">Rules</button><button role=tab onclick="document.getElementById('x').innerHTML='<button>Add country</button>'">Countries</button></div><div id=x></div>"""
+        pg.route("http://x.test/**", lambda r: r.fulfill(body=html, content_type="text/html"))
+        pg.goto("http://x.test/")
+        tabs = discover.tab_walk(pg, "/", "http://x.test", lambda m: None)
+        b.close()
+    assert [t["name"] for t in tabs] == ["Rules", "Countries"] and "Export rules" in tabs[0]["buttons"] and tabs[1]["buttons"] == ["Add country"], "each tab is clicked and what it shows is noted"
+    d = {"at": 1, "login": {}, "endpoints": [{"method": "GET", "path": "/api/team", "screens": ["Team"]}], "screens": [
+        {"name": "Team", "path": "/team", "title": "Team", "surfaces": {"btns": [{"text": "Invite", "inNav": False}, {"text": "Home", "inNav": True}], "boxes": [{"label": "Search"}], "files": []}, "tabs": tabs,
+         "deep": [{"via": "New member", "boxes": [{"label": "Email", "required": True}], "checks": [{"label": "Admin"}], "btns": [{"text": "Close", "inDialog": True}, {"text": "Save", "inDialog": True}], "files": []}]},
+        {"name": "Items", "path": "/items", "surfaces": {"btns": [], "boxes": [], "files": []}}]}
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    (tmp_path / "discovery.json").write_text(json.dumps(d), encoding="utf-8")
+    studio.state(cid)["suite"] = [{"id": "f1", "type": "flow", "title": "Team page", "steps": [{"do": "goto", "value": "/team"}]}, {"id": "a1", "type": "api", "title": "API checks: Team", "area": "Team"}]
+    (tmp_path / "gap_report.json").write_text(json.dumps({"features": [{"name": "Team list", "screen": "/team"}], "undocumented": [{"path": "/items", "name": "Items"}]}), encoding="utf-8")
+    m = studio.app_map(cid)
+    t, i = m["pages"]
+    assert m["totals"] == {"pages": 2, "apis": 1, "forms": 1, "tabs": 2, "workflows": 0, "uploads": 0, "untested": 1}
+    assert t["buttons"] == ["Invite"] and t["forms"][0]["required"] == ["Email"] and t["forms"][0]["buttons"] == ["Save"] and t["apis"] == ["GET /api/team"] and [x["id"] for x in t["tests"]] == ["f1", "a1"] and t["documented"] == "Team list"
+    assert i["undocumented"] is True and i["tests"] == []
+    assert "tabs: “Rules” (shows: Export rules" in studio.tabs_text(d)

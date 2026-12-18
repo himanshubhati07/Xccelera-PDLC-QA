@@ -225,6 +225,35 @@ def stage_walk(page, steps, snap):
     return out
 
 
+def tab_walk(page, path, base, snap, limit=8):
+    """Click each tab of a page (this only switches what is shown) and note what that tab offers. Read-only: never types, never submits."""
+    out = []
+    try:
+        names = [x.strip() for x in page.locator("[role=tab]:visible").all_inner_texts() if x.strip()]
+    except Exception:
+        return out
+    names = [n for i, n in enumerate(names) if n not in names[:i] and len(n) <= 40][:limit]
+    for n in names:
+        try:
+            before = inspect_surfaces(page)
+            page.get_by_role("tab", name=n, exact=True).first.click(timeout=3000)
+            page.wait_for_timeout(700)
+            if urlparse(page.url).path.rstrip("/") != path.rstrip("/"):
+                page.goto(base + path, wait_until="domcontentloaded")
+                page.wait_for_timeout(500)
+                continue
+            after = inspect_surfaces(page)
+            seen = {json.dumps(x, sort_keys=True) for x in before["btns"] + before["boxes"] + before["files"]}
+            fresh = lambda k: [x for x in after[k] if json.dumps(x, sort_keys=True) not in seen]                    # noqa: E731
+            out.append({"name": n, "buttons": [b["text"] for b in fresh("btns") if b["text"] and not b["inNav"]][:10],
+                        "fields": [b.get("label") or b.get("placeholder") for b in fresh("boxes")][:8], "files": [f.get("label") or "file" for f in fresh("files")][:4]})
+        except Exception:
+            continue
+    if out:
+        snap(f"Looked at {len(out)} tabs")
+    return out
+
+
 def inspect_surfaces(page):
     """What a person could type or upload on this page. Reads the page only - nothing is clicked or typed."""
     try:
@@ -371,6 +400,7 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                     progress(f"{cur['name']}: read {len(stp)} stages")
                 if deep:
                     screens[-1]["deep"] = deep_inspect(page, path, base.rstrip("/"), snap)
+                    screens[-1]["tabs"] = tab_walk(page, path, base.rstrip("/"), snap)
                 snap(f"{cur['name']}  ·  {len(calls)} APIs so far")
                 if hasattr(progress, "emit"):
                     progress.emit({"kind": "page", "label": cur["name"], "path": path, "apis": len(calls)})
