@@ -425,3 +425,36 @@ def test_application_map_and_tab_walk(tmp_path):
     assert t["buttons"] == ["Invite"] and t["forms"][0]["required"] == ["Email"] and t["forms"][0]["buttons"] == ["Save"] and t["apis"] == ["GET /api/team"] and [x["id"] for x in t["tests"]] == ["f1", "a1"] and t["documented"] == "Team list"
     assert i["undocumented"] is True and i["tests"] == []
     assert "tabs: “Rules” (shows: Export rules" in studio.tabs_text(d)
+
+
+def test_retry_only_for_network_problems_and_pass_needs_proof(tmp_path, monkeypatch):
+    import studio
+    flow = {"type": "flow", "id": "t1", "tc": "TC-1"}
+    net = {"status": "failed", "steps": [{"status": "failed", "do": "goto", "detail": "Page.goto: net::ERR_CONNECTION_TIMED_OUT at https://x"}], "api_errors": []}
+    wrong = {"status": "failed", "steps": [{"status": "failed", "do": "expect_text", "detail": "did not find the text 'Saved'"}], "api_errors": []}
+    five = {"status": "failed", "steps": [{"status": "failed", "do": "click", "detail": "no such button"}], "api_errors": [{"status": 500}]}
+    assert studio.transient_failure(flow, net)
+    assert not studio.transient_failure(flow, wrong)           # a wrong answer is a finding, never retried
+    assert not studio.transient_failure(flow, five)             # a 500 from the product is a bug, not the network
+    assert studio.transient_failure(flow, {"status": "failed", "steps": [], "api_errors": [{"status": 503}]})
+    # retries: first call fails with a network error, second passes -> flaky, not a bug
+    calls = []
+    def fake_once(cid, item, ctx, progress):
+        calls.append(1)
+        return dict(net) if len(calls) == 1 else {"status": "passed", "summary": "ok", "steps": [{"status": "passed", "do": "expect_text", "detail": "ok"}], "evidence": {"screenshot": b"x"}}
+    monkeypatch.setattr(studio, "_run_item_once", fake_once)
+    monkeypatch.setattr(studio, "RETRY_WAITS", (0, 0))
+    monkeypatch.setattr(studio, "say", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "audit", lambda *a, **k: None)
+    res = studio._run_item("p", flow, {}, lambda *a, **k: None)
+    assert res["status"] == "passed" and res["flaky"] and res["retries"] == 1 and len(calls) == 2
+    # always down -> blocked, never failed
+    monkeypatch.setattr(studio, "_run_item_once", lambda *a, **k: dict(net))
+    assert studio._run_item("p", flow, {}, lambda *a, **k: None)["status"] == "blocked"
+    # a pass without a proving check is not counted as passed
+    only_clicks = {"status": "passed", "summary": "ok", "steps": [{"status": "passed", "do": "click", "detail": ""}], "evidence": {"screenshot": b"x"}}
+    assert studio.verified(flow, only_clicks)["status"] == "unverified"
+    no_shot = {"status": "passed", "summary": "ok", "steps": [{"status": "passed", "do": "expect_text", "detail": ""}], "evidence": {}}
+    assert studio.verified(flow, no_shot)["status"] == "unverified"
+    good = {"status": "passed", "summary": "ok", "steps": [{"status": "passed", "do": "expect_text", "detail": ""}], "evidence": {"screenshot": b"x"}}
+    assert studio.verified(flow, good)["status"] == "passed"

@@ -255,7 +255,7 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     page.on("console", on_console)
     page.on("pageerror", on_pageerror)
     page.on("requestfailed", on_reqfail)
-    out, ok, evidence, healed = [], True, {}, []
+    out, ok, evidence, healed, frames, last_jpeg = [], True, {}, [], [], None
     hooks = {} if hooks is None else hooks
     for i, st in enumerate(steps):
         t0 = time.time()
@@ -278,6 +278,9 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             pass
         if shot and jpeg:
             shot(jpeg, f"step {i + 1}: {st.get('do')}")
+        if jpeg:
+            last_jpeg = jpeg
+            frames.append({"n": i + 1, "label": f"{st.get('do')} {st.get('target') or st.get('value') or ''}".strip()[:70], "status": status, "jpeg": jpeg})
         if status == "failed":
             ok = False
             rec["hint"] = page_hint(page)
@@ -288,7 +291,9 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             page.remove_listener(ev, fn)
         except Exception:
             pass
+    if ok and last_jpeg and "screenshot" not in evidence:
+        evidence = {"screenshot": last_jpeg, "url": page.url}                   # the proof of a pass: how the page looked at the end
     evidence.update(console=console[:8], network=net[:10])
     if not ok and "screenshot" not in evidence:
         evidence["screenshot"] = None
-    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed}
+    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-12:]}

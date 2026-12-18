@@ -36,6 +36,70 @@ NO = re.compile(r"^(stop|ruko|band|cancel|no|nahi|abort)\b", re.I)
 VERDICT = {"product_bug": "Looks like a product bug", "test_problem": "Looks like a problem in the test", "data_missing": "Looks like data is missing on the site", "unclear": "Not sure"}
 
 
+# ------------------------------------------------------------------ retry intelligence and proof
+TRANSIENT = re.compile(r"ERR_(CONNECTION|NAME_NOT_RESOLVED|INTERNET|NETWORK|TIMED_OUT|EMPTY_RESPONSE|SSL|PROXY|ADDRESS)|net::|NS_ERROR|connection (error|reset|refused|aborted)|\b50[234]\b|Bad Gateway|Service Unavailable|"
+                       r"Gateway Time|Target (page|closed)|Page\.goto: Timeout", re.I)
+RETRY_WAITS = (3, 8)
+BLOCKED_STOP = 3                    # this many blocked tests in a row: the site is down, stop instead of reporting nonsense
+
+
+def transient_failure(item, res):
+    """True only for a failure that looks like the network or a gateway, never for a wrong answer or a missing element."""
+    if res.get("status") != "failed":
+        return False
+    if item["type"] == "flow":
+        bad = [x for x in res.get("steps", []) if x["status"] == "failed"]
+        api5 = [e["status"] for e in res.get("api_errors", [])]
+        if any(x not in (502, 503, 504) for x in api5):
+            return False
+        if bad:
+            return all(TRANSIENT.search(x.get("detail", "")) for x in bad)
+        return bool(api5)
+    if item["type"] in ("api", "apiwrite", "pagecheck"):
+        return bool(res.get("transient"))
+    return bool(res.get("error") and TRANSIENT.search(res["error"]))
+
+
+def verified(item, res):
+    """A test only counts as passed with proof: something was really checked and (for screens) the final screen was captured."""
+    if res.get("status") != "passed":
+        return res
+    why = ""
+    if item["type"] == "flow":
+        if not any(x["status"] == "passed" and str(x["do"]).startswith("expect_") for x in res.get("steps", [])):
+            why = "no check (expect_…) step actually passed: parts were skipped, so nothing was proven"
+        elif not (res.get("evidence") or {}).get("screenshot"):
+            why = "no screenshot of the final screen could be taken"
+    elif item["type"] in ("api", "apiwrite") and not res.get("n_ok"):
+        why = "no check actually ran"
+    if why:
+        res["status"], res["summary"] = "unverified", f"ran, but it is not counted as passed: {why}"
+    return res
+
+
+def save_proof(cid, rid, item, res):
+    """Keep the evidence of a pass: the final screenshot of a screen test, the passed checks of an API test."""
+    if res.get("status") != "passed":
+        return
+    ev = res.get("evidence") or {}
+    proof = {}
+    if ev.get("screenshot"):
+        fn = f"proof-{rid}-{slug(item['id'])}.jpg"
+        (_evidence_dir(cid) / fn).write_bytes(ev["screenshot"])
+        proof = {"screenshot": fn, "url": ev.get("url", ""), "checks": [f"{x['do']} {x.get('target') or x.get('value') or ''}: {x['detail']}" for x in res.get("steps", []) if x["status"] == "passed" and str(x["do"]).startswith("expect_")][:8]}
+    if res.get("proof_lines"):
+        proof["lines"] = res["proof_lines"][:40]
+    if proof:
+        res["proof"] = proof
+
+
+def _nap(cid, seconds):
+    for _ in range(int(seconds * 2)):
+        if (CTL.get(cid) or {}).get("stop"):
+            return
+        time.sleep(0.5)
+
+
 # ------------------------------------------------------------------ guardrails: AI budget, time limit, live-site care, audit log
 MAX_AI_CALLS = int(os.environ.get("ATLAS_MAX_AI_CALLS", "400"))           # per project, all time
 MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "90"))      # one run
@@ -390,7 +454,7 @@ def build_suite(cid, progress):
         _p(m)
         op_step(cid, 0, str(m)[:90])
     progress.emit, progress.shot = _plain.emit, _plain.shot
-    API.do_discover(c, False, True)(progress)
+    _explore(cid, c, progress)
     d = load_json(API.cdir(cid) / "discovery.json", None)
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     entries = agents.detect(d["screens"], d["endpoints"])
@@ -433,6 +497,19 @@ def build_suite(cid, progress):
     return {"items": len(suite)}
 
 
+def _explore(cid, c, progress):
+    """Look at the site (read-only). A temporary network problem is retried; a wrong password is not."""
+    for w in (0,) + RETRY_WAITS:
+        if w:
+            say(cid, f"The site did not answer. Trying again in {w} seconds.", "text")
+            _nap(cid, w)
+        try:
+            return API.do_discover(c, False, True)(progress)
+        except Exception as exc:                                       # noqa: BLE001
+            if not TRANSIENT.search(str(exc)) or w == RETRY_WAITS[-1]:
+                raise
+
+
 def _suite_card(cid, suite, brief):
     n = {k: sum(1 for i in suite if i["type"] == k) for k in ("api", "flow", "agent", "workflow")}
     checks = sum(i.get("n", 0) for i in suite if i["type"] == "api")
@@ -467,7 +544,7 @@ def check_changes(cid, progress):
         return {}
     say(cid, "Looking at the site again (read-only) to see what changed since the suite was built.", "text")
     save_json(API.cdir(cid) / "discovery.prev.json", old)
-    API.do_discover(c, False, True)(progress)
+    _explore(cid, c, progress)
     new = load_json(f, None)
     dff = impact.diff(old, new)
     if not impact.total(dff):
@@ -736,7 +813,9 @@ def _exec_api(cid, item, ctx, progress):
     res = testgen.run_cases(c["url"], d["login"], email, pw, cases, shapes, progress)
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
-    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped"}
+    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok,
+           "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
+           "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → HTTP {r.get('http')} in {r.get('ms')} ms" for r in res if r["status"] == "passed"][:40]}
     if bad:
         out["cards"] = [explain.explain(r, base=c["url"]) for r in bad[:3]]
         out["more"] = max(0, len(bad) - 3)
@@ -826,7 +905,7 @@ def _exec_workflow(cid, item, ctx, progress):
 EXEC = {"api": _exec_api, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
-def _run_item(cid, item, ctx, progress):
+def _run_item_once(cid, item, ctx, progress):
     """Agent items need their own browser, so they run in a fresh thread (sync Playwright cannot nest)."""
     box = {}
 
@@ -842,6 +921,30 @@ def _run_item(cid, item, ctx, progress):
     else:
         work()
     return box["res"]
+
+
+def _run_item(cid, item, ctx, progress):
+    """Run one test. A failure that looks like the network (timeout, gateway error) is retried after a short wait; a wrong answer or a missing element never is."""
+    tries = 0
+    while True:
+        res = _run_item_once(cid, item, ctx, progress)
+        if tries < len(RETRY_WAITS) and transient_failure(item, res) and not (CTL.get(cid) or {}).get("stop"):
+            w = RETRY_WAITS[tries]
+            tries += 1
+            say(cid, f"A temporary network problem stopped this test. Trying again in {w} seconds (retry {tries} of {len(RETRY_WAITS)}). It is only reported if it keeps happening.", "text")
+            audit(cid, "retry", f"{item.get('tc') or item['id']}: retry {tries}", "atlas")
+            _nap(cid, w)
+            continue
+        break
+    if tries:
+        res["retries"] = tries
+        if res["status"] == "passed":
+            res["flaky"] = True
+            res["summary"] += f" (passed after {tries} retr{'y' if tries == 1 else 'ies'}: the site had a temporary problem)"
+    if transient_failure(item, res):
+        res["status"] = "blocked"
+        res["summary"] = "the site could not be reached (or kept answering with a gateway error), so this could not be tested. It is not reported as a bug."
+    return verified(item, res)
 
 
 def _card_lines(res):
@@ -921,9 +1024,24 @@ def run_suite(cid, progress, only=None):
     with sync_playwright() as pw_:
         br = pw_.chromium.launch(headless=True)
         page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
-        if not discover.ui_login(page, c["url"], email, pw):
+        signed = False
+        for w in (0,) + RETRY_WAITS:
+            if w:
+                say(cid, f"The login page did not answer. Trying again in {w} seconds.", "text")
+                _nap(cid, w)
+            try:
+                signed = discover.ui_login(page, c["url"], email, pw)
+            except Exception as exc:                                  # noqa: BLE001
+                if not TRANSIENT.search(str(exc)):
+                    br.close()
+                    raise
+                signed = False
+                last_err = str(exc).split("\n")[0]
+            if signed:
+                break
+        if not signed:
             br.close()
-            raise RuntimeError("could not sign in through the login form")
+            raise RuntimeError("could not sign in through the login form" + (f" ({redact(last_err, 120)})" if "last_err" in dir() else ""))
         ctx["page"] = page
         while idx < len(items) and not stopped:
             item = items[idx]
@@ -971,10 +1089,12 @@ def run_suite(cid, progress, only=None):
                 idx += 1
                 continue
             res = _run_item(cid, item, ctx, progress)
+            save_proof(cid, rid, item, res)
+            ctx["blocked_row"] = ctx.get("blocked_row", 0) + 1 if res["status"] == "blocked" else 0
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error")}
+            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
             try:
                 record_created(cid, item, res, rid)
@@ -1029,6 +1149,10 @@ def run_suite(cid, progress, only=None):
             run["state"] = "running"
             save(cid)
             idx += 1
+            if ctx["blocked_row"] >= BLOCKED_STOP:
+                say(cid, f"The last {BLOCKED_STOP} tests could not reach the site, so I stopped instead of reporting false problems. Check that the site is up, then start again.", "text", buttons=[btn("Start testing everything", "run", "pri")])
+                audit(cid, "run_stopped_site_down", f"{BLOCKED_STOP} blocked in a row")
+                stopped = True
         br.close()
     CTL.pop(cid, None)
     fixed = _mark_fixed(cid, run)
