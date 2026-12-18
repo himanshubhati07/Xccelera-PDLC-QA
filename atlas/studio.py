@@ -1127,7 +1127,7 @@ def _exec_flow(cid, item, ctx, progress):
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
-    out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {},
+    out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {}, "end_url": (r.get("evidence") or {}).get("url", ""),
            "healed": r.get("healed", []), "film": save_film(cid, ctx.get("run", "x"), item, r.get("frames", [])),
            "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")
            + "".join(f". Label changed on the page: “{h['was']}” is now “{h['now']}” (waiting for your decision in the chat)" for h in r.get("healed", [])[:2])}
@@ -1396,9 +1396,67 @@ WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a
   .filter(x => x.h.startsWith('/') && !x.h.startsWith('//') && !/^\\/(api|static|assets)\\b/.test(x.h))"""
 
 
+def _remember_end_page(cid, item, url, base):
+    """Where a passed scenario ended (for example the page of the tender it just created): a good place to run the staged workflow."""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    if u.netloc and u.netloc != urlparse(base).netloc:
+        return
+    path = u.path + (f"?{u.query}" if u.query else "")
+    if len(path.strip("/").split("/")) < 2 or path.rstrip("/") in ("/login", "/portfolio", "/dashboard"):
+        return                                                    # a list or home page, not the page of one record
+    s = state(cid)
+    s.setdefault("flow_urls", {})[item["id"]] = {"path": path, "writes": bool(item.get("writes")), "at": int(time.time())}
+    if len(s["flow_urls"]) > 20:
+        for k in sorted(s["flow_urls"], key=lambda k: s["flow_urls"][k]["at"])[:-20]:
+            s["flow_urls"].pop(k)
+    save(cid)
+
+
+def create_test_tender(cid, ctx, progress=None):
+    """Make a test record the way the tester would: run the scenario that creates one (it already knows how to fill the form, choose or type a new client, tick a system...)
+    and take the page it ends on. Needs the tester's yes to create test records. Returns the page path, or ''."""
+    from playwright.sync_api import sync_playwright
+    from urllib.parse import urlparse
+    cand = [i for i in state(cid)["suite"] if i["type"] == "flow" and i.get("steps") and re.search(r"creat|new|add", i["title"] + " " + i.get("promise", ""), re.I)
+            and re.search(r"tender|project|workspace", i["title"] + " " + i.get("promise", ""), re.I)]
+    if not cand:
+        return ""
+    cand.sort(key=lambda i: (not re.search(r"tender", i["title"], re.I), not i.get("writes")))
+    if not _ok_write(cid):
+        say(cid, "Creating a test tender needs your permission to create test records, and you chose read-only.", "text")
+        return ""
+    item, base = cand[0], ctx["c"]["url"].rstrip("/")
+    say(cid, f"No tender with the workflow was found, so I create a test tender the way you would: I run “{item['title']}”. The records are named ATLAS-TEST and are listed in Test data.", "text")
+    with sync_playwright() as pw_:
+        br = pw_.chromium.launch(headless=True)
+        try:
+            page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
+            if not discover.ui_login(page, base, ctx["email"], ctx["pw"]):
+                return ""
+            hooks = _hooks(cid)
+            r = flowrun.run_flow(page, base, td_vars(item["steps"], td_values(cid)), None, None, hooks)
+            if not r["ok"]:
+                say(cid, "The scenario that creates a tender did not finish, so I could not make a test tender: " + next((x["detail"] for x in r["steps"] if x["status"] == "failed"), "")[:160], "text")
+                return ""
+            u = urlparse(page.url)
+            path = u.path + (f"?{u.query}" if u.query else "")
+            if discover.stepper_info(page) is None:
+                page.wait_for_timeout(2500)
+            if discover.stepper_info(page) is None:
+                say(cid, f"The tender was created, but its page ({path}) does not show the workflow strip.", "text")
+                return ""
+            td_created(cid, "tender", path, f"created by the scenario “{item['title']}” for the workflow test", item["id"], state(cid)["run"].get("id", ""))
+            return path
+        finally:
+            br.close()
+
+
 def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
     """Look at the REAL site for pages that show the staged workflow (a row of numbered stages). Read-only: pages are only opened.
-    verify=path checks just that one page. Returns [{path, label, stages}] (the page Atlas saw while exploring comes first)."""
+    verify=path (or a list of paths) checks just those pages. Returns [{path, label, stages}] (the page Atlas saw while exploring comes first)."""
+    if isinstance(verify, str):
+        verify = [verify]
     from playwright.sync_api import sync_playwright
     base = ctx["c"]["url"].rstrip("/")
     d = ctx["d"]
@@ -1410,9 +1468,9 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
             page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
             if not discover.ui_login(page, base, ctx["email"], ctx["pw"]):
                 return []
-            queue = [verify] if verify else [entry.get("path")] + [sc["path"] for sc in d.get("screens", []) if sc.get("path")][:10]
+            queue = list(verify) if verify else [entry.get("path")] + [sc["path"] for sc in d.get("screens", []) if sc.get("path")][:10]
             queue = [q for q in queue if q]
-            while queue and len(seen) < (1 if verify else limit):
+            while queue and len(seen) < (len(verify) if verify else limit):
                 path = queue.pop(0)
                 if path in seen:
                     continue
@@ -1431,10 +1489,8 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
                     except Exception:                                  # noqa: BLE001
                         label = ""
                     out.append({"path": path, "label": (label or path).strip()[:60], "stages": len(st)})
-                    if verify:
-                        break
                 if verify:
-                    break
+                    continue
                 try:
                     links = page.evaluate(WF_LINKS_JS)
                 except Exception:                                      # noqa: BLE001
@@ -1461,8 +1517,27 @@ def _exec_workflow(cid, item, ctx, progress):
         else:
             say(cid, f"The page you chose before ({saved}) no longer shows the workflow. I look on the real site again.", "text")
     if not target:
+        recent = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: (not v["writes"], -v["at"]))][:5]
+        if recent:
+            op_detail(cid, "Checking the pages the earlier scenarios ended on")
+            ok = find_workflow_pages(cid, ctx, e, verify=recent)
+            if ok:
+                target = ok[0]["path"]
+                say(cid, f"I use the page the earlier scenario ended on: {target} ({ok[0]['label']}), which shows the workflow.", "text")
+                s["workflow_target"] = target
+                save(cid)
+    if not target:
         op_detail(cid, "Looking at the real site for the workflow page")
         cands = find_workflow_pages(cid, ctx, e, progress=progress)
+        if not cands:
+            op_detail(cid, "Creating a test tender")
+            made = create_test_tender(cid, ctx, progress)
+            if made:
+                target = made
+                s["workflow_target"] = made
+                save(cid)
+                audit(cid, "workflow_target_created", made, "atlas")
+    if not target:
         s["wf_candidates"] = cands[:4]
         save(cid)
         warn = "The workflow puts sample files into the first stage and presses “Continue …” on that page. Pick a TEST tender, never a real one."
@@ -1698,6 +1773,8 @@ def run_suite(cid, progress, only=None):
             res = _run_item(cid, item, ctx, progress)
             save_proof(cid, rid, item, res)
             ctx["blocked_row"] = ctx.get("blocked_row", 0) + 1 if res["status"] == "blocked" else 0
+            if item["type"] == "flow" and res["status"] == "passed" and res.get("end_url"):
+                _remember_end_page(cid, item, res["end_url"], c["url"])
             if item["type"] == "flow" and res.get("healed"):
                 _offer_heal(cid, item, res["healed"])
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):

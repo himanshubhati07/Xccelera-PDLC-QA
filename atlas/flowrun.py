@@ -85,6 +85,41 @@ def heal(page, target, field=False):
     return best if score >= 0.75 and _norm(best) != t else None
 
 
+def fill_smart(page, loc, val, how=""):
+    """Put a value into a field the way a person would, whatever kind of field it is.
+    A drop-down list (<select>): choose the option with that text, or the first real option. A combobox ('choose a client or type a new name'): type the text, then pick the existing
+    entry with that name if the list shows one, otherwise accept the new name with Enter. A plain box: type."""
+    tag = loc.evaluate("e => e.tagName.toLowerCase()")
+    if tag == "select":
+        opts = loc.locator("option").all_inner_texts()
+        for o in opts:
+            if val and o.strip().lower() == val.strip().lower():
+                loc.select_option(label=o, timeout=6000)
+                return f"chose “{o.strip()}” in {how}"
+        real = [o for o in opts if o.strip() and not re.match(r"^(select|choose|--|—|pick)", o.strip(), re.I)]
+        if not real:
+            raise RuntimeError(f"{how} has no option to choose")
+        loc.select_option(label=real[0], timeout=6000)
+        return f"chose the first option “{real[0].strip()}” in {how} (“{val}” is not in the list)"
+    loc.fill(val, timeout=6000)
+    combo = loc.evaluate("e => e.getAttribute('role') === 'combobox' || !!e.getAttribute('aria-autocomplete') || e.getAttribute('aria-haspopup') === 'listbox' || !!e.closest('[role=combobox]')")
+    if not combo or not val:
+        return f"typed into {how}"
+    page.wait_for_timeout(500)
+    opt = page.get_by_role("option", name=re.compile(re.escape(val.strip()), re.I)).first
+    try:
+        if opt.is_visible():
+            label = opt.inner_text().strip().split("\n")[0]
+            opt.click(timeout=4000)
+            page.wait_for_timeout(300)
+            return f"typed into {how} and chose the existing entry “{label}”"
+    except Exception:                                                  # noqa: BLE001
+        pass
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(400)
+    return f"typed the new name into {how} (no existing entry has this name) and pressed Enter"
+
+
 def _find(page, tgt, hooks, field=False):
     """locate(), and when nothing matches, the same element under a slightly changed label (recorded in hooks["healed_now"])."""
     loc, how = locate(page, tgt)
@@ -175,8 +210,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
             return "failed", f"could not find {how}"
-        loc.fill(str(val or ""), timeout=6000)
-        return "passed", f"typed into {how}"
+        return "passed", fill_smart(page, loc, str(val or ""), how)
     if do == "upload":
         if not (hooks or {}).get("allow_write"):
             return "skipped", "uploading a file writes data and test data is not allowed (read-only)"

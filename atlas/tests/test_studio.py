@@ -580,3 +580,90 @@ def test_bug_lifecycle_reopen_and_comments(tmp_path):
     assert studio.bug_comment(cid, "BUG-001", "seen again on staging")["comments"][0]["text"] == "seen again on staging"
     q = studio.quality(cid)
     assert q["open_bugs"] == 1 and q["fixed_bugs"] == 0
+
+
+def test_workflow_page_comes_from_the_tender_just_created_never_from_a_typed_address(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://tender.xccelera.ai"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append((kind, text)))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": [{"name": "Inputs"}]}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    seen = []
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.append(a[4][0]["value"]) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask the tester for an address")))
+    ctx = {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}
+    item = {"id": "f1", "type": "flow", "writes": True, "title": "Create a tender", "steps": []}
+    # list pages and other sites are not remembered; the page of one record is
+    studio._remember_end_page(cid, item, base + "/portfolio", base)
+    studio._remember_end_page(cid, item, "https://other.example.com/tenders/5", base)
+    assert not studio.state(cid).get("flow_urls")
+    studio._remember_end_page(cid, item, base + "/tenders/77?tab=stages", base)
+    assert studio.state(cid)["flow_urls"]["f1"]["path"] == "/tenders/77?tab=stages"
+    # 1. the page the earlier scenario ended on is used
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [{"path": "/tenders/77?tab=stages", "label": "Jaroudi tender", "stages": 7}] if k.get("verify") else [])
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed" and seen[-1] == "/tenders/77?tab=stages"
+    # 2. nothing is known: Atlas creates a test tender itself
+    studio.state(cid).update(flow_urls={}, workflow_target=None)
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [])
+    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/tenders/99")
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed" and seen[-1] == "/tenders/99" and studio.state(cid)["workflow_target"] == "/tenders/99"
+    # 3. creation is refused or fails: only then the tester is asked
+    studio.state(cid).update(workflow_target=None)
+    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
+    try:
+        studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)
+        raise AssertionError("it must ask as the last resort")
+    except AssertionError as e:
+        assert "must not ask" in str(e)
+
+
+def test_create_test_tender_runs_the_creating_scenario_and_returns_the_page_it_ends_on(tmp_path, monkeypatch):
+    import types
+    import fake_site
+    import studio
+    srv, site = fake_site.start()
+    try:
+        cid = tmp_path.name
+        studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": site, "envs": []})
+        monkeypatch.setattr(studio, "say", lambda *a, **k: None)
+        ctx = {"c": {"url": site}, "d": {}, "email": fake_site.USER, "pw": fake_site.PASSWORD}
+        s = studio.state(cid)
+        s["suite"] = [{"id": "x1", "type": "flow", "title": "Create a tender", "writes": True, "steps": [{"do": "goto", "value": "/team"}, {"do": "click", "target": "Tender"}, {"do": "expect_text", "value": "Tender 1"}]},
+                      {"id": "x2", "type": "flow", "title": "Open the team page", "steps": [{"do": "goto", "value": "/team"}]}]
+        s["allow_write"] = False
+        assert studio.create_test_tender(cid, ctx) == "", "read-only: nothing is created"
+        s["allow_write"] = True
+        assert studio.create_test_tender(cid, ctx) == "/flow/1"
+        assert any(c["kind"] == "tender" and c["name"] == "/flow/1" for c in studio.td_of(cid)["created"]), "the made record is on the clean-up list"
+        s["suite"] = [s["suite"][1]]
+        assert studio.create_test_tender(cid, ctx) == "", "no scenario creates a tender"
+    finally:
+        srv.shutdown()
+
+
+def test_fill_handles_select_lists_and_choose_or_type_comboboxes():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    html = """<label>Country <select id=c><option>Select a country</option><option>India</option><option>UAE</option></select></label>
+    <label>Client <input id=cl role=combobox placeholder="Choose a client or type a new name" autocomplete=off></label><ul id=lb role=listbox style="display:none"></ul><div id=out></div>
+    <script>const names=['Home Center','Jaroudi 1','ATLAS-TEST Client'];const cl=document.getElementById('cl'),lb=document.getElementById('lb');
+    cl.oninput=()=>{lb.innerHTML='';const m=names.filter(n=>n.toLowerCase().includes(cl.value.toLowerCase()));m.forEach(n=>{const li=document.createElement('li');li.setAttribute('role','option');li.textContent=n;li.onclick=()=>{cl.value=n;lb.style.display='none';out.textContent='picked:'+n};lb.appendChild(li)});lb.style.display=m.length?'block':'none'};
+    cl.onkeydown=e=>{if(e.key==='Enter'){out.textContent='new:'+cl.value;lb.style.display='none'}}</script>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        sel = pg.locator("#c")
+        assert "chose “UAE”" in flowrun.fill_smart(pg, sel, "UAE", "Country") and sel.input_value() == "UAE"
+        assert "first option “India”" in flowrun.fill_smart(pg, sel, "Narnia", "Country")
+        cl = pg.locator("#cl")
+        assert "existing entry “ATLAS-TEST Client”" in flowrun.fill_smart(pg, cl, "ATLAS-TEST Client", "Client") and pg.locator("#out").inner_text() == "picked:ATLAS-TEST Client"
+        assert "new name" in flowrun.fill_smart(pg, cl, "Brand New Client Ltd", "Client") and pg.locator("#out").inner_text() == "new:Brand New Client Ltd"
+        pg.set_content("<input id=t>")
+        assert flowrun.fill_smart(pg, pg.locator("#t"), "hello", "Name").startswith("typed into")
+        b.close()
