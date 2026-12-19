@@ -85,6 +85,70 @@ def heal(page, target, field=False):
     return best if score >= 0.75 and _norm(best) != t else None
 
 
+INVALID_JS = r"""() => {
+  const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  const dl = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]')].filter(vis), d = dl[dl.length - 1];
+  document.querySelectorAll('[data-atlas-bad]').forEach(e => e.removeAttribute('data-atlas-bad'));
+  if (!d) return {items: [], atLeast: false};
+  const fieldSel = 'select,textarea,input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]):not([type=button]),[role=combobox]';
+  const bad = new Set([...d.querySelectorAll('[aria-invalid=true],input:invalid,select:invalid,textarea:invalid')].filter(e => vis(e) && e.matches(fieldSel)));
+  d.querySelectorAll('[role=alert],[class*=red-],[class*=error],[class*=danger],[class*=invalid]').forEach(er => {          // an error message next to a field that is still empty
+    const t = (er.innerText || '').trim(); if (!t || t.length > 120 || er.matches(fieldSel)) return;
+    let box = er.parentElement;
+    for (let i = 0; i < 3 && box && box !== d.parentElement; i++, box = box.parentElement) {
+      const c = [...box.querySelectorAll(fieldSel)].find(x => vis(x) && !x.value && !bad.has(x));
+      if (c) { bad.add(c); break; }
+    }
+  });
+  const items = [...bad].map((e, i) => { e.setAttribute('data-atlas-bad', i);
+    const lab = [...(e.labels || [])].map(l => l.innerText).join(' ') || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.id || 'field';
+    return {i, label: lab.replace(/\s+/g, ' ').trim().slice(0, 50), tag: e.tagName.toLowerCase(), type: e.type || '', empty: !e.value}; });
+  return {items, atLeast: /at least one|choose one|select one/i.test(d.innerText)};
+}"""
+
+
+def complete_invalid(page, submit_loc):
+    """A form that stays open after Create/Save and marks fields as required: fill what it asks for (the first real option of a list, ATLAS-TEST text, a future date,
+    one tick when it wants 'at least one'), then press the same button again. At most two rounds. Returns words for the step's report ('' when nothing was needed)."""
+    said = []
+    for _ in range(2):
+        try:
+            info = page.evaluate(INVALID_JS)
+        except Exception:                                              # noqa: BLE001
+            return ""
+        todo = [x for x in info["items"] if x["empty"]]
+        ticked = False
+        if info["atLeast"]:
+            box = page.locator("[role=dialog] input[type=checkbox]:not(:checked):visible, dialog[open] input[type=checkbox]:not(:checked):visible").first
+            try:
+                if box.count():
+                    box.check(timeout=3000)
+                    ticked = True
+                    said.append("ticked the first option it asked for")
+            except Exception:                                          # noqa: BLE001
+                pass
+        if not todo and not ticked:
+            break
+        for x in todo:
+            f = page.locator(f'[data-atlas-bad="{x["i"]}"]').first
+            try:
+                if x["type"] == "date":
+                    f.fill("2030-01-15", timeout=3000)
+                    said.append(f"“{x['label']}”: 2030-01-15")
+                elif x["tag"] == "select":
+                    said.append(f"“{x['label']}”: " + fill_smart(page, f, "", x["label"]).split(" in ")[0])
+                else:
+                    said.append(f"“{x['label']}”: " + fill_smart(page, f, f"ATLAS-TEST {x['label']}", x["label"]).split(" into ")[0])
+            except Exception as exc:                                   # noqa: BLE001
+                said.append(f"“{x['label']}” could not be filled ({str(exc).splitlines()[0][:60]})")
+        try:
+            submit_loc.click(timeout=4000)
+            page.wait_for_timeout(1000)
+        except Exception:                                              # noqa: BLE001
+            break
+    return ". The form asked for more, so I " + "; ".join(said) + " and pressed it again" if said else ""
+
+
 def fill_smart(page, loc, val, how=""):
     """Put a value into a field the way a person would, whatever kind of field it is.
     A drop-down list (<select>): choose the option with that text, or the first real option. A combobox ('choose a client or type a new name'): type the text, then pick the existing
@@ -258,11 +322,14 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             return "skipped", f"'{tgt}' writes data and test data is not allowed (read-only)"
         loc.click(timeout=6000)
         page.wait_for_timeout(900)
+        extra = ""
+        if WRITE.search(label) and (hooks or {}).get("allow_write"):
+            extra = complete_invalid(page, loc)
         try:
             page.wait_for_load_state("networkidle", timeout=5000)
         except Exception:
             pass
-        return "passed", f"clicked {how}{who}"
+        return "passed", f"clicked {how}{who}{extra}"
     if do == "fill":
         if not (hooks or {}).get("allow_write") and re.search(r"ATLAS-TEST", str(val or "")):
             return "skipped", "typing test data is not allowed (read-only)"

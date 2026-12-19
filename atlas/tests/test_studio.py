@@ -797,3 +797,32 @@ def test_a_field_name_finds_the_box_in_the_open_dialog_not_the_card_behind_it():
         loc, how = flowrun._find(pg, "Search", {}, field=True)             # no dialog: the whole page is searched
         assert loc.evaluate("e => e.placeholder").startswith("Search clients")
         b.close()
+
+
+def test_a_form_that_asks_for_more_after_create_is_completed_and_pressed_again():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    html = """<div role="dialog" aria-modal="true" style="position:fixed;top:20px;left:20px;background:#fff;width:520px">
+      <div><label for="n">Name</label><input id="n" value="ATLAS-TEST Tender"></div>
+      <div id="cw" style="display:none"><label for="c">Country</label><select id="c"><option value="">Choose the country</option><option>India</option><option>UAE</option></select><span class="text-red-600" id="ce">Choose the country of the project</span></div>
+      <div><label for="d">Due date</label><input id="d" type="date" required></div>
+      <label><input type="checkbox" id="s0"> CCTV</label> <label><input type="checkbox" id="s1"> Fire alarm</label><div id="sy" style="display:none" role="alert">Choose at least one system</div>
+      <button id="go">Create and open</button></div><div id="out"></div>
+    <script>
+    document.getElementById('cw').style.display='block';
+    document.getElementById('go').onclick=()=>{ const c=document.getElementById('c'), d=document.getElementById('d'); const any=document.getElementById('s0').checked||document.getElementById('s1').checked;
+      c.setAttribute('aria-invalid', c.value?'false':'true'); document.getElementById('sy').style.display=any?'none':'block';
+      if(c.value && d.value && any) document.getElementById('out').textContent='created:'+c.value+':'+d.value };
+    </script>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        btn = pg.locator("#go")
+        btn.click()
+        msg = flowrun.complete_invalid(pg, btn)
+        assert pg.locator("#out").inner_text() == "created:India:2030-01-15", msg
+        assert "Country" in msg and "pressed it again" in msg and "ticked the first option" in msg
+        pg.set_content("<div role=dialog aria-modal=true><input id=a value=x><button id=b>Save</button></div>")
+        assert flowrun.complete_invalid(pg, pg.locator("#b")) == "", "a form that accepted the first press needs nothing"
+        b.close()
