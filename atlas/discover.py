@@ -191,13 +191,14 @@ ATTENTION = re.compile(r"no price|unpriced|missing|unknown|deviat|fail|error|ove
 STAGE_ACTION = re.compile(r"^(continue to|analy[sz]e( again)?|read (again|every)|design again|proceed( again)?|re-?run|generate|extract|check|compare|start|sign off|approve)\b", re.I)
 
 
-def stepper_info(page):
-    """A row of numbered stages (Inputs > CAD extraction > ... > Quotation) with a state and a one-line result each, or None."""
+def stepper_info(page, strict=True):
+    """A row of numbered stages (Inputs > CAD extraction > ... > Quotation) with a state and a one-line result each, or None.
+    strict=False also accepts a brand-new record whose strip has no stage done or current yet (4 or more stages are enough)."""
     try:
         steps = page.evaluate(STEPPER_JS)
     except Exception:
         return None
-    if not steps or sum(1 for s_ in steps if s_["check"] or s_["current"]) == 0:
+    if not steps or (strict and sum(1 for s_ in steps if s_["check"] or s_["current"]) == 0) or (not strict and len(steps) < 4):
         return None
     for s_ in steps:
         s_["done"] = bool(s_["check"] or DONE.search(s_["state"]))

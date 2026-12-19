@@ -826,3 +826,29 @@ def test_a_form_that_asks_for_more_after_create_is_completed_and_pressed_again()
         pg.set_content("<div role=dialog aria-modal=true><input id=a value=x><button id=b>Save</button></div>")
         assert flowrun.complete_invalid(pg, pg.locator("#b")) == "", "a form that accepted the first press needs nothing"
         b.close()
+
+
+def test_only_pages_atlas_created_are_chosen_automatically_for_the_workflow(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://tender.xccelera.ai"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    monkeypatch.setattr(studio, "say", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    seen, asked = [], []
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.append(a[4][0]["value"]) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    checked = []
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: (checked.append(verify), [{"path": p, "label": "T", "stages": 7} for p in (verify or [])])[1] if verify else [])
+    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: asked.append(1) or {"cmd": "skip"})
+    s = studio.state(cid)
+    s["flow_urls"] = {"S3": {"path": "/portfolio/home-center/pr-123/2cda", "writes": False, "at": 9}, "S2": {"path": "/portfolio/atlas-test-client/atlas-test-project/ed68", "writes": True, "at": 5}}
+    ctx = {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed"
+    assert checked == [["/portfolio/atlas-test-client/atlas-test-project/ed68"]] and seen == ["/portfolio/atlas-test-client/atlas-test-project/ed68"] and not asked, "an existing tender is never used without asking"
+    s["flow_urls"] = {"S3": {"path": "/portfolio/home-center/pr-123/2cda", "writes": False, "at": 9}}
+    s["workflow_target"] = None
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "skipped" and asked, "with only existing tenders around, the tester is asked"

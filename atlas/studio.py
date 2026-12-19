@@ -1468,9 +1468,9 @@ def create_test_tender(cid, ctx, progress=None):
                 return ""
             u = urlparse(page.url)
             path = u.path + (f"?{u.query}" if u.query else "")
-            if discover.stepper_info(page) is None:
-                page.wait_for_timeout(2500)
-            if discover.stepper_info(page) is None:
+            if discover.stepper_info(page, strict=False) is None:
+                page.wait_for_timeout(3000)
+            if discover.stepper_info(page, strict=False) is None:
                 say(cid, f"The tender was created, but its page ({path}) does not show the workflow strip.", "text")
                 return ""
             td_created(cid, "tender", path, f"created by the scenario “{item['title']}” for the workflow test", item["id"], state(cid)["run"].get("id", ""))
@@ -1504,7 +1504,7 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
                 seen.add(path)
                 if progress:
                     progress(f"looking for the workflow page: {path}")
-                if cid:
+                if cid and API is not None:
                     op_detail(cid, f"Looking for a page that shows the workflow: {len(seen)} of up to {limit} pages checked (now {path})")
                 try:
                     page.goto(base + path, wait_until="load", timeout=25000)
@@ -1513,7 +1513,10 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
                         progress.shot(page.screenshot(type="jpeg", quality=55), f"looking for the workflow strip: {path}")
                 except Exception:                                      # noqa: BLE001
                     continue
-                st = discover.stepper_info(page)
+                st = discover.stepper_info(page, strict=False)
+                if st is None:
+                    page.wait_for_timeout(2500)                          # a page that has just been opened may still be drawing its strip
+                    st = discover.stepper_info(page, strict=False)
                 if st and len(st) >= 4:
                     try:
                         label = page.evaluate("() => (document.querySelector('h1,h2') || {}).innerText || document.title")
@@ -1548,7 +1551,7 @@ def _exec_workflow(cid, item, ctx, progress):
         else:
             say(cid, f"The page you chose before ({saved}) no longer shows the workflow. I look on the real site again.", "text")
     if not target:
-        recent = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: (not v["writes"], -v["at"]))][:5]
+        recent = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]][:5]       # only pages Atlas made itself: the workflow adds files and presses Continue, so never an existing tender
         if recent:
             op_detail(cid, "Checking the pages the earlier scenarios ended on")
             ok = find_workflow_pages(cid, ctx, e, verify=recent)
