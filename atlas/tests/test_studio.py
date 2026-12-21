@@ -537,27 +537,18 @@ def test_workflow_target_is_found_on_the_real_site_saved_and_typed_addresses_are
     finally:
         srv.shutdown()
     cid = tmp_path.name
-    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
     sent = []
     monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append((kind, text, k)))
-    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [{"path": "/tenders/45", "label": "Jaroudi tender", "stages": 7}])
-    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45"}, {}))
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [{"path": "/tenders/45", "label": "Existing tender", "stages": 7, "fresh": True}])
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
     monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
-    seen = {}
-    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.setdefault("target", a[4][0]["value"]) and {"runs": [], "findings": []})
-    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
-    answers = iter([{"cmd": "target", "value": "not a page!!"}, {"cmd": "target", "value": "https://tender.xccelera.ai/portfolio/jaroudi-10"}])
-    monkeypatch.setattr(studio, "_wait", lambda cid_, hours=6: next(answers))
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing may run on an existing tender")))
+    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the tester is never asked for an address")))
     res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
-    assert res["status"] == "passed" and seen["target"] == "/portfolio/jaroudi-10" and studio.state(cid)["workflow_target"] == "/portfolio/jaroudi-10"
-    card = next(x for x in sent if x[0] == "card")
-    assert "Use /tenders/45" in card[2]["buttons"][0]["label"] and any("not a page of this site" in x[1] for x in sent)
-    # the next run uses the saved page without asking
-    sent.clear()
-    monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [{"path": "/portfolio/jaroudi-10", "label": "x", "stages": 7}] if k.get("verify") else [])
-    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask again")))
-    seen.clear()
-    assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed" and seen["target"] == "/portfolio/jaroudi-10"
+    assert res["status"] == "blocked" and "could not make a test record" in res["summary"] or "could not be tested" in res["summary"]
+    assert not any(k == "form" or "address" in t.lower() for k, t, _x in sent), "no address form, no existing tender offered"
 
 
 def test_bug_lifecycle_reopen_and_comments(tmp_path):
@@ -612,14 +603,10 @@ def test_workflow_page_comes_from_the_tender_just_created_never_from_a_typed_add
     monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [])
     monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/tenders/99")
     assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed" and seen[-1] == "/tenders/99" and studio.state(cid)["workflow_target"] == "/tenders/99"
-    # 3. creation is refused or fails: only then the tester is asked
+    # 3. creation fails: the item is blocked with the reason, the tester is never asked for an address
     studio.state(cid).update(workflow_target=None)
     monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
-    try:
-        studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)
-        raise AssertionError("it must ask as the last resort")
-    except AssertionError as e:
-        assert "must not ask" in str(e)
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "blocked"
 
 
 def test_create_test_tender_runs_the_creating_scenario_and_returns_the_page_it_ends_on(tmp_path, monkeypatch):
@@ -851,7 +838,7 @@ def test_only_pages_atlas_created_are_chosen_automatically_for_the_workflow(tmp_
     assert checked == [["/portfolio/atlas-test-client/atlas-test-project/ed68"]] and seen == ["/portfolio/atlas-test-client/atlas-test-project/ed68"] and not asked, "an existing tender is never used without asking"
     s["flow_urls"] = {"S3": {"path": "/portfolio/home-center/pr-123/2cda", "writes": False, "at": 9}}
     s["workflow_target"] = None
-    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "skipped" and asked, "with only existing tenders around, the tester is asked"
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "blocked" and not asked, "with only existing tenders around, nothing runs and nobody is asked"
 
 
 def test_a_control_is_found_by_what_a_person_sees_not_by_a_helper_icon_with_a_similar_hidden_name():
@@ -1294,3 +1281,32 @@ def test_minor_p3_findings_do_not_stop_an_agent_item_but_real_ones_do():
     bt["runs"][1]["findings"].append({"symptom": "agent_stage_failed", "priority": "P1", "title": "stage failed", "detail": "x", "check": "AGENT", "http": 0})
     r = studio._batch_result(bt, c)
     assert r["status"] == "failed" and len(r["cards"]) == 1 and "1 minor note" in r["summary"]
+
+
+def test_run_the_workflow_runs_only_the_staged_workflow_and_a_login_that_is_slow_is_retried(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test", "envs": []})
+    s = studio.state(cid)
+    s["suite"] = [{"id": "S3", "type": "flow", "title": "Tender 7-stage workflow", "steps": []}, {"id": "AGENT-workflow", "type": "workflow", "title": "Workflow: 7-stage", "entry": "AG"}]
+    got = []
+    monkeypatch.setattr(studio, "handle", lambda c, ev, quiet=False: got.append(ev))
+    monkeypatch.setattr(studio.brain, "available", lambda: False)
+    for q in ("run the workflow", "please start the staged workflow", "test the 7 stages workflow"):
+        got.clear()
+        studio._route(cid, q)
+        assert got and got[0]["action"] == "run_items" and got[0]["ids"] == ["AGENT-workflow"], q
+    got.clear()
+    studio._route(cid, "run everything including the workflow")
+    assert got[0]["action"] == "run", "'everything' still means the whole suite"
+    # a slow login page is retried, and a failure says why
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append(text))
+    monkeypatch.setattr(studio, "_nap", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "_ok_write", lambda c: True)
+    tries = {"n": 0}
+    monkeypatch.setattr(studio.discover, "ui_login", lambda *a, **k: tries.update(n=tries["n"] + 1) or False)
+    s["suite"].append({"id": "S2", "type": "flow", "title": "Create a new tender", "writes": True, "steps": [{"do": "goto", "value": "/p"}]})
+    out = studio.create_test_tender(cid, {"c": {"url": "https://x.test"}, "email": "a", "pw": "b", "entry": {"tab": "Tenders › detail"}})
+    assert out == "" and tries["n"] == 4 and any("could not sign in to create a test record" in t for t in said) and sum("Trying again in" in t for t in said) == 3

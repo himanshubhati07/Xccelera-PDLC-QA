@@ -1590,7 +1590,21 @@ def create_test_tender(cid, ctx, progress=None):
         br = pw_.chromium.launch(headless=True)
         try:
             page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
-            if not discover.ui_login(page, base, ctx["email"], ctx["pw"]):
+            signed = False
+            for w in (0,) + RETRY_WAITS + (15,):                       # the site's login page can be slow for a moment: try again before giving up
+                if w:
+                    say(cid, f"The login page did not answer. Trying again in {w} seconds.", "text")
+                    _nap(cid, w)
+                try:
+                    signed = discover.ui_login(page, base, ctx["email"], ctx["pw"])
+                except Exception as exc:                               # noqa: BLE001
+                    if not TRANSIENT.search(str(exc)):
+                        raise
+                if signed:
+                    break
+            if not signed:
+                say(cid, "I could not sign in to create a test record (the login page did not answer or did not accept the login), so I could not make one.", "text")
+                op_detail(cid, "The test record could not be created: asking you for a test page")
                 return ""
             hooks = _hooks(cid)
             r = flowrun.run_flow(page, base, unique_names(td_vars(item["steps"], td_values(cid))), progress, getattr(progress, "shot", None), hooks)
@@ -1608,6 +1622,9 @@ def create_test_tender(cid, ctx, progress=None):
                 return ""
             td_created(cid, "record", path, f"created by the scenario “{item['title']}” for the workflow test", item["id"], state(cid)["run"].get("id", ""))
             return path
+        except Exception as exc:                                       # noqa: BLE001
+            say(cid, f"Making a test record stopped with an error: {redact(str(exc).splitlines()[0], 160)}", "text")
+            return ""
         finally:
             br.close()
 
@@ -1680,23 +1697,16 @@ def _exec_workflow(cid, item, ctx, progress):
     resume = bool(s.pop("wf_resume", False))
     saved = s.get("workflow_target")
     if resume:
-        if saved:
-            chk = find_workflow_pages(cid, ctx, e, verify=saved)
-            if chk:
-                target = saved
-                say(cid, f"Continuing on {saved}: I add no files and take over from the stage the tender has reached.", "text")
-            else:
-                say(cid, f"The tender I used ({saved}) does not show the workflow any more.", "text")
+        made_by_atlas = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]] + [c["name"] for c in reversed(td_of(cid)["created"]) if c.get("kind") == "record" and str(c.get("name", "")).startswith("/")]
+        for cand in dict.fromkeys(([saved] if saved else []) + made_by_atlas):
+            if find_workflow_pages(cid, ctx, e, verify=cand):
+                target = cand
+                say(cid, f"Continuing on {cand}: I add no files and take over from the stage the tender has reached.", "text")
+                s["workflow_target"] = cand
+                save(cid)
+                break
         if not target:
-            say(cid, "Which tender should I continue? Type the address of the page that is already part-way (the address in your browser), or skip.", "form", name="target",
-                fields=[{"name": "target", "label": "Page address", "placeholder": "/portfolio/my-client/my-project/…"}], submit="Continue on this page", buttons=[btn("Skip it", "skip")])
-            op_detail(cid, "Waiting for you: which tender should I continue?")
-            cmd = _wait(cid)
-            target = agentrun.norm_target(ctx["c"]["url"], cmd.get("value", "")) if cmd.get("cmd") == "target" else ""
-            if not target:
-                return {"status": "skipped", "summary": "skipped: no tender was chosen to continue"}
-            s["workflow_target"] = target
-            save(cid)
+            return {"status": "skipped", "summary": "nothing to continue: I found no tender made by Atlas that is part-way. Run the workflow first (“run the workflow”)."}
         saved = None
     if saved:
         chk = find_workflow_pages(cid, ctx, e, verify=saved)
@@ -1721,41 +1731,15 @@ def _exec_workflow(cid, item, ctx, progress):
                 s["workflow_target"] = target
                 save(cid)
     if not target:
-        op_detail(cid, "Looking at the real site for the workflow page")
-        op_detail(cid, "Creating a test tender of my own (I never pick an existing tender by myself)")
+        op_detail(cid, "Creating a test tender of my own (I never pick an existing tender, and I never ask for an address)")
         made = create_test_tender(cid, ctx, progress)
         if made:
             target = made
             s["workflow_target"] = made
             save(cid)
             audit(cid, "workflow_target_created", made, "atlas")
-        cands = [] if target else [x for x in find_workflow_pages(cid, ctx, e, progress=progress) if x.get("fresh", True)]
     if not target:
-        s["wf_candidates"] = cands[:4]
-        save(cid)
-        warn = "The workflow puts sample files into the first stage and presses “Continue …” on that page. Pick a TEST tender, never a real one."
-        if cands:
-            say(cid, f"I looked at the real site (not the documents) and found {len(cands)} page{'s' if len(cands) != 1 else ''} that show the workflow.", "card", title="Which page may I test the workflow on?",
-                lines=[f"{c['path']}  ·  {c['label']}  ·  {c['stages']} stages" for c in cands[:4]] + [warn],
-                buttons=[btn(f"Use {c['path']}", f"wf_pick_{i}", "pri" if i == 0 else "") for i, c in enumerate(cands[:4])] + [btn("Skip it", "skip")])
-        else:
-            say(cid, "I looked at the real site and found no page that shows the workflow. Type the address of a test page (the address in your browser, with or without the site name), or skip.", "text")
-        op_detail(cid, "Waiting for you: choose a test page for the workflow, type its address, or skip (nothing runs until you answer)")
-        say(cid, "Or type the address yourself:", "form", name="target", fields=[{"name": "target", "label": "Test page address", "placeholder": "/portfolio/my-test-tender"}],
-            submit="Use this page", buttons=[btn("Skip it", "skip")])
-        for _ in range(2):
-            cmd = _wait(cid)
-            if cmd.get("cmd") != "target":
-                return {"status": "skipped", "summary": "skipped: no test page was chosen"}
-            target = agentrun.norm_target(ctx["c"]["url"], cmd.get("value", ""))
-            if target:
-                break
-            say(cid, "That is not a page of this site. Type it like /portfolio/my-test-tender, or paste the address from your browser.", "text")
-        if not target:
-            return {"status": "skipped", "summary": "skipped: the address was not a page of this site"}
-        s["workflow_target"] = target
-        audit(cid, "workflow_target_chosen", target, "tester")
-        save(cid)
+        return {"status": "blocked", "summary": "could not be tested: Atlas could not make a test record to run the workflow on (the reason is in the chat). Press “Run this again” to try again."}
     given = {"target": {"value": target}, **({"resume": {"value": "yes"}} if resume else {})}
     if not resume:
         slots = [i for i in agents.plan(e)["inputs"] if i["kind"] == "file"]
@@ -2921,6 +2905,9 @@ def _route(cid, text):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
     if re.search(r"\b(continue|resume|carry on|aage)\b", t) and re.search(r"\b(workflow|stages?|tender)\b", t) and re.search(r"\b(where|from|stage|approved|baaki|rest)\b", t) and s["suite"]:
         return handle(cid, {"type": "action", "action": "wf_resume"}, quiet=True)
+    wfs = [i["id"] for i in s["suite"] if i["type"] == "workflow"]
+    if wfs and re.search(r"\b(workflow|stages)\b", t) and re.search(r"\b(run|start|test|chalao|chala)\b", t) and not re.search(r"\b(all|everything|whole)\b", t):
+        return handle(cid, {"type": "action", "action": "run_items", "ids": wfs}, quiet=True)           # "run the workflow" means the staged workflow, nothing else
     if re.search(r"\bapis?\b", t) and re.search(r"\b(documents?|docs?|technical|tech doc|architecture|from the (guide|spec))\b", t) and re.search(r"\b(test|write|make|banao|check|generate)\b", t):
         return handle(cid, {"type": "action", "action": "doc_api_tests"}, quiet=True)
     if re.search(r"\bapis?\b", t) and re.search(r"\b(create|post|put|patch|negative|invalid|bad input|write|add|update)\b", t) and re.search(r"\b(test|run|check|chalao)\b", t):
@@ -3233,6 +3220,19 @@ def handle(cid, ev, quiet=False):
                 items = build_doc_api_items(cid, p)
                 return run_suite(cid, p, only=[i["id"] for i in items]) if items else {}
             _start(cid, "studio", go_doc, "Write API tests from the documents", echo=not quiet)
+        elif re.fullmatch(r"opt_\d+", a) and live(cid):
+            lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
+            say(cid, lab, "text", who="user")
+            CMDS[cid].put({"cmd": a})
+        elif a == "wf_resume":
+            wf = next((i for i in s["suite"] if i["type"] == "workflow"), None)
+            if not wf:
+                return say(cid, "There is no workflow test in this suite.", "text")
+            s["wf_resume"] = True
+            save(cid)
+            _start(cid, "studio", lambda p: run_suite(cid, p, only=[wf["id"]]), "Continue the workflow from where it is", echo=not quiet)
+        elif a == "visual_accept":
+            visual_accept(cid)
         elif re.fullmatch(r"opt_\d+", a) and live(cid):
             lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
             say(cid, lab, "text", who="user")
