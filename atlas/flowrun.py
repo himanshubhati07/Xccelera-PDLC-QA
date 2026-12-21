@@ -32,11 +32,50 @@ def _pat(t):
     return re.compile(re.escape(str(t).strip()), re.I)
 
 
+PICK_JS = r"""(want) => {
+  const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), w = norm(want);
+  const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  const dl = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]')].filter(vis), root = dl.length ? dl[dl.length - 1] : document;
+  document.querySelectorAll('[data-atlas-pick]').forEach(e => e.removeAttribute('data-atlas-pick'));
+  // what a person SEES on the thing: its own text, or the name an icon-only control gets from aria-label. Visible text always beats a hidden aria-label.
+  const seen = e => norm(e.innerText || e.value || '');
+  const hid = e => norm(e.getAttribute('aria-label') || e.getAttribute('title') || '');
+  const cands = [...root.querySelectorAll('button,a[href],[role=button],[role=tab],[role=menuitem],[role=link],[role=option],input[type=submit],input[type=button],summary')].filter(vis);
+  const rank = e => { const t = seen(e), h = hid(e), tab = e.getAttribute('role') === 'tab';
+    if (t === w) return tab ? 0 : 1;                       // the visible text IS the target (a tab first)
+    if (t && t.split(' ').length <= w.split(' ').length + 2 && (' ' + t + ' ').includes(' ' + w + ' ')) return 2;     // the target is a whole word of a short label
+    if (!t && h === w) return 3;                           // an icon button whose name is the target
+    if (!t && (' ' + h + ' ').includes(' ' + w + ' ') && !/^(about|actions? for|more|open|help)\b/.test(h)) return 4;
+    return 9; };
+  let best = null, br = 9;
+  for (const e of cands) { const r = rank(e); if (r < br) { best = e; br = r; } }
+  if (!best || br >= 9) return -1;
+  best.setAttribute('data-atlas-pick', '1');
+  return br;
+}"""
+
+
+def pick_control(page, t):
+    """The button / tab / link a person would press for the name `t`: inside an open dialog first, a tab before a button, visible text before an icon's hidden name, and never the
+    'About …' / 'Actions for …' helper icons. Returns (locator, how) or (None, '')."""
+    try:
+        rank = page.evaluate(PICK_JS, t)
+    except Exception:                                                  # noqa: BLE001
+        return None, ""
+    if rank is None or rank < 0:
+        return None, ""
+    return page.locator('[data-atlas-pick="1"]').first, (f"tab '{t}'" if rank == 0 else f"button '{t}'")
+
+
 def locate(page, target):
-    """First visible element matching `target` by role+name, label, placeholder or text. Returns (locator, how) or (None, why)."""
+    """First visible element matching `target`: a control by what a person sees (dialog first, tab before button), then by role+name, label, placeholder or text.
+    Returns (locator, how) or (None, why)."""
     t = str(target or "").strip()
     if not t:
         return None, "no target given"
+    loc, how = pick_control(page, t)
+    if loc:
+        return loc, how
     tries = [(lambda r=r: page.get_by_role(r, name=_pat(t)), f"{r} '{t}'") for r in ROLES]
     tries += [(lambda: page.get_by_label(_pat(t)), f"field labelled '{t}'"), (lambda: page.get_by_placeholder(_pat(t)), f"field '{t}'"),
               (lambda: page.get_by_text(_pat(t)), f"text '{t}'")]

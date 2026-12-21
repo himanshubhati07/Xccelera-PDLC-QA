@@ -852,3 +852,26 @@ def test_only_pages_atlas_created_are_chosen_automatically_for_the_workflow(tmp_
     s["flow_urls"] = {"S3": {"path": "/portfolio/home-center/pr-123/2cda", "writes": False, "at": 9}}
     s["workflow_target"] = None
     assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "skipped" and asked, "with only existing tenders around, the tester is asked"
+
+
+def test_a_control_is_found_by_what_a_person_sees_not_by_a_helper_icon_with_a_similar_hidden_name():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    html = """<div role=tablist><button role=tab aria-selected=true>People</button><button role=tab>Roles</button><button role=tab>Permissions</button></div>
+    <h3>Roles <button aria-label="About roles">i</button></h3><button>Edit roles</button><button id=newrole>New role</button>
+    <button aria-label="Actions for Quotations created" aria-haspopup=menu>...</button>
+    <div role=dialog aria-modal=true style="position:fixed;top:30px;left:30px;background:#fff"><label>Name <input></label><button id=cancel>Cancel</button><button id=create>Create</button></div>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        loc, how = flowrun.locate(pg, "Create")
+        assert loc.evaluate("e => e.id") == "create" and how == "button 'Create'", "inside the open dialog, never the card menu 'Actions for … created'"
+        pg.evaluate("() => document.querySelector('[role=dialog]').remove()")
+        loc, how = flowrun.locate(pg, "Roles")
+        assert loc.evaluate("e => e.getAttribute('role')") == "tab" and how == "tab 'Roles'", "the Roles tab, not the (i) icon 'About roles' and not 'Edit roles'"
+        assert flowrun.locate(pg, "New role")[0].evaluate("e => e.id") == "newrole"
+        assert flowrun.locate(pg, "Permissions")[0].evaluate("e => e.getAttribute('role')") == "tab"
+        pg.set_content("<button aria-label='Close'>x</button><a href='/a'>Dashboard</a>")
+        assert flowrun.locate(pg, "Close")[0] is not None and flowrun.locate(pg, "Dashboard")[0] is not None, "icon buttons named by aria-label and plain links still work"
+        b.close()
