@@ -1806,8 +1806,14 @@ def _exec_workflow(cid, item, ctx, progress):
             res["status"] = "waiting"                                  # not finished and not passed: it is waiting for a person
             res["summary"] = f"NOT FINISHED: stopped at a human decision after {len(bt.get('runs', []))} of {len(e.get('stages') or []) or '?'} stages. It is waiting for you. " + res["summary"]
         if any("human gate" in n.lower() for n in bt.get("notes", [])):
-            say(cid, "The workflow stopped at a human decision (approval or sign-off). Atlas never approves. Decide it yourself in the app, then I carry on from there.", "card", title="Waiting for a human decision",
-                lines=[n for n in bt.get("notes", []) if "gate" in n.lower()][:2] + [f"Tender: {target}"], buttons=[btn("I approved it: continue from where it is", "wf_resume", "pri")])
+            link = ctx["c"]["url"].rstrip("/") + target
+            say(cid, "The workflow stopped at a human decision (approval or sign-off). Atlas never approves. Decide it yourself in the product, then I carry on from there.", "card", title="Waiting for a human decision",
+                lines=[n for n in bt.get("notes", []) if "gate" in n.lower()][:2] + [f"Tender page: {link}", "How to approve:",
+                       "1. Press “Open the tender” below (it opens the product in a new tab; sign in if it asks).",
+                       "2. In the stage strip at the top, the stage that waits shows “Awaiting approval”. Scroll down to the gate section named above.",
+                       "3. Check what it shows and press the approve button there. This is your decision; Atlas never presses it.",
+                       "4. Come back here and press “I approved it: continue from where it is”."],
+                buttons=[btn("Open the tender", "open_url", "pri", url=link), btn("I approved it: continue from where it is", "wf_resume")])
     except Exception:                                              # noqa: BLE001
         pass
     return res

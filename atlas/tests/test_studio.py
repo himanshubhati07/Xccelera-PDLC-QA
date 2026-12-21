@@ -1334,3 +1334,13 @@ def test_a_workflow_stopped_at_an_approval_is_waiting_not_passed(tmp_path, monke
     assert v[6]["status"] == "info" and "NOT FINISHED" in v[6]["detail"], "the 'workflow completed' check no longer says pass at a gate"
     q = studio.quality(cid)
     assert q["pass_rate"] is None, "a waiting item is neither a pass nor a fail"
+
+
+def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_the_tender():
+    import types
+    import studio
+    cid = "x1"
+    src = open(__import__("pathlib").Path(studio.__file__), encoding="utf-8").read()
+    assert 'btn("Open the tender", "open_url", "pri", url=link)' in src and "How to approve:" in src and "Tender page: {link}" in src
+    chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
+    assert "b.url && /^https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) one"
