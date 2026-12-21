@@ -1672,7 +1672,9 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
                         label = page.evaluate("() => (document.querySelector('h1,h2') || {}).innerText || document.title")
                     except Exception:                                  # noqa: BLE001
                         label = ""
-                    out.append({"path": path, "label": (label or path).strip()[:60], "stages": len(st), "fresh": not (st[0].get("done") or any(x.get("done") for x in st[1:2]))})
+                    out.append({"path": path, "label": (label or path).strip()[:60], "stages": len(st), "fresh": not (st[0].get("done") or any(x.get("done") for x in st[1:2])),
+                                "done": sum(1 for x in st if x.get("done")), "waiting": any(re.search(r"approv|needs|waiting for|review", x.get("state") or "", re.I) and not x.get("done") for x in st),
+                                "states": [(x["name"], x.get("state") or "") for x in st]})
                 if verify:
                     continue
                 try:
@@ -1699,13 +1701,17 @@ def _exec_workflow(cid, item, ctx, progress):
     saved = s.get("workflow_target")
     if resume:
         made_by_atlas = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]] + [c["name"] for c in reversed(td_of(cid)["created"]) if c.get("kind") == "record" and str(c.get("name", "")).startswith("/")]
-        for cand in dict.fromkeys(([saved] if saved else []) + made_by_atlas):
-            if find_workflow_pages(cid, ctx, e, verify=cand):
-                target = cand
-                say(cid, f"Continuing on {cand}: I add no files and take over from the stage the tender has reached.", "text")
-                s["workflow_target"] = cand
-                save(cid)
-                break
+        cands = list(dict.fromkeys(([saved] if saved else []) + made_by_atlas))[:8]
+        info = [x for x in (find_workflow_pages(cid, ctx, e, verify=cands) if cands else []) if x.get("done", 1) > 0]       # a tender with nothing done yet has nothing to continue from
+        # the tender to continue is the one that moved on after an approval: not waiting at a gate, and furthest along; a tender still waiting for its approval comes last
+        info.sort(key=lambda x: (x.get("waiting", False), -x.get("done", 0), cands.index(x["path"]) if x["path"] in cands else 99))
+        if info:
+            pick = info[0]
+            target = pick["path"]
+            where = ", ".join(f"{n}: {st}" for n, st in pick.get("states", [])[:7])
+            say(cid, f"Continuing on {target}. " + ("It is still waiting for an approval, so I stop there and tell you. " if pick.get("waiting") else "") + f"Its stages: {where}. I add no files and take over from the stage it has reached.", "text")
+            s["workflow_target"] = target
+            save(cid)
         if not target:
             return {"status": "skipped", "summary": "nothing to continue: I found no tender made by Atlas that is part-way. Run the workflow first (“run the workflow”)."}
         saved = None

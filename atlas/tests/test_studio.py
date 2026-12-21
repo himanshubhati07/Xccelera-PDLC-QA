@@ -902,7 +902,7 @@ def test_continue_from_where_it_is_reuses_the_saved_tender_and_adds_no_files(tmp
     got = {}
     monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: got.update({i["name"]: i["value"] for i in a[4]}) or {"runs": [], "findings": [], "notes": ["Stopped before 'Approve gate 2': it is a human gate. Atlas never approves."]})
     monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
-    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": verify if isinstance(verify, str) else "x", "label": "T", "stages": 7, "fresh": False}])
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": False, "done": 3, "waiting": True} for p in ([verify] if isinstance(verify, str) else (verify or []))])
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the saved tender must be used without asking")))
     s = studio.state(cid)
     s["suite"] = [{"id": "AGENT-workflow", "type": "workflow", "title": "Workflow", "entry": "AG"}]
@@ -1366,3 +1366,34 @@ def test_the_continue_button_stays_usable_while_a_workflow_waits_for_the_tester(
     assert studio.view(cid)["resume"] is True
     chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
     assert 'b.action === "wf_resume"' in chat and "S.resume && !live" in chat and "strong: true" in chat, "an old card's button and a chip both stay active"
+
+
+def test_resume_picks_the_tender_that_moved_on_after_the_approval_not_the_newest_one(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://x.test"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": k, **v} for k, v in g.items()])
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append(text))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/t", "stages": []}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    seen = {}
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.update(ins={i["name"]: i.get("value") for i in a[4]}) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    pages = {"/p/NEW": {"waiting": True, "done": 2, "states": [("Inputs", "Done"), ("CAD", "Done"), ("BOQ", "Awaiting approval")]},
+             "/p/OLD": {"waiting": False, "done": 3, "states": [("Inputs", "Done"), ("CAD", "Done"), ("BOQ", "Approved"), ("Specs", "To do")]},
+             "/p/FRESH": {"waiting": False, "done": 0, "states": [("Inputs", "To do")]}}
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": True, **pages[p]} for p in (verify or []) if p in pages])
+    s = studio.state(cid)
+    s["workflow_target"] = "/p/NEW"                                                      # the newest, still waiting for its approval
+    s["flow_urls"] = {"a": {"path": "/p/OLD", "writes": True, "at": 1}, "b": {"path": "/p/NEW", "writes": True, "at": 9}, "c": {"path": "/p/FRESH", "writes": True, "at": 5}}
+    s["wf_resume"] = True
+    res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert seen["ins"]["target"] == "/p/OLD" and s["workflow_target"] == "/p/OLD", seen
+    assert any("Specs: To do" in t for t in said), "it tells which stages the chosen tender has"
+    # when every tender still waits, it continues on the furthest one and says it is waiting
+    pages["/p/OLD"].update(waiting=True, states=[("BOQ", "Awaiting approval")], done=2)
+    s["wf_resume"] = True
+    studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert any("still waiting for an approval" in t for t in said), said[-3:]

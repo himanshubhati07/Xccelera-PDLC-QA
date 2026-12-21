@@ -647,6 +647,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
             cur = steps[idx]
             close_stage(idx, f"Where it stands: {names[idx]}", t_start, c_start, usage_before, f"{cur['state']} · {cur['summary']}".strip(" ·"), before_lines, True, [],
                         note=f"Atlas takes over after '{names[idx]}'; it added no files.")
+            runs[-1]["findings"] = []                                         # this pseudo-run only records where the page stands: no calls is not a problem
             notes.append(f"Resumed after '{names[idx]}' on a page that was already part-way. Atlas did not add or replace any file.")
             ii = idx
         # ---- stage 1: put the files in
