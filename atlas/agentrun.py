@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
+import driver
 import pageread
 from core import DATA, host_of, load_json, norm_path, redact, save_json
 from testgen import LEAK
@@ -388,7 +389,7 @@ def stage_start_button(page, nxt, open_stage):
             for i in range(min(loc.count(), 12)):
                 b = loc.nth(i)
                 label = b.inner_text().strip()
-                if b.is_visible() and b.is_enabled() and not GATE.search(label) and not b.evaluate("e => !!e.closest('[data-atlas-stepper]')"):
+                if b.is_visible() and b.is_enabled() and not GATE.search(label) and not driver.never_press(label) and not b.evaluate("e => !!e.closest('[data-atlas-stepper]')"):
                     return b
     except Exception:                                                  # noqa: BLE001
         pass
@@ -687,15 +688,48 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
             _settle(page, calls, inflight, min(wait_s, 120))
         # ---- later stages, one 'Continue to ...' at a time
         stop_idx = names.index(stop_after) if stop_after in names else len(names) - 1
+        ai_presses = 0
         idx, trigger = ii, ("" if resume else entry["trigger"]["text"])
         try:
             while idx < stop_idx:
                 nxt = idx + 1
-                btn_loc, why = _wait_for_continue(page, trigger if idx == ii else "", wait_s)
+                how = ""
+                btn_loc, why = None, ""
+                remembered = driver.playbook_get(conn_id, names[nxt])
+                if remembered:                                                   # what worked here before: no waiting, no AI
+                    try:
+                        loc = page.get_by_role("button", name=re.compile("^\\s*" + re.escape(remembered) + "\\s*$", re.I))
+                        if loc.count() and loc.first.is_visible() and loc.first.is_enabled() and not driver.never_press(remembered):
+                            btn_loc, how = loc.first, "playbook"
+                    except Exception:                                            # noqa: BLE001
+                        pass
+                if btn_loc is None:
+                    btn_loc, why = _wait_for_continue(page, trigger if idx == ii else "", wait_s)
+                    how = "continue" if btn_loc is not None else ""
                 if btn_loc is None:
                     btn_loc = stage_start_button(page, nxt, stage_click)          # the stage may have its own start button instead of 'Continue to ...'
                     if btn_loc is not None:
+                        how = "start button"
                         notes.append(f"'{names[nxt]}' has its own start button, so Atlas opened that stage and pressed it.")
+                if btn_loc is None and ai_presses < driver.MAX_AI_PRESSES:        # the words did not match: read the page and let the AI choose (the guard still decides what may be pressed)
+                    try:
+                        import brain as _brain
+                        stage_click(nxt)
+                        page.wait_for_timeout(700)
+                        pick = driver.decide(page, _brain, "run this staged workflow to the end, one stage after the other", names[nxt], {x["name"]: x["state"] for x in (stepper_info(page) or [])})
+                    except Exception:                                            # noqa: BLE001
+                        pick = None
+                    ai_presses += 1
+                    if pick and pick["action"] == "press":
+                        btn_loc, how = page.get_by_role("button", name=re.compile("^\\s*" + re.escape(pick["button"]) + "\\s*$", re.I)).first, "AI"
+                        notes.append(f"'{names[nxt]}': Atlas read the page and pressed “{pick['button']}” ({pick['why']}).")
+                    elif pick and pick["action"] == "human":
+                        gate_text(page)
+                        notes.append(f"Stopped: '{names[nxt]}' is a human gate. {pick['why']} Atlas never approves: decide it in the app, then press “I approved it: continue from where it is” in the chat.")
+                        break
+                    elif pick and pick["action"] == "finish":
+                        idx = nxt
+                        continue
                 if btn_loc is None:
                     runs[-1]["findings"].append({"symptom": "agent_input_rejected", "priority": "P1", "check": "AGENT", "http": 0,
                                                  "title": f"Could not move on from '{names[idx]}'", "detail": "no usable 'Continue' button appeared after the files were added - " + why})
@@ -810,6 +844,8 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 close_stage(nxt, f"{nxt + 1}. {names[nxt]}", t_start, c_start, usage_before, f"{(state or {}).get('state', '?')} · {(state or {}).get('summary', '')}".strip(" ·"),
                             before_lines, done or failed or bool(gate), extra)
                 idx = nxt
+                if done and btn:
+                    driver.playbook_put(conn_id, names[nxt], btn, how)           # it worked: remember it for the next run of this project
                 if failed or not done:
                     break
                 after_state = stepper_info(page)

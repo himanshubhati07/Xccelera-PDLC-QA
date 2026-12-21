@@ -227,6 +227,8 @@ def test_a_run_cut_short_still_produces_a_report(site, found, tmp_path, monkeypa
 
 
 def test_no_continue_button_is_explained_not_crashed(site, found, tmp_path, monkeypatch):
+    import brain
+    monkeypatch.setattr(brain, "available", lambda: False)                         # the plain path: no AI to read the page
     wf = next(e for e in found["entries"] if e["kind"] == "workflow")
     monkeypatch.setattr(agentrun, "_wait_for_continue", lambda *a, **k: (None, "buttons on the page: Approve Gate 1"))
     fake_site.STATE["flow_inputs"] = False
@@ -380,3 +382,53 @@ def test_resume_opens_the_next_stage_and_presses_its_own_start_button_when_there
     assert any("own start button" in n for n in bt["notes"]), bt["notes"]
     assert not any(c["multipart"] for r in bt["runs"] for c in r["calls"]) and not any("approve" in c["path"] for r in bt["runs"] for c in r["calls"])
     assert "agent_input_rejected" not in {f["symptom"] for r in bt["runs"] for f in r["findings"]}
+
+
+def test_a_site_with_unusual_button_words_works_through_the_ai_a_decision_button_is_never_pressed_and_the_playbook_saves_the_next_ai_call(site, found, tmp_path, monkeypatch):
+    import json as _j
+    import brain
+    import driver
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    monkeypatch.setattr(driver, "DATA", tmp_path)
+    (tmp_path / "t").mkdir()
+    calls = []
+
+    def ai(prompt, system):
+        calls.append(prompt)
+        return _j.dumps({"action": "press", "button": "Kick off intake", "why": "it starts the specification intake"})
+    monkeypatch.setattr(brain, "IMPL", ai)
+    url = "/flow/1?part=1&words=1"
+
+    def run():
+        return agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target=url, stop_after="Specifications", resume="yes"), [], 30, ["/api/usage"], True, lambda m: None, "t")
+    bt = run()
+    labels = [r["label"] for r in bt["runs"]]
+    assert any(l.endswith("Specifications") for l in labels), (labels, bt["notes"])
+    assert any("read the page and pressed “Kick off intake”" in n for n in bt["notes"]), bt["notes"]
+    assert len(calls) == 1 and "Kick off intake" in calls[0] and "Approve baseline" in calls[0], "the AI saw both buttons"
+    assert not any("approve" in c["path"] for r in bt["runs"] for c in r["calls"]), "the decision button was not pressed"
+    assert _j.loads((tmp_path / "t" / "playbook.json").read_text(encoding="utf-8"))["specifications"]["button"] == "Kick off intake"
+    calls.clear()
+    monkeypatch.setattr(brain, "IMPL", lambda p, s: (_ for _ in ()).throw(AssertionError("no AI call is needed any more")))
+    bt2 = run()
+    assert any(r["label"].endswith("Specifications") for r in bt2["runs"]), bt2["notes"]
+
+
+def test_the_guard_wins_even_when_the_ai_picks_a_decision_button(site, found, tmp_path, monkeypatch):
+    import json as _j
+    import brain
+    import driver
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    monkeypatch.setattr(driver, "DATA", tmp_path)
+    monkeypatch.setattr(brain, "IMPL", lambda p, s: _j.dumps({"action": "press", "button": "Approve baseline", "why": "it moves things on"}))
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1?part=1&words=1", stop_after="Specifications", resume="yes"), [], 20, ["/api/usage"], True, lambda m: None, "t")
+    assert any("human gate" in n for n in bt["notes"]), bt["notes"]
+    assert not any("approve" in c["path"] for r in bt["runs"] for c in r["calls"]), "never pressed"
+
+
+def test_guard_words():
+    import driver
+    for bad in ("Approve baseline", "Sign off", "Confirm and send", "Delete tender", "Pay now", "Submit for review", "Publish", "Gate A: accept"):
+        assert driver.never_press(bad), bad
+    for good in ("Kick off intake", "Read the specification", "Continue to CAD extraction", "Begin analysis", "Next", "Run reconciliation"):
+        assert not driver.never_press(good), good
