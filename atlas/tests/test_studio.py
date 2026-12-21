@@ -1021,3 +1021,57 @@ def test_test_records_get_a_fresh_name_and_a_renamed_main_button_is_still_found(
         pg.set_content("<div role=dialog aria-modal=true><button>Cancel</button><button id=del>Delete anyway</button></div>")
         assert flowrun._find(pg, "Create and open", {})[0] is None, "a different kind of action is never swapped in"
         b.close()
+
+
+def test_atlas_asks_who_provides_the_inputs_before_it_makes_or_uploads_anything(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://tender.xccelera.ai"
+    cid = tmp_path.name
+    (tmp_path / "uploads").mkdir()
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [],
+                                       resolve_inputs=lambda c, pi, g: [{"name": k, **v} for k, v in g.items()])
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append((kind, text, k)))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
+    slots = [{"name": "file0", "label": "Drawing files", "kind": "file", "format": "dxf", "accept": ".dxf,.dwg", "mode": "auto"}, {"name": "file1", "label": "BOQ file", "kind": "file", "format": "csv", "accept": ".csv", "mode": "auto"}]
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": slots})
+    seen = {}
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.update(ins={i["name"]: i for i in a[4]}) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": True} for p in (verify or [])] if verify else [])
+    ctx = {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}
+    s = studio.state(cid)
+    # 1. the tester provides: it asks once, then asks for each file, and the real files go in
+    up = {"n": 0}
+    def wait_own(*a, **k):
+        up["n"] += 1
+        if up["n"] == 1:
+            return {"cmd": "in_own"}
+        (tmp_path / "uploads" / f"real{up['n']}.x").write_bytes(b"real")
+        return {"cmd": "file", "path": str(tmp_path / "uploads" / f"real{up['n']}.x")}
+    monkeypatch.setattr(studio, "_wait", wait_own)
+    s["workflow_target"] = "/portfolio/a/b/NEW"
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed"
+    assert seen["ins"]["file0"]["file"] == "real2.x" and seen["ins"]["file1"]["file"] == "real3.x" and "mode" not in seen["ins"]["file0"]
+    card = next(x for x in said if x[0] == "card" and x[2].get("title", "").startswith("Inputs"))
+    assert [b["action"] for b in card[2]["buttons"]] == ["in_own", "in_auto", "skip"] and any("almost empty" in l for l in card[2]["lines"])
+    assert sum(1 for x in said if x[0] == "card" and x[2].get("title", "").startswith("Inputs")) == 1, "asked once in a run"
+    # 2. generated samples: a clear note about the risk
+    s.pop("input_mode"); said.clear(); s["workflow_target"] = "/portfolio/a/b/NEW"
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "in_auto"})
+    studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)
+    assert seen["ins"]["file0"]["mode"] == "auto" and any("drawing was not read" in x[1] for x in said)
+    # 3. skip: nothing is made or uploaded
+    s.pop("input_mode"); s["workflow_target"] = "/portfolio/a/b/NEW"; seen.clear()
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "skip"})
+    assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "skipped" and not seen
+    # 4. a scenario's upload step follows the same choice
+    s["input_mode"] = "skip"
+    assert studio._hooks(cid)["need_file"]("Drawings", "pdf") is None
+    s["input_mode"] = "auto"
+    assert studio._hooks(cid)["need_file"]("Drawings", "pdf").endswith(".pdf")
+    # 5. nobody is watching: samples, no question
+    s.pop("input_mode"); studio.UNATTENDED[cid] = __import__("time").time()
+    assert studio.input_mode(cid) == "auto"
+    studio.UNATTENDED.pop(cid)

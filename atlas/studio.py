@@ -899,12 +899,60 @@ def _diagnose(cid, item, res):
         return None
 
 
+def input_mode(cid, what="files or details"):
+    """Who provides the inputs (files, values) a test needs? Asked ONCE per run, before anything is typed or uploaded: 'own' (the tester gives real ones) or 'auto' (Atlas makes samples).
+    A sample drawing is nearly blank, so a product that really reads drawings may refuse it: that is why the tester is asked first. A run nobody watches uses samples."""
+    s = state(cid)
+    if s.get("input_mode"):
+        return s["input_mode"]
+    if unattended(cid):
+        return "auto"
+    say(cid, f"Some tests need {what} before they can go on (for example a drawing, a BOQ or a specification). Who should provide them?", "card", title="Inputs: yours or generated?",
+        lines=["Your own: you upload real files and give real values. Best for a real result: the product reads them like a customer's files.",
+               "Generated: Atlas makes small sample files itself. Quick, but a sample drawing is almost empty, so a product that reads drawings may answer “the drawing was not read” and the test cannot move on.",
+               "Either way I ask nothing again during this run."],
+        buttons=[btn("I will provide them", "in_own", "pri"), btn("Atlas generates sample ones", "in_auto"), btn("Skip the tests that need them", "skip")])
+    op_detail(cid, "Waiting for you: will you provide the files and details, or should Atlas generate sample ones?")
+    cmd = _wait(cid).get("cmd")
+    s["input_mode"] = {"in_own": "own", "in_auto": "auto"}.get(cmd, "skip")
+    audit(cid, "input_mode", {"own": "the tester provides the inputs", "auto": "Atlas generates sample inputs", "skip": "tests that need inputs are skipped"}[s["input_mode"]], "tester")
+    save(cid)
+    return s["input_mode"]
+
+
+def ask_file(cid, label, fmt=""):
+    """Ask the tester for a real file (a file given before for the same type is reused). Returns the path or None (skipped)."""
+    fmt = (fmt or "").lower().lstrip(".")
+    tf = API.cdir(cid) / "testfiles"
+    have = sorted(tf.glob(f"*.{fmt}")) if fmt and tf.exists() else []
+    if have:
+        say(cid, f"I used the .{fmt} file you gave me earlier ({have[0].name}) for “{label}”.", "text")
+        return str(have[0])
+    say(cid, f"Please upload your file for “{label}”" + (f" (.{fmt})" if fmt else "") + ". I keep it and reuse it next time.", "need_file", label=label, buttons=[btn("Skip this test", "skip")])
+    op_detail(cid, f"Waiting for you: upload the file for “{label}”")
+    cmd = _wait(cid)
+    if cmd.get("cmd") == "file":
+        try:
+            tf.mkdir(exist_ok=True)
+            src = Path(cmd["path"])
+            shutil.copy(src, tf / src.name)
+        except Exception:                                              # noqa: BLE001
+            pass
+        return cmd["path"]
+    return None
+
+
 def _hooks(cid):
     """Things a scenario may need from the tester while it runs: a file Atlas cannot make, or a decision at an approval."""
     s = state(cid)
 
     def need_file(label, fmt):
         fmt = (fmt or "").lower().lstrip(".")
+        mode = input_mode(cid)
+        if mode == "skip":
+            return None
+        if mode == "own":
+            return ask_file(cid, label, fmt)
         if fmt in agents.MAKEABLE or fmt in ("pdf", "xlsx", "docx", "csv", "txt", "png", "dxf", "json", "md"):
             name, data, _ = agents.sample_file(fmt, label)
             folder = API.cdir(cid) / "auto" / uuid.uuid4().hex[:6]
@@ -1640,7 +1688,29 @@ def _exec_workflow(cid, item, ctx, progress):
         s["workflow_target"] = target
         audit(cid, "workflow_target_chosen", target, "tester")
         save(cid)
-    ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}, **({"resume": {"value": "yes"}} if resume else {})})
+    given = {"target": {"value": target}, **({"resume": {"value": "yes"}} if resume else {})}
+    if not resume:
+        slots = [i for i in agents.plan(e)["inputs"] if i["kind"] == "file"]
+        if slots:
+            mode = input_mode(cid, "the files for the first stage (a drawing, a BOQ, a specification)")
+            if mode == "skip":
+                return {"status": "skipped", "summary": "skipped: you chose to skip the tests that need inputs"}
+            if mode == "own":
+                for sl in slots:
+                    path = ask_file(cid, sl["label"], (sl.get("format") or (sl.get("accept") or "").split(",")[0]).lstrip("."))
+                    if not path:
+                        return {"status": "skipped", "summary": f"skipped: no file was given for “{sl['label']}”"}
+                    up = API.cdir(cid) / "uploads"
+                    up.mkdir(exist_ok=True)
+                    nm = re.sub(r"[^A-Za-z0-9._-]", "_", Path(path).name)
+                    if not (up / nm).exists():
+                        shutil.copy(path, up / nm)                      # a file reused from an earlier upload
+                    given[sl["name"]] = {"file": nm}
+            else:
+                for sl in slots:
+                    given[sl["name"]] = {"mode": "auto"}
+                say(cid, "Atlas makes small sample files for the first stage. If the product says a drawing was not read, give real files next time (choose “I will provide them”).", "text")
+    ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], given)
     op_detail(cid, f"Running the staged workflow on {target}: " + ("continuing from the stage it has reached (no files added)" if resume else "adding sample files, then pressing Continue stage by stage") + " (the live picture shows it)")
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], WORKFLOW_WAIT_S, API.usage_paths(d), True, progress, cid)
     res = _batch_result(bt, ctx["c"])
@@ -1773,6 +1843,7 @@ def run_suite(cid, progress, only=None):
         return {}
     d = load_json(API.cdir(cid) / "discovery.json", None)
     rid = uuid.uuid4().hex[:8]
+    s.pop("input_mode", None)                                              # every run asks again who provides the inputs
     run = {"id": rid, "unattended": unattended(cid), "state": "running", "idx": 0, "total": len(items), "started": int(time.time()), "results": [], "scope": "some" if only else "all",
            "env": (next((e["name"] for e in envs_of(c) if e["url"] == c["url"]), "Main")), "url": c["url"]}
     s["run"] = run
@@ -2930,7 +3001,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_safe": "This is our test site: allow test records", "visual_accept": "Accept the new look", "wf_resume": "I approved it: continue from where it is", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_safe": "This is our test site: allow test records", "visual_accept": "Accept the new look", "in_own": "I will provide them", "in_auto": "Atlas generates sample ones", "wf_resume": "I approved it: continue from where it is", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):
