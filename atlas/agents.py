@@ -339,9 +339,9 @@ def sample_file(fmt, label=""):
     """(filename, bytes, mime) for an auto-made smoke sample. Content follows the label (BOQ rows, spec text, a drawing-like picture)."""
     lbl = (label or "sample").strip()
     stem = re.sub(r"[^A-Za-z0-9]+", "_", lbl).strip("_")[:30] or "sample"
-    boq = [["Item", "Description", "Qty", "Unit"], ["1", "CCTV camera, indoor dome", "24", "nos"], ["2", "Network cable Cat6", "1200", "m"], ["3", "Access control reader", "8", "nos"]]
-    text = [f"Atlas auto-made sample for: {lbl}", "This file is a SMOKE sample, not a real document.", "Scope: supply and install a small CCTV and access control system.",
-            "Requirement 1: 24 indoor dome cameras, 4 MP, PoE.", "Requirement 2: 8 card readers on the main doors.", "Requirement 3: all cabling is Cat6."]
+    boq = [["Item", "Description", "Qty", "Unit"], ["1", "Sample item A", "24", "nos"], ["2", "Sample item B", "1200", "m"], ["3", "Sample item C", "8", "nos"]]
+    text = [f"Atlas auto-made sample for: {lbl}", "This file is a SMOKE sample, not a real document.", "Scope: supply and install the sample items listed in the bill of quantities.",
+            "Requirement 1: 24 units of sample item A.", "Requirement 2: 8 units of sample item C.", "Requirement 3: sample item B is supplied by the metre."]
     if fmt == "dxf":
         return f"{stem}.dxf", _dxf(), "application/dxf"
     if fmt == "xlsx":

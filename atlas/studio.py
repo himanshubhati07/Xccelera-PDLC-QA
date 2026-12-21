@@ -284,9 +284,9 @@ def ask_access(cid, password_only=False):
 def submit_access(cid, v):
     url = re.sub(r"\s+", "", v.get("url") or "")
     if url and not url.startswith(("http://", "https://")) and re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}(:\d+)?(/|$)", url):
-        url = "https://" + url                                         # tender.xccelera.ai is enough: https:// is added
+        url = "https://" + url                                         # a bare address like my-site.example.com is enough: https:// is added
     if not url.startswith(("http://", "https://")):
-        say(cid, "That does not look like a website address. Type it like https://tender.xccelera.ai")
+        say(cid, "That does not look like a website address. Type it like https://your-site.example.com")
         return ask_access(cid)
     c = dict(API.conn(cid))
     c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip())
@@ -1514,21 +1514,32 @@ def unique_names(steps, tag=None):
     return out
 
 
+def record_noun(entry):
+    """What the workflow's page is about, from the site's own words: 'Tenders › detail' -> 'tender', 'Orders' -> 'order'. Falls back to 'record'."""
+    w = re.sub(r"[^a-z ]", " ", str((entry or {}).get("tab", "")).lower()).split()
+    w = [x for x in w if x not in ("detail", "details", "page", "view", "home", "all")]
+    n = w[0] if w else "record"
+    return n[:-1] if n.endswith("s") and len(n) > 3 and not n.endswith("ss") else n
+
+
 def create_test_tender(cid, ctx, progress=None):
     """Make a test record the way the tester would: run the scenario that creates one (it already knows how to fill the form, choose or type a new client, tick a system...)
     and take the page it ends on. Needs the tester's yes to create test records. Returns the page path, or ''."""
     from playwright.sync_api import sync_playwright
     from urllib.parse import urlparse
-    cand = [i for i in state(cid)["suite"] if i["type"] == "flow" and i.get("steps") and re.search(r"creat|new|add", i["title"] + " " + i.get("promise", ""), re.I)
-            and re.search(r"tender|project|workspace", i["title"] + " " + i.get("promise", ""), re.I)]
+    noun = record_noun(ctx.get("entry"))
+    made = [i for i in state(cid)["suite"] if i["type"] == "flow" and i.get("steps") and re.search(r"creat|new|add", i["title"] + " " + i.get("promise", ""), re.I)]
+    cand = [i for i in made if re.search(noun, i["title"] + " " + i.get("promise", ""), re.I)]
+    if not cand and noun == "record":
+        cand = made                                  # the page's subject is unknown: any scenario that creates something
     if not cand:
         return ""
-    cand.sort(key=lambda i: (not re.search(r"tender", i["title"], re.I), not i.get("writes")))
+    cand.sort(key=lambda i: (not i.get("writes"), len(i["steps"])))
     if not _ok_write(cid):
-        say(cid, "Creating a test tender needs your permission to create test records, and you chose read-only.", "text")
+        say(cid, "Creating a test record needs your permission to create test records, and you chose read-only.", "text")
         return ""
     item, base = cand[0], ctx["c"]["url"].rstrip("/")
-    say(cid, f"No tender with the workflow was found, so I create a test tender the way you would: I run “{item['title']}”. The records are named ATLAS-TEST and are listed in Test data.", "text")
+    say(cid, f"No unused page that shows the workflow was found, so I create a test record (a new {noun}) the way you would: I run “{item['title']}”. The records are named ATLAS-TEST and are listed in Test data.", "text")
     op_detail(cid, f"Creating a test tender: running “{item['title']}” (it fills the form the way you would, and ends on the new tender's page)")
     with sync_playwright() as pw_:
         br = pw_.chromium.launch(headless=True)
@@ -1540,7 +1551,7 @@ def create_test_tender(cid, ctx, progress=None):
             r = flowrun.run_flow(page, base, unique_names(td_vars(item["steps"], td_values(cid))), progress, getattr(progress, "shot", None), hooks)
             if not r["ok"]:
                 bad = next((x for x in r["steps"] if x["status"] == "failed"), None)
-                say(cid, "The scenario that creates a tender did not finish, so I could not make a test tender" + (f": step {bad['n']} ({bad['do']} {bad.get('target') or bad.get('value') or ''}) failed: {bad['detail'][:160]}" if bad else "."), "text")
+                say(cid, "The scenario that creates a record did not finish, so I could not make a test record" + (f": step {bad['n']} ({bad['do']} {bad.get('target') or bad.get('value') or ''}) failed: {bad['detail'][:160]}" if bad else "."), "text")
                 op_detail(cid, "The test tender could not be created: asking you for a test page")
                 return ""
             u = urlparse(page.url)
@@ -1548,9 +1559,9 @@ def create_test_tender(cid, ctx, progress=None):
             if discover.stepper_info(page, strict=False) is None:
                 page.wait_for_timeout(3000)
             if discover.stepper_info(page, strict=False) is None:
-                say(cid, f"The tender was created, but its page ({path}) does not show the workflow strip.", "text")
+                say(cid, f"The record was created, but its page ({path}) does not show the workflow strip.", "text")
                 return ""
-            td_created(cid, "tender", path, f"created by the scenario “{item['title']}” for the workflow test", item["id"], state(cid)["run"].get("id", ""))
+            td_created(cid, "record", path, f"created by the scenario “{item['title']}” for the workflow test", item["id"], state(cid)["run"].get("id", ""))
             return path
         finally:
             br.close()
@@ -1619,6 +1630,7 @@ def _exec_workflow(cid, item, ctx, progress):
     if not e:
         return {"status": "skipped", "summary": "the workflow page is gone - explore again"}
     s = state(cid)
+    ctx["entry"] = e
     target = None
     resume = bool(s.pop("wf_resume", False))
     saved = s.get("workflow_target")

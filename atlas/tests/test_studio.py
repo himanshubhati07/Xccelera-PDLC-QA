@@ -639,7 +639,7 @@ def test_create_test_tender_runs_the_creating_scenario_and_returns_the_page_it_e
         assert studio.create_test_tender(cid, ctx) == "", "read-only: nothing is created"
         s["allow_write"] = True
         assert studio.create_test_tender(cid, ctx) == "/flow/1"
-        assert any(c["kind"] == "tender" and c["name"] == "/flow/1" for c in studio.td_of(cid)["created"]), "the made record is on the clean-up list"
+        assert any(c["kind"] == "record" and c["name"] == "/flow/1" for c in studio.td_of(cid)["created"]), "the made record is on the clean-up list"
         s["suite"] = [s["suite"][1]]
         assert studio.create_test_tender(cid, ctx) == "", "no scenario creates a tender"
     finally:
@@ -1085,6 +1085,7 @@ def test_big_drawings_upload_raw_keep_their_ending_and_each_file_slot_is_asked_w
     import server
     import studio
     monkeypatch.setattr(server, "DATA", tmp_path)
+    studio.JOB_LOCAL.job = None
     monkeypatch.setattr(server, "conn", lambda cid: {"id": cid, "name": "P", "url": "https://x.test"} if cid == "p1" else None)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

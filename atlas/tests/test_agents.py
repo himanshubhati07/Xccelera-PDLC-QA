@@ -62,7 +62,7 @@ def test_sample_files_are_real_files():
     for fmt, member in (("xlsx", "xl/worksheets/sheet1.xml"), ("docx", "word/document.xml")):
         z = zipfile.ZipFile(io.BytesIO(agents.sample_file(fmt, "BOQ")[1]))
         assert member in z.namelist() and z.testzip() is None
-    assert b"CCTV" in zipfile.ZipFile(io.BytesIO(agents.sample_file("xlsx", "BOQ")[1])).read("xl/worksheets/sheet1.xml")
+    assert b"Sample item A" in zipfile.ZipFile(io.BytesIO(agents.sample_file("xlsx", "BOQ")[1])).read("xl/worksheets/sheet1.xml")
 
 
 def test_token_and_usage_parsing():
