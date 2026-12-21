@@ -920,25 +920,35 @@ def input_mode(cid, what="files or details"):
     return s["input_mode"]
 
 
-def ask_file(cid, label, fmt=""):
-    """Ask the tester for a real file (a file given before for the same type is reused). Returns the path or None (skipped)."""
-    fmt = (fmt or "").lower().lstrip(".")
+def accepted_types(accept="", fmt=""):
+    """['.dxf', '.dwg', '.pdf'] from an accept string like '.dxf,.dwg,.pdf' (falls back to the one format Atlas knows)."""
+    out = [x if x.startswith(".") else "." + x for x in re.split(r"[,\s]+", (accept or "").lower()) if re.fullmatch(r"\.?[a-z0-9]{2,5}", x)]
+    return out or ([("." + fmt.lstrip(".")).lower()] if fmt else [])
+
+
+def ask_file(cid, label, fmt="", accept="", multiple=False, pos=None):
+    """Ask the tester for a real file for ONE slot: says which slot it is (File 2 of 3), every type that slot accepts, and whether several files may be given.
+    A file given before for the same slot type is reused. Returns the list of paths, or None (skipped)."""
+    types = accepted_types(accept, fmt)
     tf = API.cdir(cid) / "testfiles"
-    have = sorted(tf.glob(f"*.{fmt}")) if fmt and tf.exists() else []
+    have = [f for t in types for f in sorted(tf.glob(f"*{t}"))] if types and tf.exists() else []
     if have:
-        say(cid, f"I used the .{fmt} file you gave me earlier ({have[0].name}) for “{label}”.", "text")
-        return str(have[0])
-    say(cid, f"Please upload your file for “{label}”" + (f" (.{fmt})" if fmt else "") + ". I keep it and reuse it next time.", "need_file", label=label, buttons=[btn("Skip this test", "skip")])
-    op_detail(cid, f"Waiting for you: upload the file for “{label}”")
+        say(cid, f"I used the file you gave me earlier ({have[0].name}) for “{label}”.", "text")
+        return [str(have[0])]
+    where = f"File {pos[0]} of {pos[1]}: " if pos else ""
+    say(cid, f"{where}please upload your file for “{label}”. " + (f"Accepted: {', '.join(types)}. " if types else "") + ("You can choose several files. " if multiple else "One file.") + " I keep it and reuse it next time.",
+        "need_file", label=label, accept=",".join(types), multiple=bool(multiple), buttons=[btn("Skip this test", "skip")])
+    op_detail(cid, f"Waiting for you: {where}upload “{label}” ({', '.join(types) or 'any file'})")
     cmd = _wait(cid)
     if cmd.get("cmd") == "file":
+        paths = cmd.get("paths") or [cmd["path"]]
         try:
             tf.mkdir(exist_ok=True)
-            src = Path(cmd["path"])
-            shutil.copy(src, tf / src.name)
+            for pth in paths:
+                shutil.copy(pth, tf / Path(pth).name)
         except Exception:                                              # noqa: BLE001
             pass
-        return cmd["path"]
+        return paths
     return None
 
 
@@ -952,7 +962,8 @@ def _hooks(cid):
         if mode == "skip":
             return None
         if mode == "own":
-            return ask_file(cid, label, fmt)
+            got = ask_file(cid, label, fmt)
+            return got[0] if got else None
         if fmt in agents.MAKEABLE or fmt in ("pdf", "xlsx", "docx", "csv", "txt", "png", "dxf", "json", "md"):
             name, data, _ = agents.sample_file(fmt, label)
             folder = API.cdir(cid) / "auto" / uuid.uuid4().hex[:6]
@@ -1696,21 +1707,32 @@ def _exec_workflow(cid, item, ctx, progress):
             if mode == "skip":
                 return {"status": "skipped", "summary": "skipped: you chose to skip the tests that need inputs"}
             if mode == "own":
-                for sl in slots:
-                    path = ask_file(cid, sl["label"], (sl.get("format") or (sl.get("accept") or "").split(",")[0]).lstrip("."))
-                    if not path:
+                say(cid, f"The first stage needs {len(slots)} different file{'s' if len(slots) != 1 else ''}: " + "; ".join(f"{sl['label']} ({', '.join(accepted_types(sl.get('accept'), sl.get('format') or '')) or 'any type'})" for sl in slots) + ". I ask for them one by one.", "text")
+                for k, sl in enumerate(slots, 1):
+                    paths = ask_file(cid, sl["label"], sl.get("format") or "", sl.get("accept") or "", sl.get("multiple"), (k, len(slots)))
+                    if not paths:
                         return {"status": "skipped", "summary": f"skipped: no file was given for “{sl['label']}”"}
                     up = API.cdir(cid) / "uploads"
                     up.mkdir(exist_ok=True)
-                    nm = re.sub(r"[^A-Za-z0-9._-]", "_", Path(path).name)
-                    if not (up / nm).exists():
-                        shutil.copy(path, up / nm)                      # a file reused from an earlier upload
-                    given[sl["name"]] = {"file": nm}
+                    names = []
+                    for path in paths:
+                        nm = re.sub(r"[^A-Za-z0-9._-]", "_", Path(path).name)
+                        if not (up / nm).exists():
+                            shutil.copy(path, up / nm)                  # a file reused from an earlier upload
+                        names.append(nm)
+                    given[sl["name"]] = {"files": names}
             else:
                 for sl in slots:
                     given[sl["name"]] = {"mode": "auto"}
                 say(cid, "Atlas makes small sample files for the first stage. If the product says a drawing was not read, give real files next time (choose “I will provide them”).", "text")
     ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], given)
+    def _ask(question, options):
+        """Let the page's own decision (for example 'Use it anyway') go to the tester. Nobody there (unattended): no button is pressed."""
+        say(cid, question, "card", title="The product needs a decision", lines=[question] + [f"{i + 1}. {o}" for i, o in enumerate(options)], buttons=[btn(o, f"opt_{i}", "pri" if i == 0 else "") for i, o in enumerate(options)])
+        op_detail(cid, "Waiting for you: the product did not count what was given. Choose what Atlas should do")
+        m = re.fullmatch(r"opt_(\d+)", str(_wait(cid).get("cmd", "")))
+        return int(m.group(1)) if m else None
+    progress.ask = _ask
     op_detail(cid, f"Running the staged workflow on {target}: " + ("continuing from the stage it has reached (no files added)" if resume else "adding sample files, then pressing Continue stage by stage") + " (the live picture shows it)")
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], WORKFLOW_WAIT_S, API.usage_paths(d), True, progress, cid)
     res = _batch_result(bt, ctx["c"])
@@ -3053,7 +3075,8 @@ def handle(cid, ev, quiet=False):
         return {"id": cid}
     if t == "need_file" and live(cid):
         say(cid, ", ".join(ev.get("files") or []), "text", who="user")
-        CMDS[cid].put({"cmd": "file", "path": str(API.cdir(cid) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", (ev.get("files") or [""])[0]))})
+        paths = [str(API.cdir(cid) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", f)) for f in (ev.get("files") or [])]
+        CMDS[cid].put({"cmd": "file", "path": paths[0] if paths else "", "paths": paths})
         return {"id": cid}
     if t == "action":
         a = ev.get("action")
@@ -3094,6 +3117,10 @@ def handle(cid, ev, quiet=False):
                 items = build_doc_api_items(cid, p)
                 return run_suite(cid, p, only=[i["id"] for i in items]) if items else {}
             _start(cid, "studio", go_doc, "Write API tests from the documents", echo=not quiet)
+        elif re.fullmatch(r"opt_\d+", a) and live(cid):
+            lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
+            say(cid, lab, "text", who="user")
+            CMDS[cid].put({"cmd": a})
         elif a == "wf_resume":
             wf = next((i for i in s["suite"] if i["type"] == "workflow"), None)
             if not wf:

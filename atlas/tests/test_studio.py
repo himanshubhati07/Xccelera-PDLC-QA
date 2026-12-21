@@ -1053,7 +1053,7 @@ def test_atlas_asks_who_provides_the_inputs_before_it_makes_or_uploads_anything(
     monkeypatch.setattr(studio, "_wait", wait_own)
     s["workflow_target"] = "/portfolio/a/b/NEW"
     assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed"
-    assert seen["ins"]["file0"]["file"] == "real2.x" and seen["ins"]["file1"]["file"] == "real3.x" and "mode" not in seen["ins"]["file0"]
+    assert seen["ins"]["file0"]["files"] == ["real2.x"] and seen["ins"]["file1"]["files"] == ["real3.x"] and "mode" not in seen["ins"]["file0"]
     card = next(x for x in said if x[0] == "card" and x[2].get("title", "").startswith("Inputs"))
     assert [b["action"] for b in card[2]["buttons"]] == ["in_own", "in_auto", "skip"] and any("almost empty" in l for l in card[2]["lines"])
     assert sum(1 for x in said if x[0] == "card" and x[2].get("title", "").startswith("Inputs")) == 1, "asked once in a run"
@@ -1075,3 +1075,49 @@ def test_atlas_asks_who_provides_the_inputs_before_it_makes_or_uploads_anything(
     s.pop("input_mode"); studio.UNATTENDED[cid] = __import__("time").time()
     assert studio.input_mode(cid) == "auto"
     studio.UNATTENDED.pop(cid)
+
+
+def test_big_drawings_upload_raw_keep_their_ending_and_each_file_slot_is_asked_with_its_own_types(tmp_path, monkeypatch):
+    import threading
+    import types
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    import server
+    import studio
+    monkeypatch.setattr(server, "DATA", tmp_path)
+    monkeypatch.setattr(server, "conn", lambda cid: {"id": cid, "name": "P", "url": "https://x.test"} if cid == "p1" else None)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        name = "RCS-038-SS04A-EL-DD-700-00 (700-704) AKC CCTV System Ground Floor and a very long extra part of the file name that goes on.dwg"
+        big = b"D" * (30 * 1024 * 1024)                                              # 30 MB: more than the old 25 MB limit
+        req = urllib.request.Request(f"{base}/api/upload-raw?id=p1&name={urllib.request.quote(name)}", big, {"Content-Type": "application/octet-stream"}, method="POST")
+        r = __import__("json").load(urllib.request.urlopen(req, timeout=60))
+        assert r["bytes"] == len(big) and r["file"].endswith(".dwg") and len(r["file"]) <= 80, r
+        assert (tmp_path / "p1" / "uploads" / r["file"]).stat().st_size == len(big)
+        monkeypatch.setattr(server, "MAX_UPLOAD", 1024)
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"{base}/api/upload-raw?id=p1&name=x.dwg", b"x" * 2048, method="POST"), timeout=20)
+            raise AssertionError("over the limit must be refused")
+        except urllib.error.HTTPError as e:
+            assert e.code == 413 and "limit" in e.read().decode()
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"{base}/api/upload-raw?id=nope&name=x.dwg", b"x", method="POST"), timeout=20)
+            raise AssertionError("unknown project")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+    finally:
+        srv.shutdown()
+    # each file slot is asked on its own, with every type it accepts and a position
+    cid = "q1"
+    (tmp_path / cid).mkdir()
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path / c, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append((kind, text, k)))
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "file", "path": str(tmp_path / "a.dwg"), "paths": [str(tmp_path / "a.dwg"), str(tmp_path / "b.pdf")]})
+    got = studio.ask_file(cid, "Drawing files", "dxf", ".dxf,.dwg,.pdf", True, (1, 3))
+    assert got == [str(tmp_path / "a.dwg"), str(tmp_path / "b.pdf")]
+    kind, text, k = said[-1]
+    assert kind == "need_file" and "File 1 of 3" in text and ".dxf, .dwg, .pdf" in text and "several files" in text and k["accept"] == ".dxf,.dwg,.pdf" and k["multiple"] is True
+    assert studio.accepted_types("", "dxf") == [".dxf"] and studio.accepted_types(".csv", "") == [".csv"]

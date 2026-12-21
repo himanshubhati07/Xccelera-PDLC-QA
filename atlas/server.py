@@ -21,6 +21,7 @@ import agentrun, agents, aieval, discover, explain, judge, schedule, studio, tes
 from core import DATA, ROOT, Progress, creds_from_env, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
+MAX_UPLOAD = 400 * 1024 * 1024                   # drawings and BOQ files can be large
 CONN_FILE = DATA / "connections.json"
 PASSWORDS, JOBS, LOCK = {}, {}, threading.Lock()
 
@@ -167,11 +168,14 @@ def resolve_inputs(c, plan_inputs, given):
         g = given.get(i["name"]) or {}
         it = {k: v for k, v in i.items() if k != "hint"}
         if i["kind"] == "file":
-            if g.get("file"):
-                path = cdir(c["id"]) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", g["file"])
-                if not path.exists():
-                    raise ValueError(f"the uploaded file for '{i['label']}' is missing - upload it again")
-                it["paths"], it["mime"] = [str(path)], "application/octet-stream"
+            if g.get("file") or g.get("files"):
+                paths = []
+                for nm in (g.get("files") or [g.get("file")]):
+                    path = cdir(c["id"]) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", nm)
+                    if not path.exists():
+                        raise ValueError(f"the uploaded file for '{i['label']}' is missing - upload it again")
+                    paths.append(str(path))
+                it["paths"], it["mime"] = paths, "application/octet-stream"
             elif i["mode"] == "auto" or g.get("mode") == "auto":
                 if not i.get("format"):
                     raise ValueError(f"'{i['label']}' needs a real file ({i.get('accept') or 'type unknown'}): Atlas cannot make this type")
@@ -430,8 +434,40 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, agentrun.list_batches(c["id"]))
         self.send(404, {"error": "not found"})
 
+    def upload_raw(self, q):
+        """A file sent as it is (not base64 inside JSON): drawings are big. Written to disk in pieces, so memory stays small. Limit 400 MB."""
+        c = conn(q.get("id", ""))
+        n = int(self.headers.get("Content-Length") or 0)
+        if not c:
+            return self.send(404, {"error": "project not found"})
+        if n <= 0:
+            return self.send(400, {"error": "the file is empty"})
+        if n > MAX_UPLOAD:
+            self.close_connection = True
+            return self.send(413, {"error": f"the file is {n / 1048576:.0f} MB; the limit is {MAX_UPLOAD // 1048576} MB"})
+        raw = Path(q.get("name") or "file").name
+        stem, ext = (raw.rsplit(".", 1) + [""])[:2] if "." in raw else (raw, "")
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", stem)[:70] + ("." + re.sub(r"[^A-Za-z0-9]", "", ext)[:8] if ext else "")       # the ending (.dwg) is never cut off
+        folder = cdir(c["id"]) / "uploads"
+        folder.mkdir(exist_ok=True)
+        left = n
+        with open(folder / name, "wb") as f:
+            while left > 0:
+                chunk = self.rfile.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            (folder / name).unlink(missing_ok=True)
+            return self.send(400, {"error": "the upload was cut off before it finished: try again"})
+        return self.send(200, {"file": name, "bytes": n})
+
     def do_POST(self):
-        p, b = urlparse(self.path).path, self.body()
+        u = urlparse(self.path)
+        if u.path == "/api/upload-raw":
+            return self.upload_raw({k: v[0] for k, v in parse_qs(u.query).items()})
+        p, b = u.path, self.body()
         if p == "/api/studio/testdata":
             if not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})

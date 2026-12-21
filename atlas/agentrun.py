@@ -409,6 +409,42 @@ def _settle(page, calls, inflight, cap, quiet=3.0, floor=2.0):
     return False
 
 
+BLOCKED_RX = re.compile(r"left out|not counted|was not read|not read|could not be read|unreadable|no system", re.I)
+OVERRIDE_RX = re.compile(r"use it anyway|use anyway|read every (drawing|sheet|file)|include (it|anyway)|count (it|this)", re.I)
+
+
+def offer_blocked_inputs(page, ask, wait_ms=60000):
+    """The page may say it did not count what was given ('Left out: other system', 'The drawing was not read') and offer buttons for it ('Use it anyway', 'Read every drawing').
+    That is a decision for the tester, never for Atlas: ask, then press only the button the tester chose. Returns a sentence for the run notes ('' when nothing was blocked)."""
+    if ask is None:
+        return ""
+    try:
+        hit = page.get_by_text(BLOCKED_RX)
+        said = next((hit.nth(i).inner_text().strip() for i in range(min(hit.count(), 8)) if hit.nth(i).is_visible()), "")
+        labels = []
+        btns = page.get_by_role("button")
+        for i in range(min(btns.count(), 80)):
+            b = btns.nth(i)
+            t = b.inner_text().strip().split("\n")[0]
+            if t and OVERRIDE_RX.search(t) and b.is_visible() and b.is_enabled() and t not in labels:
+                labels.append(t)
+    except Exception:                                                  # noqa: BLE001
+        return ""
+    if not said or not labels:
+        return ""
+    options = labels + ["Leave it as it is (the next stage may fail)"]
+    pick = ask("The product says: “" + redact(said, 200) + "”. These are the product's own buttons for it. Which one should Atlas press?", options)
+    if pick is None or pick >= len(labels):
+        return f"The product did not count the first stage's input ({redact(said, 120)}). You chose to leave it."
+    page.get_by_role("button", name=labels[pick]).first.click(timeout=6000)
+    page.wait_for_timeout(1500)
+    try:
+        page.wait_for_load_state("networkidle", timeout=wait_ms)
+    except Exception:                                                  # noqa: BLE001
+        pass
+    return f"The product did not count the first stage's input ({redact(said, 120)}). At your choice Atlas pressed “{labels[pick]}”."
+
+
 def norm_target(base, value):
     """The page address as a path: accepts /tenders/1, tenders/1, https://site/tenders/1 and site/tenders/1?x=2. Returns '' when it cannot be a page of this site."""
     v = (value or "").strip().strip("\"'")
@@ -573,6 +609,11 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
         if not resume:
             close_stage(ii, f"1. {names[ii]}", t_start, c_start, usage_before, f"{st[ii]['state']} · {st[ii]['summary']}".strip(" ·"), before_lines, settled, extra)
 
+        note = offer_blocked_inputs(page, getattr(progress, "ask", None), 60000) if not resume else ""
+        if note:
+            notes.append(note)
+            progress("Waiting for the page to settle after your choice")
+            _settle(page, calls, inflight, min(wait_s, 120))
         # ---- later stages, one 'Continue to ...' at a time
         stop_idx = names.index(stop_after) if stop_after in names else len(names) - 1
         idx, trigger = ii, ("" if resume else entry["trigger"]["text"])

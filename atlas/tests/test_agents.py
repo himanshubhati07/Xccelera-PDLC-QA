@@ -252,3 +252,25 @@ def test_resume_needs_a_page_that_is_already_part_way(site, found, tmp_path):
     fake_site.STATE["flow_inputs"] = False
     with pytest.raises(RuntimeError, match="nothing to continue from"):
         agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, resume="yes"), [], 20, [], True, lambda m: None, "t")
+
+
+def test_a_page_that_did_not_count_the_input_hands_the_decision_to_the_tester():
+    from playwright.sync_api import sync_playwright
+    html = """<div id=row>Drawing_files.dxf <span>Left out: other system</span> <button id=use>Use it anyway</button> <button id=all>Read every drawing</button> <button id=other>Open</button></div><div id=state>not counted</div>
+    <script>document.getElementById('use').onclick=()=>document.getElementById('state').textContent='counted: use it anyway';document.getElementById('all').onclick=()=>document.getElementById('state').textContent='counted: every drawing'</script>"""
+    asked = []
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        note = agentrun.offer_blocked_inputs(pg, lambda q, opts: asked.append((q, opts)) or 1, 2000)
+        assert asked[0][1] == ["Use it anyway", "Read every drawing", "Leave it as it is (the next stage may fail)"] and "Left out: other system" in asked[0][0]
+        assert pg.locator("#state").inner_text() == "counted: every drawing" and "Read every drawing" in note and "Use it anyway" not in note.split("pressed")[1]
+        pg.set_content(html)
+        assert "chose to leave it" in agentrun.offer_blocked_inputs(pg, lambda q, o: len(o) - 1, 2000) and pg.locator("#state").inner_text() == "not counted", "'leave it' presses nothing"
+        pg.set_content(html)
+        assert agentrun.offer_blocked_inputs(pg, lambda q, o: None, 2000).endswith("You chose to leave it.") and pg.locator("#state").inner_text() == "not counted", "nobody answered: nothing is pressed"
+        assert agentrun.offer_blocked_inputs(pg, None, 2000) == "", "no way to ask: nothing is pressed"
+        pg.set_content("<div>all good</div><button>Use it anyway</button>")
+        assert agentrun.offer_blocked_inputs(pg, lambda q, o: 0, 2000) == "", "no 'not counted' message: no question"
+        b.close()
