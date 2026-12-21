@@ -1282,3 +1282,15 @@ def test_files_are_never_chosen_silently_back_and_confirm_work_and_a_dropped_fil
     studio.handle(cid, {"type": "text", "text": "hmm ok"})
     assert q.empty() and "waiting for your file" in said[-1][1]
     studio.CMDS.pop(cid); studio.CTL.pop(cid)
+
+
+def test_minor_p3_findings_do_not_stop_an_agent_item_but_real_ones_do():
+    import studio
+    c = {"url": "https://x.test"}
+    bt = {"id": "b", "totals": {"runs": 2, "seconds": 300, "calls": 40, "tokens": {"total": 0}}, "notes": [], "runs": [
+        {"findings": [{"symptom": "agent_slow", "priority": "P3", "title": "slow", "detail": "took 176 s", "check": "AGENT", "http": 0}]}, {"findings": []}]}
+    r = studio._batch_result(bt, c)
+    assert r["status"] == "passed" and "1 minor note" in r["summary"] and not r["cards"]
+    bt["runs"][1]["findings"].append({"symptom": "agent_stage_failed", "priority": "P1", "title": "stage failed", "detail": "x", "check": "AGENT", "http": 0})
+    r = studio._batch_result(bt, c)
+    assert r["status"] == "failed" and len(r["cards"]) == 1 and "1 minor note" in r["summary"]

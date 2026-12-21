@@ -474,6 +474,21 @@ def gate_text(page):
     return "It needs a decision from a person."
 
 
+def count_rows(path):
+    """Rows with something in them in a .csv / .xlsx / .xlsm (the sheet with the most rows), or None for a type that cannot be counted. This is what the product should report back."""
+    try:
+        ext = str(path).lower().rsplit(".", 1)[-1]
+        if ext == "csv":
+            return sum(1 for ln in Path(path).read_text(encoding="utf-8-sig", errors="replace").splitlines() if ln.strip(", \t"))
+        if ext in ("xlsx", "xlsm"):
+            from openpyxl import load_workbook
+            wb = load_workbook(path, read_only=True, data_only=True)
+            return max((sum(1 for r in ws.iter_rows(values_only=True) if any(c not in (None, "") for c in r)) for ws in wb.worksheets), default=0)
+    except Exception:                                                  # noqa: BLE001
+        pass
+    return None
+
+
 def norm_target(base, value):
     """The page address as a path: accepts /tenders/1, tenders/1, https://site/tenders/1 and site/tenders/1?x=2. Returns '' when it cannot be a page of this site."""
     v = (value or "").strip().strip("\"'")
@@ -616,23 +631,25 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
         if not resume:
             stage_click(ii)
         before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
-        extra, boq_label = [], ""
+        extra, boq_label, boq_expect = [], "", SAMPLE_BOQ_ROWS
         for inp in ([] if resume else inputs):
             if inp["kind"] == "file" and inp.get("paths"):
                 idx = int(re.sub(r"\D", "", inp["name"]) or 0)
                 try:
                     page.locator('input[type="file"]').nth(idx).set_input_files(inp["paths"])
                     page.wait_for_timeout(1500)
-                    if re.search(r"boq|bill of quant", inp["label"], re.I) and inp.get("mode") == "auto":
-                        boq_label = inp["label"]
+                    if re.search(r"boq|bill of quant", inp["label"], re.I):
+                        boq_expect = SAMPLE_BOQ_ROWS if inp.get("mode") == "auto" and not inp.get("own") else count_rows(inp["paths"][0])      # the sample, or the rows of the tester's own file
+                        if boq_expect:
+                            boq_label = inp["label"]
                 except Exception as exc:                                    # noqa: BLE001
                     extra.append({"symptom": "agent_input_rejected", "detail": f"could not give '{inp['label']}' to the page: {redact(str(exc).split(chr(10))[0], 120)}",
                                   "priority": "P2", "title": f"File slot not usable: {inp['label']}", "check": "AGENT", "http": 0})
         settled = _settle(page, calls, inflight, min(wait_s, 240)) if not resume else True
         text = page.inner_text("body")
         rows = [int(x.replace(",", "")) for x in ROWS.findall(text)]
-        if boq_label and rows and rows[0] not in (SAMPLE_BOQ_ROWS, SAMPLE_BOQ_ROWS + 1):
-            extra.append({"symptom": "agent_mismatch", "detail": f"the BOQ sample has {SAMPLE_BOQ_ROWS} item rows (+1 header) but the page says {rows[0]} rows",
+        if boq_label and rows and rows[0] not in (boq_expect - 1, boq_expect, boq_expect + 1):
+            extra.append({"symptom": "agent_mismatch", "detail": (f"the BOQ sample has {SAMPLE_BOQ_ROWS} item rows (+1 header)" if boq_expect == SAMPLE_BOQ_ROWS else f"the BOQ you gave has {boq_expect} rows") + f" but the page says {rows[0]} rows",
                           "priority": "P1", "title": "The page read a different number of BOQ rows than were supplied", "check": "AGENT", "http": 0, "snippet": next((l for l in text.splitlines() if ROWS.search(l)), "")})
         st = stepper_info(page) or steps
         if not resume:

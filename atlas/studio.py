@@ -1314,10 +1314,15 @@ def _ok_write(cid):
 
 
 def _batch_result(bt, c):
-    cards = [explain.explain(f, base=c["url"]) for r in bt["runs"] for f in r["findings"]]
+    """Findings of priority P0-P2 make the item fail; P3 ones (a slow step, a heavy run) are only noted, so a long but working run is not stopped for them."""
+    allf = [f for r in bt["runs"] for f in r["findings"]]
+    major = [f for f in allf if f.get("priority") != "P3"]
+    minor = len(allf) - len(major)
+    cards = [explain.explain(f, base=c["url"]) for f in major]
     t = bt["totals"]
     return {"status": "failed" if cards else "passed", "batch": bt["id"], "cards": cards[:3], "more": max(0, len(cards) - 3),
-            "summary": f"{t['runs']} runs, {t['seconds']}s, {t['calls']} API calls, {t['tokens']['total']} tokens" + (" - " + bt["notes"][0] if bt.get("notes") else "")}
+            "summary": f"{t['runs']} runs, {t['seconds']}s, {t['calls']} API calls, {t['tokens']['total']} tokens" + (f", {minor} minor note{'s' if minor != 1 else ''} (see the report)" if minor else "")
+            + (" - " + bt["notes"][0] if bt.get("notes") else "")}
 
 
 def _exec_agent(cid, item, ctx, progress):

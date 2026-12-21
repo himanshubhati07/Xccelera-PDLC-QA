@@ -322,3 +322,31 @@ def test_the_page_reader_only_advises_and_ignores_made_up_buttons(tmp_path):
         assert pageread.read(pg, type("B", (), {"available": staticmethod(lambda: False)}), "x") is None
         assert pageread.read(pg, type("B", (), {"available": staticmethod(lambda: True), "ask_json": staticmethod(lambda *a, **k: {"state": "sleeping"})}), "x") is None, "an answer outside the allowed states is ignored"
         b.close()
+
+
+def test_the_testers_own_boq_is_compared_with_its_own_row_count_not_with_the_sample(tmp_path):
+    import csv
+    from openpyxl import Workbook
+    c = tmp_path / "boq.csv"
+    c.write_text("Item,Qty\n" + "\n".join(f"{i},{i}" for i in range(1, 11)) + "\n,\n", encoding="utf-8")
+    assert agentrun.count_rows(c) == 11, "the header and 10 items; empty lines do not count"
+    wb = Workbook()
+    ws = wb.active
+    for i in range(141):
+        ws.append([f"row {i}", i])
+    ws.append([None, None])
+    wb.save(tmp_path / "boq.xlsx")
+    assert agentrun.count_rows(tmp_path / "boq.xlsx") == 141
+    assert agentrun.count_rows(tmp_path / "x.pdf") is None and agentrun.count_rows(tmp_path / "missing.csv") is None
+
+
+def test_resolve_inputs_marks_the_testers_own_files(tmp_path, monkeypatch):
+    import server
+    monkeypatch.setattr(server, "DATA", tmp_path)
+    (tmp_path / "p" / "uploads").mkdir(parents=True)
+    (tmp_path / "p" / "uploads" / "boq.csv").write_text("a\n", encoding="utf-8")
+    plan_inputs = [{"name": "file1", "label": "BOQ", "kind": "file", "mode": "auto", "format": "csv"}]
+    out = server.resolve_inputs({"id": "p"}, plan_inputs, {"file1": {"files": ["boq.csv"]}})
+    assert out[0]["own"] is True and out[0]["paths"][0].endswith("boq.csv")
+    auto = server.resolve_inputs({"id": "p"}, plan_inputs, {"file1": {"mode": "auto"}})
+    assert not auto[0].get("own")

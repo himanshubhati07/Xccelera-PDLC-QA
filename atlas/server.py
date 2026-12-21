@@ -175,7 +175,7 @@ def resolve_inputs(c, plan_inputs, given):
                     if not path.exists():
                         raise ValueError(f"the uploaded file for '{i['label']}' is missing - upload it again")
                     paths.append(str(path))
-                it["paths"], it["mime"] = paths, "application/octet-stream"
+                it["paths"], it["mime"], it["own"] = paths, "application/octet-stream", True        # the tester's own file: never compared with Atlas's sample
             elif i["mode"] == "auto" or g.get("mode") == "auto":
                 if not i.get("format"):
                     raise ValueError(f"'{i['label']}' needs a real file ({i.get('accept') or 'type unknown'}): Atlas cannot make this type")
