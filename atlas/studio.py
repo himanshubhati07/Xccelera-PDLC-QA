@@ -1802,6 +1802,9 @@ def _exec_workflow(cid, item, ctx, progress):
         res["validation"] = val
         bad = [v["check"] for v in val if v["status"] == "fail"]
         res["summary"] += f" · workflow checks: {sum(v['status'] == 'pass' for v in val)} of {len(val)} passed" + (f" (failed: {', '.join(bad)})" if bad else "")
+        if any("human gate" in n.lower() for n in bt.get("notes", [])) and res["status"] == "passed":
+            res["status"] = "waiting"                                  # not finished and not passed: it is waiting for a person
+            res["summary"] = f"NOT FINISHED: stopped at a human decision after {len(bt.get('runs', []))} of {len(e.get('stages') or []) or '?'} stages. It is waiting for you. " + res["summary"]
         if any("human gate" in n.lower() for n in bt.get("notes", [])):
             say(cid, "The workflow stopped at a human decision (approval or sign-off). Atlas never approves. Decide it yourself in the app, then I carry on from there.", "card", title="Waiting for a human decision",
                 lines=[n for n in bt.get("notes", []) if "gate" in n.lower()][:2] + [f"Tender: {target}"], buttons=[btn("I approved it: continue from where it is", "wf_resume", "pri")])
@@ -2092,13 +2095,14 @@ def run_suite(cid, progress, only=None):
     fixed = _mark_fixed(cid, run)
     ok = sum(1 for r in run["results"] if r["status"] == "passed")
     bad = sum(1 for r in run["results"] if r["status"] == "failed")
+    waiting = sum(1 for r in run["results"] if r["status"] == "waiting")
     run["state"], run["ended"] = ("stopped" if stopped else "done"), int(time.time())
     audit(cid, "run_" + run["state"], f"{ok} passed, {bad} problems")
     (API.cdir(cid) / "studio_runs").mkdir(exist_ok=True)
     save_json(API.cdir(cid) / "studio_runs" / f"{rid}.json", run)
     ai = f"AI use in this session: {brain.USAGE['calls']} calls" if brain.USAGE["calls"] else "No AI calls used."
     say(cid, "Stopped." if stopped else "Finished.", "card", title="Result",
-        lines=[f"{ok} passed, {bad} had problems, {len(run['results']) - ok - bad} skipped or test problems", ai] + ([f"Looks fixed now: {', '.join(fixed)}"] if fixed else []),
+        lines=[f"{ok} passed, {bad} had problems" + (f", {waiting} waiting for your decision (not finished)" if waiting else "") + f", {len(run['results']) - ok - bad - waiting} skipped or test problems", ai] + ([f"Looks fixed now: {', '.join(fixed)}"] if fixed else []),
         buttons=[btn("Test everything again", "run"), btn("Is anything new on the site?", "check_changes")])
     save(cid)
     return {"ok": ok, "failed": bad, "run": rid}
@@ -2180,7 +2184,7 @@ def report_html(cid, run_id=None):
     def img(fn):
         f = ev / str(fn or "")
         return f'<img src="data:image/jpeg;base64,{base64.b64encode(f.read_bytes()).decode()}" style="max-width:520px;border:1px solid #cbd5e1;border-radius:6px">' if fn and f.is_file() and f.parent == ev else ""
-    col = {"passed": "#16a34a", "failed": "#dc2626", "skipped": "#64748b", "blocked": "#475569", "unverified": "#d97706"}
+    col = {"passed": "#16a34a", "failed": "#dc2626", "waiting": "#d97706", "skipped": "#64748b", "blocked": "#475569", "unverified": "#d97706"}
     rows = ""
     for x in (run or {}).get("results", []):
         pr = x.get("proof") or {}
@@ -2579,6 +2583,9 @@ def release_readiness(cid):
     chk("Every requirement has a test", "pass" if not r["summary"]["untested"] else ("fail" if r["summary"]["total"] and r["summary"]["untested"] / r["summary"]["total"] > 0.25 else "warn"),
         f"{r['summary']['untested']} of {r['summary']['total']} requirements have no test" if r["summary"]["untested"] else (f"{r['summary']['total']} requirements covered" if r["summary"]["total"] else "no requirements recorded yet"), r["summary"]["total"] > 0 and r["summary"]["untested"] / r["summary"]["total"] > 0.25)
     chk("No failed manual test", "fail" if man["fail"] else "pass", f"{man['fail']} failed by hand" if man["fail"] else f"{man['pass']} passed, {man['not_run']} not run by hand", bool(man["fail"]))
+    wt = [x for x in (last or {}).get("results", []) if x["status"] == "waiting"] if last else []
+    if wt:
+        chk("Nothing is waiting for a decision", "warn", f"{len(wt)} test(s) stopped at an approval and are not finished: " + ", ".join(x["title"][:40] for x in wt[:3]))
     chk("Fixed bugs were re-tested", "warn" if q.get("to_retest") else "pass", f"{q['to_retest']} bug(s) wait for a retest" if q.get("to_retest") else "nothing waits for a retest")
     if ai_gold:
         chk("The AI answers verified questions correctly", "fail" if ai_gold["fail"] else "pass", f"{ai_gold['fail']} of {ai_gold['n']} wrong" if ai_gold["fail"] else f"{ai_gold['pass']} of {ai_gold['n']} correct" + (f", {ai_gold['unsure']} need a person" if ai_gold["unsure"] else ""), bool(ai_gold["fail"]))
@@ -3483,7 +3490,7 @@ def export_xlsx(cid):
     from openpyxl.styles import Alignment, Font, PatternFill
     wb = Workbook()
     head = PatternFill("solid", fgColor="1E293B")
-    col = {"passed": "BBF7D0", "failed": "FECACA", "skipped": "E2E8F0", "blocked": "CBD5E1", "unverified": "FDE68A", "not run": "F1F5F9",
+    col = {"passed": "BBF7D0", "failed": "FECACA", "waiting": "FDE68A", "skipped": "E2E8F0", "blocked": "CBD5E1", "unverified": "FDE68A", "not run": "F1F5F9",
            "manual pass": "BBF7D0", "manual fail": "FECACA", "manual blocked": "CBD5E1", "manual na": "E2E8F0"}
 
     def sheet(ws, header, rows, widths, status_col=None):

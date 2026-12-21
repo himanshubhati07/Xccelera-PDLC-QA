@@ -909,7 +909,7 @@ def test_continue_from_where_it_is_reuses_the_saved_tender_and_adds_no_files(tmp
     s["workflow_target"] = "/portfolio/atlas-test-client/atlas-test-project/ABC"
     s["wf_resume"] = True
     res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
-    assert res["status"] == "passed" and got["target"].endswith("/ABC") and got["resume"] == "yes" and "wf_resume" not in s
+    assert res["status"] == "waiting" and got["target"].endswith("/ABC") and got["resume"] == "yes" and "wf_resume" not in s
     card = next(x for x in said if x[0] == "card" and "human decision" in x[2].get("title", "").lower() or x[0] == "card" and "Waiting for a human" in x[2].get("title", ""))
     assert [b["action"] for b in card[2]["buttons"]] == ["wf_resume"], "after a gate the tester gets the continue button"
     # an ordinary run (no resume) never sends resume=yes
@@ -1310,3 +1310,27 @@ def test_run_the_workflow_runs_only_the_staged_workflow_and_a_login_that_is_slow
     s["suite"].append({"id": "S2", "type": "flow", "title": "Create a new tender", "writes": True, "steps": [{"do": "goto", "value": "/p"}]})
     out = studio.create_test_tender(cid, {"c": {"url": "https://x.test"}, "email": "a", "pw": "b", "entry": {"tab": "Tenders › detail"}})
     assert out == "" and tries["n"] == 4 and any("could not sign in to create a test record" in t for t in said) and sum("Trying again in" in t for t in said) == 3
+
+
+def test_a_workflow_stopped_at_an_approval_is_waiting_not_passed(tmp_path, monkeypatch):
+    import types
+    import aieval
+    import studio
+    base = "https://x.test"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append((kind, text, k)))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/t/1", "stages": [{"name": f"S{i}"} for i in range(7)]}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    bt = {"id": "b", "runs": [{"label": "1. Inputs", "findings": [], "answer": "x", "calls": [1]}, {"label": "2. CAD", "findings": [], "answer": "x", "calls": [1]}], "totals": {"runs": 2, "seconds": 9, "calls": 4, "tokens": {"total": 0}},
+          "notes": ["Stopped: 'BOQ reconciliation' is a human gate ('Awaiting approval'). Atlas never approves."]}
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: bt)
+    studio.state(cid)["workflow_target"] = "/t/1"
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": True} for p in (verify or [])] if verify else [])
+    res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert res["status"] == "waiting" and res["summary"].startswith("NOT FINISHED") and "2 of 7 stages" in res["summary"], res["summary"]
+    v = {x["n"]: x for x in res["validation"]}
+    assert v[6]["status"] == "info" and "NOT FINISHED" in v[6]["detail"], "the 'workflow completed' check no longer says pass at a gate"
+    q = studio.quality(cid)
+    assert q["pass_rate"] is None, "a waiting item is neither a pass nor a fail"

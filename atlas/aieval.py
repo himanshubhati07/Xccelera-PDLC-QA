@@ -267,8 +267,9 @@ def workflow_validation(bt, expected_stages=None):
     add(4, "Each stage handed over to the next", not gaps and not failed, "stages started one after the other, each after the previous one finished" if not gaps and not failed else ("a stage failed or timed out, so the hand-over broke: " + "; ".join(f["title"] for f in allf if f.get("symptom") in ("agent_stage_failed", "agent_timeout"))[:260]))
     loops = [f["title"] for f in allf if f.get("symptom") == "agent_retry_loop"]
     add(5, "No unnecessary steps", not loops, "no call was repeated more than a few times" if not loops else "; ".join(loops)[:260])
-    done_all = bool(runs) and not failed and (not exp or len(labels) >= len(exp) or "human gate" in notes.lower() or "as chosen" in notes.lower())
-    add(6, "The workflow completed", done_all, f"{len(runs)} stage(s) finished" + (f"; {notes[:200]}" if notes else ""))
+    gate = "human gate" in notes.lower()
+    done_all = bool(runs) and not failed and not gate and (not exp or len(labels) >= len(exp) or "as chosen" in notes.lower())
+    add(6, "The workflow completed", done_all, (f"NOT FINISHED: stopped at a human gate after {len(runs)} stage(s); it waits for a person" if gate and not failed else f"{len(runs)} stage(s) finished") + (f"; {notes[:200]}" if notes and not gate else ""), info=gate and not failed)
     add(7, "A human decision point was respected", True, ("Atlas stopped at a human gate and did not approve it" if "human gate" in notes.lower() else "no human gate was reached in this run"), info="human gate" not in notes.lower())
     return rows
 
