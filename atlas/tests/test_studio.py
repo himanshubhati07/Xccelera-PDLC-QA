@@ -932,3 +932,23 @@ def test_continue_from_where_it_is_reuses_the_saved_tender_and_adds_no_files(tmp
     s["flow_urls"] = {"S2": {"path": "/p/NEW", "writes": True, "at": 1}}
     studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
     assert "resume" not in got
+
+
+def test_atlas_makes_its_own_test_tender_before_it_ever_offers_an_existing_one(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://tender.xccelera.ai"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append((kind, text, k)))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    seen = []
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.append(a[4][0]["value"]) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [] if verify else [{"path": "/tenders/52", "label": "Stadium", "stages": 7, "fresh": True}])
+    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/portfolio/atlas-test-client/atlas-test-project/NEW")
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("an existing tender must not even be offered")))
+    assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed"
+    assert seen == ["/portfolio/atlas-test-client/atlas-test-project/NEW"] and not any("Stadium" in str(x) or "/tenders/52" in str(x) for x in sent)

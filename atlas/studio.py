@@ -1589,15 +1589,14 @@ def _exec_workflow(cid, item, ctx, progress):
                 save(cid)
     if not target:
         op_detail(cid, "Looking at the real site for the workflow page")
-        cands = [x for x in find_workflow_pages(cid, ctx, e, progress=progress) if x.get("fresh", True)]
-        if not cands:
-            op_detail(cid, "Creating a test tender")
-            made = create_test_tender(cid, ctx, progress)
-            if made:
-                target = made
-                s["workflow_target"] = made
-                save(cid)
-                audit(cid, "workflow_target_created", made, "atlas")
+        op_detail(cid, "Creating a test tender of my own (I never pick an existing tender by myself)")
+        made = create_test_tender(cid, ctx, progress)
+        if made:
+            target = made
+            s["workflow_target"] = made
+            save(cid)
+            audit(cid, "workflow_target_created", made, "atlas")
+        cands = [] if target else [x for x in find_workflow_pages(cid, ctx, e, progress=progress) if x.get("fresh", True)]
     if not target:
         s["wf_candidates"] = cands[:4]
         save(cid)
