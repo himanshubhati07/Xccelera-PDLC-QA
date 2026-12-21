@@ -55,10 +55,11 @@ FLOW_HTML = """<html><head><title>Tender</title></head><body>__NAV__<script>fetc
 const S=['Inputs','CAD extraction','BOQ reconciliation','Specifications','Quotation'];
 let st=S.map((n,i)=>({state:i?'Waiting':'To do',sum:'',done:false})),cur=0,view=0;
 if(__FLOWDONE__){st[0]={state:'Done',sum:'drawing and BOQ saved',done:true};cur=1}
+const PART=location.search.includes('part=1');if(PART){st=S.map((n,i)=>({state:i<3?(i==2?'Approved':'Done'):i==3?'To do':'Locked',sum:'',done:i<3}));cur=3;view=3}
 function stepper(){document.getElementById('st').innerHTML=S.map((n,i)=>`<li><button aria-label="${i+1}. ${n}" ${i===cur?'aria-current="step"':''} onclick="view=${i};panel()">${n}</button><div>${st[i].state}</div><div>${st[i].sum}</div>${st[i].done?'<svg class="lucide lucide-check"></svg>':''}</li>`).join('')}
 function panel(){const p=document.getElementById('panel');
  if(view===0)p.innerHTML=`<label>Drawings<input type="file" id="f0" accept=".dxf,.dwg,.pdf"></label><label>Bill of quantities (BOQ)<input type="file" id="f1" accept=".csv,.xlsx,.docx,.pdf"></label><label>Specification<input type="file" id="f2" accept=".docx,.xlsx,.pdf,.txt"></label><div id="boq"></div><button id="cont" onclick="cont()">Continue to CAD extraction</button>`;
- else if(view===2)p.innerHTML='<p>Gate 1</p><button>Approve Gate 1</button>';else p.innerHTML='<p>'+S[view]+' panel</p>';
+ else if(view===2)p.innerHTML='<p>Gate 1</p><button>Approve Gate 1</button>';else if(view===3&&PART)p.innerHTML='<h4>4. Specifications</h4><button id="rs" onclick="rs()">Read the specification</button>';else p.innerHTML='<p>'+S[view]+' panel</p>';
  if(view===0)for(const i of [0,1,2])document.getElementById('f'+i).onchange=upload}
 async function upload(){const fd=new FormData();for(const i of [0,1,2]){const f=document.getElementById('f'+i).files[0];if(f)fd.append('f'+i,f)}
  const r=await fetch('/api/flow/upload',{method:'POST',body:fd});const j=await r.json();
@@ -69,6 +70,7 @@ async function cont(){await fetch('/api/flow/continue',{method:'POST'});cur=1;st
  if(location.search.includes('gate=1')){setTimeout(()=>{st[1]={state:'Awaiting approval',sum:'Gate A: approve the quantity baseline',done:false};stepper();document.body.insertAdjacentHTML('beforeend','<div style="margin-top:2400px"><h3>GATE A \u00b7 Approve the quantity baseline</h3><button>Approve baseline</button></div>')},1500);return}
  const slow=location.search.includes('slow=1');if(slow)document.body.insertAdjacentHTML('beforeend','<p>Reading the stored drawing on the server, 0:05 so far. This can take a few minutes.</p>');
  setTimeout(()=>{st[1]={state:'Done',sum:'5 devices, 0 unknown symbols',done:true};cur=2;st[2]={state:'Needs approval',sum:'Gate 1',done:false};stepper();fetch('/api/usage')},slow?9000:2500)}
+function rs(){st[3]={state:'Running',sum:'',done:false};stepper();setTimeout(()=>{st[3]={state:'Done',sum:'12 requirements',done:true};cur=4;st[4]={state:'To do',sum:'',done:false};stepper();fetch('/api/usage')},1200)}
 stepper();panel();</script></body></html>"""
 UPLOAD_HTML = """<html><head><title>Upload</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>New analysis</h1>
 <label>Drawings (PDF)<input type="file" name="drawings" accept=".pdf"></label>

@@ -370,3 +370,13 @@ def test_only_pages_that_show_work_in_progress_count_as_working():
         assert agentrun.WORKING_RX.search(yes), yes
     for no in ("To do. Not run yet. Locked until gate 1", "Waiting for inputs", "Approve gate 1 first", "Done: 5 devices"):
         assert not agentrun.WORKING_RX.search(no), no
+
+
+def test_resume_opens_the_next_stage_and_presses_its_own_start_button_when_there_is_no_continue_button(site, found, tmp_path):
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1?part=1", stop_after="Specifications", resume="yes"), [], 30, ["/api/usage"], True, lambda m: None, "t")
+    labels = [r["label"] for r in bt["runs"]]
+    assert labels[0].startswith("Where it stands: BOQ reconciliation") and any(l.endswith("Specifications") for l in labels), (labels, bt["notes"], [(f["symptom"], f["detail"][:200]) for r in bt["runs"] for f in r["findings"]])
+    assert any("own start button" in n for n in bt["notes"]), bt["notes"]
+    assert not any(c["multipart"] for r in bt["runs"] for c in r["calls"]) and not any("approve" in c["path"] for r in bt["runs"] for c in r["calls"])
+    assert "agent_input_rejected" not in {f["symptom"] for r in bt["runs"] for f in r["findings"]}

@@ -372,6 +372,29 @@ IDLE = re.compile(r"to do|not run|waiting|ready|pending|idle|not started", re.I)
 CONTINUE_BTN = re.compile(r"^\s*(continue to|proceed|analy[sz]e|start|run|next)\b", re.I)
 
 
+def stage_start_button(page, nxt, open_stage):
+    """The next stage has no 'Continue to ...' button but its own start button ('Read the specification', 'Design the systems'). Open that stage (this only changes what is shown)
+    and return that button, never an approval or sign-off. Returns a locator or None."""
+    from agents import GATE
+    from discover import stepper_info
+    try:
+        cur = stepper_info(page)
+        if not cur or nxt >= len(cur) or cur[nxt]["done"] or re.search(r"locked", cur[nxt]["state"] or "", re.I):
+            return None
+        open_stage(nxt)
+        page.wait_for_timeout(800)
+        for rx in (RUN_BTN, CONTINUE_BTN):
+            loc = page.get_by_role("button", name=rx)
+            for i in range(min(loc.count(), 12)):
+                b = loc.nth(i)
+                label = b.inner_text().strip()
+                if b.is_visible() and b.is_enabled() and not GATE.search(label) and not b.evaluate("e => !!e.closest('[data-atlas-stepper]')"):
+                    return b
+    except Exception:                                                  # noqa: BLE001
+        pass
+    return None
+
+
 def _wait_for_continue(page, hint, wait_s):
     """Find the button that starts the next stage. Returns (locator or None, what the page offered instead)."""
     pats = [re.compile(re.escape(hint), re.I)] if hint else []
@@ -669,6 +692,10 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
             while idx < stop_idx:
                 nxt = idx + 1
                 btn_loc, why = _wait_for_continue(page, trigger if idx == ii else "", wait_s)
+                if btn_loc is None:
+                    btn_loc = stage_start_button(page, nxt, stage_click)          # the stage may have its own start button instead of 'Continue to ...'
+                    if btn_loc is not None:
+                        notes.append(f"'{names[nxt]}' has its own start button, so Atlas opened that stage and pressed it.")
                 if btn_loc is None:
                     runs[-1]["findings"].append({"symptom": "agent_input_rejected", "priority": "P1", "check": "AGENT", "http": 0,
                                                  "title": f"Could not move on from '{names[idx]}'", "detail": "no usable 'Continue' button appeared after the files were added - " + why})
