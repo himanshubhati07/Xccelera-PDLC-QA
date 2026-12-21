@@ -1344,3 +1344,9 @@ def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_t
     assert 'btn("Open the tender", "open_url", "pri", url=link)' in src and "How to approve:" in src and "Tender page: {link}" in src
     chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
     assert "b.url && /^https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) one"
+
+
+def test_links_in_every_card_line_are_clickable_including_old_path_only_lines():
+    src = open(__import__("pathlib").Path(__import__("studio").__file__).parent / "ui" / "index.html", encoding="utf-8").read()
+    assert "const lk=s=>" in src and src.count("${lk(l)}") >= 2, "card and 'now' lines go through the link maker"
+    assert "(?:Tender|Tender page|Page|Open|Link|Address)" in src and 'target="_blank" rel="noopener"' in src
