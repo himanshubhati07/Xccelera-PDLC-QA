@@ -249,6 +249,8 @@ def plan(entry):
                        "hint": "Use a page made only for testing and still empty. Never a real customer page."})
         inputs.append({"name": "stop_after", "label": "Run up to", "kind": "choice", "mode": "auto", "options": [ALL_STAGES] + after, "value": ALL_STAGES,
                        "hint": "Normally leave this. Atlas always stops at the first approval or sign-off (it never approves)."})
+        inputs.append({"name": "resume", "label": "Continue from where the page is", "kind": "choice", "mode": "auto", "options": ["no", "yes"], "value": "no",
+                       "hint": "yes = the tender is already part-way (for example you approved a gate by hand): Atlas adds no files and carries on from the stage it has reached."})
         notes.append("Stage by stage, Atlas records time, API calls, tokens and the result line of each stage, and checks the input against what the page says it read "
                      f"(for example the BOQ sample has {SAMPLE_BOQ_ROWS} item rows). Human gates (approvals, sign-off) are never clicked.")
     if k == "action":

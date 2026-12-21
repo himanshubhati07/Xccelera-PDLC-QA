@@ -159,7 +159,7 @@ def test_inputs_atlas_cannot_make_must_be_asked(found, tmp_path):
         shutil.rmtree(server.cdir("pytest-resolve"), ignore_errors=True)
 
 
-def _workflow_inputs(entry, tmp_path, target="/flow/1", stop_after="", overwrite="no"):
+def _workflow_inputs(entry, tmp_path, target="/flow/1", stop_after="", overwrite="no", resume="no"):
     ins = []
     for i in agents.plan(entry)["inputs"]:
         it = dict(i)
@@ -174,6 +174,8 @@ def _workflow_inputs(entry, tmp_path, target="/flow/1", stop_after="", overwrite
             it["value"] = target
         elif i["name"] == "stop_after":
             it["value"] = stop_after
+        elif i["name"] == "resume":
+            it["value"] = resume
         elif i["name"] == "overwrite":
             it["value"] = overwrite
         ins.append(it)
@@ -230,3 +232,23 @@ def test_no_continue_button_is_explained_not_crashed(site, found, tmp_path, monk
     fake_site.STATE["flow_inputs"] = False
     bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1", overwrite="yes"), [], 20, [], True, lambda m: None, "t")
     assert any("never became available" in n for n in bt["notes"]) and any(f["symptom"] == "agent_input_rejected" for f in bt["runs"][0]["findings"])
+
+
+def test_resume_carries_on_from_the_stage_the_page_has_reached_without_adding_files(site, found, tmp_path):
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    fake_site.STATE["flow_inputs"] = False
+    first = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, stop_after="CAD extraction", overwrite="yes"), [], 40, ["/api/usage"], True, lambda m: None, "t")
+    assert any("CAD extraction" in r["label"] for r in first["runs"]) and any(c["multipart"] for r in first["runs"] for c in r["calls"]), "the first run adds the files"
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, stop_after="BOQ reconciliation", resume="yes"), [], 40, ["/api/usage"], True, lambda m: None, "t")
+    labels = [r["label"] for r in bt["runs"]]
+    assert labels[0].startswith("Where it stands: Inputs") and labels[1].endswith("CAD extraction"), labels      # the fake page remembers only 'Inputs done': Atlas takes over from there
+    assert not any(c["multipart"] for r in bt["runs"] for c in r["calls"]), "a resumed run must not upload or replace any file"
+    assert any("Resumed after" in n for n in bt["notes"]), bt["notes"]
+    assert not any("approve" in c["path"] for r in bt["runs"] for c in r["calls"])
+
+
+def test_resume_needs_a_page_that_is_already_part_way(site, found, tmp_path):
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    fake_site.STATE["flow_inputs"] = False
+    with pytest.raises(RuntimeError, match="nothing to continue from"):
+        agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, resume="yes"), [], 20, [], True, lambda m: None, "t")

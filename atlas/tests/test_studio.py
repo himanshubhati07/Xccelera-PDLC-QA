@@ -900,3 +900,35 @@ def test_a_workflow_page_whose_first_stage_is_already_used_is_never_reused_a_new
     assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed"
     assert seen == ["/portfolio/atlas-test-client/atlas-test-project/NEW"] and s["workflow_target"].endswith("NEW")
     assert any("already used" in t for t in said)
+
+
+def test_continue_from_where_it_is_reuses_the_saved_tender_and_adds_no_files(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://tender.xccelera.ai"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": k, "value": v["value"]} for k, v in g.items()])
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append((kind, text, k)))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    got = {}
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: got.update({i["name"]: i["value"] for i in a[4]}) or {"runs": [], "findings": [], "notes": ["Stopped before 'Approve gate 2': it is a human gate. Atlas never approves."]})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": verify if isinstance(verify, str) else "x", "label": "T", "stages": 7, "fresh": False}])
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the saved tender must be used without asking")))
+    s = studio.state(cid)
+    s["suite"] = [{"id": "AGENT-workflow", "type": "workflow", "title": "Workflow", "entry": "AG"}]
+    s["workflow_target"] = "/portfolio/atlas-test-client/atlas-test-project/ABC"
+    s["wf_resume"] = True
+    res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert res["status"] == "passed" and got["target"].endswith("/ABC") and got["resume"] == "yes" and "wf_resume" not in s
+    card = next(x for x in said if x[0] == "card" and "human decision" in x[2].get("title", "").lower() or x[0] == "card" and "Waiting for a human" in x[2].get("title", ""))
+    assert [b["action"] for b in card[2]["buttons"]] == ["wf_resume"], "after a gate the tester gets the continue button"
+    # an ordinary run (no resume) never sends resume=yes
+    got.clear()
+    s["workflow_target"] = None
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": "/p/NEW", "label": "T", "stages": 7, "fresh": True}] if verify else [])
+    s["flow_urls"] = {"S2": {"path": "/p/NEW", "writes": True, "at": 1}}
+    studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert "resume" not in got

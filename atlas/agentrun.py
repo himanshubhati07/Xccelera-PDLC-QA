@@ -437,7 +437,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
     if not target:
         raise RuntimeError("the test page address is missing or is not a page of this site, for example /portfolio/my-test-tender")
     base, origin = base.rstrip("/"), host_of(base)
-    overwrite, stop_after = val.get("overwrite") == "yes", val.get("stop_after") or ""
+    overwrite, stop_after, resume = val.get("overwrite") == "yes", val.get("stop_after") or "", val.get("resume") == "yes"
     bid = uuid.uuid4().hex[:8]
     (BATCHES / bid).mkdir(parents=True, exist_ok=True)
     runs, notes, calls, pend, inflight = [], [], [], [], {}
@@ -490,7 +490,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
             br.close()
             raise RuntimeError("no stage bar found on that page - is it a workflow page (for example a tender)?")
         names, ii = [s_["name"] for s_ in steps], entry.get("inputs_stage", 0)
-        if steps[ii]["done"] and not overwrite:
+        if steps[ii]["done"] and not overwrite and not resume:
             br.close()
             raise RuntimeError(f"'{names[ii]}' is already done on this page. Atlas will not replace files that are already there. Use a new, empty test page, "
                                "or switch 'disposable' to yes if you are sure it is a throw-away.")
@@ -529,15 +529,30 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 progress.emit({"kind": "runend", "n": n, "label": label, "findings": len(res["findings"]), "tokens": res["tokens"]["total"], "seconds": res["seconds"]})
             return res
 
+        # ---- resume: the tender is already part-way (the tester approved a gate by hand): add nothing, take over from the stage it has reached
+        if resume:
+            if not steps[ii]["done"]:
+                br.close()
+                raise RuntimeError(f"'{names[ii]}' has no files yet, so there is nothing to continue from. Run the workflow from the start on this page, or use a page that is already part-way.")
+            idx = max(k for k in range(len(steps)) if all(x["done"] for x in steps[:k + 1]))
+            stop_idx = names.index(stop_after) if stop_after in names else len(names) - 1
+            t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
+            before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
+            cur = steps[idx]
+            close_stage(idx, f"Where it stands: {names[idx]}", t_start, c_start, usage_before, f"{cur['state']} · {cur['summary']}".strip(" ·"), before_lines, True, [],
+                        note=f"Atlas takes over after '{names[idx]}'; it added no files.")
+            notes.append(f"Resumed after '{names[idx]}' on a page that was already part-way. Atlas did not add or replace any file.")
+            ii = idx
         # ---- stage 1: put the files in
         progress(f"Stage 1: {names[ii]} - adding the files")
         if hasattr(progress, "emit"):
             progress.emit({"kind": "run", "n": 1, "of": len(names), "label": names[ii], "prompt": "files from the plan"})
         t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
-        stage_click(ii)
+        if not resume:
+            stage_click(ii)
         before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
         extra, boq_label = [], ""
-        for inp in inputs:
+        for inp in ([] if resume else inputs):
             if inp["kind"] == "file" and inp.get("paths"):
                 idx = int(re.sub(r"\D", "", inp["name"]) or 0)
                 try:
@@ -548,18 +563,19 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 except Exception as exc:                                    # noqa: BLE001
                     extra.append({"symptom": "agent_input_rejected", "detail": f"could not give '{inp['label']}' to the page: {redact(str(exc).split(chr(10))[0], 120)}",
                                   "priority": "P2", "title": f"File slot not usable: {inp['label']}", "check": "AGENT", "http": 0})
-        settled = _settle(page, calls, inflight, min(wait_s, 240))
+        settled = _settle(page, calls, inflight, min(wait_s, 240)) if not resume else True
         text = page.inner_text("body")
         rows = [int(x.replace(",", "")) for x in ROWS.findall(text)]
         if boq_label and rows and rows[0] not in (SAMPLE_BOQ_ROWS, SAMPLE_BOQ_ROWS + 1):
             extra.append({"symptom": "agent_mismatch", "detail": f"the BOQ sample has {SAMPLE_BOQ_ROWS} item rows (+1 header) but the page says {rows[0]} rows",
                           "priority": "P1", "title": "The page read a different number of BOQ rows than were supplied", "check": "AGENT", "http": 0, "snippet": next((l for l in text.splitlines() if ROWS.search(l)), "")})
         st = stepper_info(page) or steps
-        close_stage(ii, f"1. {names[ii]}", t_start, c_start, usage_before, f"{st[ii]['state']} · {st[ii]['summary']}".strip(" ·"), before_lines, settled, extra)
+        if not resume:
+            close_stage(ii, f"1. {names[ii]}", t_start, c_start, usage_before, f"{st[ii]['state']} · {st[ii]['summary']}".strip(" ·"), before_lines, settled, extra)
 
         # ---- later stages, one 'Continue to ...' at a time
         stop_idx = names.index(stop_after) if stop_after in names else len(names) - 1
-        idx, trigger = ii, entry["trigger"]["text"]
+        idx, trigger = ii, ("" if resume else entry["trigger"]["text"])
         try:
             while idx < stop_idx:
                 nxt = idx + 1

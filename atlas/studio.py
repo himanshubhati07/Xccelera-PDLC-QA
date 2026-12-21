@@ -1544,7 +1544,27 @@ def _exec_workflow(cid, item, ctx, progress):
         return {"status": "skipped", "summary": "the workflow page is gone - explore again"}
     s = state(cid)
     target = None
+    resume = bool(s.pop("wf_resume", False))
     saved = s.get("workflow_target")
+    if resume:
+        if saved:
+            chk = find_workflow_pages(cid, ctx, e, verify=saved)
+            if chk:
+                target = saved
+                say(cid, f"Continuing on {saved}: I add no files and take over from the stage the tender has reached.", "text")
+            else:
+                say(cid, f"The tender I used ({saved}) does not show the workflow any more.", "text")
+        if not target:
+            say(cid, "Which tender should I continue? Type the address of the page that is already part-way (the address in your browser), or skip.", "form", name="target",
+                fields=[{"name": "target", "label": "Page address", "placeholder": "/portfolio/my-client/my-project/…"}], submit="Continue on this page", buttons=[btn("Skip it", "skip")])
+            op_detail(cid, "Waiting for you: which tender should I continue?")
+            cmd = _wait(cid)
+            target = agentrun.norm_target(ctx["c"]["url"], cmd.get("value", "")) if cmd.get("cmd") == "target" else ""
+            if not target:
+                return {"status": "skipped", "summary": "skipped: no tender was chosen to continue"}
+            s["workflow_target"] = target
+            save(cid)
+        saved = None
     if saved:
         chk = find_workflow_pages(cid, ctx, e, verify=saved)
         if chk and chk[0].get("fresh", True):
@@ -1604,8 +1624,8 @@ def _exec_workflow(cid, item, ctx, progress):
         s["workflow_target"] = target
         audit(cid, "workflow_target_chosen", target, "tester")
         save(cid)
-    ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}})
-    op_detail(cid, f"Running the staged workflow on {target}: adding sample files, then pressing Continue stage by stage (the live picture shows it)")
+    ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}, **({"resume": {"value": "yes"}} if resume else {})})
+    op_detail(cid, f"Running the staged workflow on {target}: " + ("continuing from the stage it has reached (no files added)" if resume else "adding sample files, then pressing Continue stage by stage") + " (the live picture shows it)")
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], WORKFLOW_WAIT_S, API.usage_paths(d), True, progress, cid)
     res = _batch_result(bt, ctx["c"])
     try:
@@ -1614,6 +1634,9 @@ def _exec_workflow(cid, item, ctx, progress):
         res["validation"] = val
         bad = [v["check"] for v in val if v["status"] == "fail"]
         res["summary"] += f" · workflow checks: {sum(v['status'] == 'pass' for v in val)} of {len(val)} passed" + (f" (failed: {', '.join(bad)})" if bad else "")
+        if any("human gate" in n.lower() for n in bt.get("notes", [])):
+            say(cid, "The workflow stopped at a human decision (approval or sign-off). Atlas never approves. Decide it yourself in the app, then I carry on from there.", "card", title="Waiting for a human decision",
+                lines=[n for n in bt.get("notes", []) if "gate" in n.lower()][:2] + [f"Tender: {target}"], buttons=[btn("I approved it: continue from where it is", "wf_resume", "pri")])
     except Exception:                                              # noqa: BLE001
         pass
     return res
@@ -2711,6 +2734,8 @@ def _route(cid, text):
         return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
+    if re.search(r"\b(continue|resume|carry on|aage)\b", t) and re.search(r"\b(workflow|stages?|tender)\b", t) and re.search(r"\b(where|from|stage|approved|baaki|rest)\b", t) and s["suite"]:
+        return handle(cid, {"type": "action", "action": "wf_resume"}, quiet=True)
     if re.search(r"\bapis?\b", t) and re.search(r"\b(documents?|docs?|technical|tech doc|architecture|from the (guide|spec))\b", t) and re.search(r"\b(test|write|make|banao|check|generate)\b", t):
         return handle(cid, {"type": "action", "action": "doc_api_tests"}, quiet=True)
     if re.search(r"\bapis?\b", t) and re.search(r"\b(create|post|put|patch|negative|invalid|bad input|write|add|update)\b", t) and re.search(r"\b(test|run|check|chalao)\b", t):
@@ -2881,7 +2906,7 @@ def _route_scoped(cid, text):
 
 # ------------------------------------------------------------------ chat events
 ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip it", "stop": "Stop the run", "approve": "Yes, run the agent tests", "skip_agents": "Skip the agent tests",
-               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_safe": "This is our test site: allow test records", "visual_accept": "Accept the new look", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
+               "repair": "Fix this test and run it again", "hitl_atlas": "You (Atlas) do it", "hitl_me": "I will do it myself", "hitl_done": "Done", "write_yes": "Yes, create test records", "write_live": "Allow test records on this live site", "write_safe": "This is our test site: allow test records", "visual_accept": "Accept the new look", "wf_resume": "I approved it: continue from where it is", "doc_api_tests": "Write API tests from the documents", "heal_yes": "Yes, update the test", "heal_no": "No, log it as a bug", "write_no": "No, read-only"}
 
 
 def _start(cid, kind, fn, label, echo=True):
@@ -2974,6 +2999,13 @@ def handle(cid, ev, quiet=False):
                 items = build_doc_api_items(cid, p)
                 return run_suite(cid, p, only=[i["id"] for i in items]) if items else {}
             _start(cid, "studio", go_doc, "Write API tests from the documents", echo=not quiet)
+        elif a == "wf_resume":
+            wf = next((i for i in s["suite"] if i["type"] == "workflow"), None)
+            if not wf:
+                return say(cid, "There is no workflow test in this suite.", "text")
+            s["wf_resume"] = True
+            save(cid)
+            _start(cid, "studio", lambda p: run_suite(cid, p, only=[wf["id"]]), "Continue the workflow from where it is", echo=not quiet)
         elif a == "visual_accept":
             visual_accept(cid)
         elif a.startswith("wf_pick_") and live(cid):
