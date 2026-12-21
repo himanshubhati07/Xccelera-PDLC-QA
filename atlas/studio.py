@@ -111,7 +111,7 @@ def _nap(cid, seconds):
 # ------------------------------------------------------------------ guardrails: AI budget, time limit, live-site care, audit log
 MAX_AI_CALLS = int(os.environ.get("ATLAS_MAX_AI_CALLS", "400"))           # per project, all time
 WORKFLOW_WAIT_S = int(os.environ.get("ATLAS_WORKFLOW_WAIT", "300"))      # how long one workflow stage may take (real AI stages are slow)
-MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "90"))      # one run
+MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "240"))     # one run (a whole suite on a real site takes well over an hour)
 SAFE_HOST = re.compile(r"(localhost|127\.|\.local\b|staging|stage|test|dev|qa|uat|demo|preview|sandbox)", re.I)
 
 
@@ -2966,6 +2966,11 @@ def show_screenshot(cid):
     say(cid, "", "card", title=f"Screenshot of {b['id']}", lines=[b["title"]], image=b["screenshot"])
 
 
+def tell_status(cid):
+    say(cid, status_now(cid), "text")
+    return True
+
+
 def retry_now(cid):
     """'retry' typed while a run waits at a problem: run that test again (same as the button)."""
     if live(cid) and state(cid)["run"].get("state") == "paused" and cid in CMDS:
@@ -2977,6 +2982,7 @@ def retry_now(cid):
 
 
 LIVE_TALK = [
+    (re.compile(r"\b(what (are|r) you doing|what is (it|atlas) doing|what('s| is) happening|what('s| is) going on|run status|progress|how long|how much (is )?left|kya (kar|ho) (rahe|raha)|abhi kya|kitna (time|baaki)|kahan (tak|pahunch)|where are you|are you (stuck|running|working))\b", re.I), tell_status),
     (re.compile(r"^(retry|try again|run (it|this) again|dobara|phir se|fir se)\b", re.I), retry_now),
     (re.compile(r"\b(pause|hold on|wait a (moment|sec)|ruko|thehro|rok do)\b", re.I), lambda c: control(c, "pause")),
     (re.compile(r"^(resume|continue|go on|carry on|chalu karo|aage badho)\b", re.I), lambda c: control(c, "resume")),
@@ -2998,11 +3004,40 @@ def talk_live(cid, text):
     return False
 
 
+def status_now(cid):
+    """The truth about what Atlas is doing this moment, from the run itself (never from a guess): which test, how far, how long, what it is waiting for, what just finished."""
+    s = state(cid)
+    run, op = s.get("run") or {}, s.get("op")
+    st = run.get("state")
+    if st not in ("running", "paused", "paused_by_user"):
+        last = (run.get("results") or [])[-1:] or []
+        return "Nothing is running right now." + (f" The last test I ran was “{last[0]['title']}”: {last[0]['status']}." if last else "") + " Say what you want me to do, or press a button below."
+    ids = (CTL.get(cid) or {}).get("ids") or []
+    idx, total = run.get("idx", 0), run.get("total", 0)
+    title = next((i["title"] for i in s["suite"] if idx < len(ids) and i["id"] == ids[idx]), "")
+    done = run.get("results") or []
+    ok = sum(1 for x in done if x["status"] == "passed")
+    bad = sum(1 for x in done if x["status"] == "failed")
+    el = time.time() - (run.get("started") or time.time())
+    out = [f"A run is going: test {min(idx + 1, total)} of {total}" + (f", “{title}”" if title else "") + f". It has been running for {int(el // 60)} min {int(el % 60)} s."]
+    if op and op.get("ended") is None and op.get("detail"):
+        out.append("Right now: " + op["detail"] + ".")
+    if st == "paused":
+        out.append("It is waiting for YOU in the chat: a test found a problem and needs a decision (Continue, Run again, Skip or Stop).")
+    elif st == "paused_by_user":
+        out.append("You paused it. Say “resume” to carry on.")
+    if done:
+        out.append(f"So far: {ok} passed, {bad} failed, {len(done) - ok - bad} skipped or other. Last finished: “{done[-1]['title']}” ({done[-1]['status']}).")
+    if idx > 0 and el > 60:
+        out.append(f"At this speed about {int(el / max(idx, 1) * max(total - idx - 1, 0) // 60)} more minutes are needed.")
+    return " ".join(out)
+
+
 def _chat_context(cid):
     """What Atlas knows right now, so a question like “which client did the test use?” can be answered from facts instead of guessing."""
     s = state(cid)
     d = load_json(API.cdir(cid) / "discovery.json", None) or {}
-    parts = []
+    parts = ["RIGHT NOW (this is the truth about the run, never say anything different): " + status_now(cid)]
     last = next((m for m in reversed(s["msgs"]) if m.get("kind") == "issue"), None)
     if last:
         it = next((i for i in s["suite"] if i["id"] == last.get("item")), None)
@@ -3211,7 +3246,7 @@ def view(cid, since=0):
     elif not state(cid)["msgs"]:
         handle(cid, {"type": "hello"})
     s = state(cid)
-    return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total")}, "suite": len(s["suite"]),
+    return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total", "started")}, "suite": len(s["suite"]),
             "ai": {"available": brain.available(), **(brain.USAGE if cid == HOME else ai_usage(cid))}, "op": s.get("op"), "now": time.time()}
 
 

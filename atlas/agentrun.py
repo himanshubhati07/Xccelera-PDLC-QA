@@ -180,6 +180,7 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
     t_send, last_change, last_sig, settled = state["sent"], state["sent"], None, False
     idle_cut = min(wait_s, 12)
     n = 0
+    emitted = 0
     while time.time() - t_send < wait_s and not state.get("failed"):
         page.wait_for_timeout(500)
         n += 1
@@ -195,9 +196,10 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
                 progress.shot(page.screenshot(type="jpeg", quality=55), f"{k} · {int(now - t_send)}s · {len(calls)} calls")
             except Exception:
                 pass
-        if n % 2 == 0 and hasattr(progress, "emit") and calls:
-            c = calls[-1]
-            progress.emit({"kind": "call", "label": f"{c['method']} {c['norm']}", "status": c["status"], "t": c["t"]})
+        if hasattr(progress, "emit") and len(calls) > emitted:             # each call is written to the live feed once, not every half second
+            for c in calls[emitted:]:
+                progress.emit({"kind": "call", "label": f"{c['method']} {c['norm']}", "status": c["status"], "t": c["t"]})
+            emitted = len(calls)
         if not inflight and now - last_change >= 4 and now - t_send >= 2.5 and (calls or len(sig[2]) > 0):
             settled = True
             break

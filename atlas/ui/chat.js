@@ -165,6 +165,11 @@
     if (d) d.classList.toggle("on", on);
     const pill = $("#gpill"), r = S.run || {};
     if (pill) { const t = r.state === "running" ? "Running" : r.state === "paused" ? "Needs you" : r.state === "paused_by_user" ? "Paused" : ""; pill.textContent = t; pill.className = "gpill " + (r.state || ""); pill.style.display = t ? "inline-block" : "none"; }
+    const lp = $("#liveprog");
+    if (lp && r.total && r.started && ["running", "paused", "paused_by_user"].includes(r.state)) {
+      const el = Date.now() / 1000 + (S.skew || 0) - r.started, done = Math.max(r.idx || 0, 0), left = done > 0 ? Math.round(el / done * Math.max(r.total - done - 1, 0) / 60) : null;
+      lp.textContent = `item ${Math.min(done + 1, r.total)} of ${r.total} · ${Math.floor(el / 60)} min` + (left !== null && el > 60 ? ` · about ${left} min left` : "");
+    }
     applyLive();
     drawChips();
     if (working() && $("#msgs") && !document.querySelector(".gtyping")) drawChat();

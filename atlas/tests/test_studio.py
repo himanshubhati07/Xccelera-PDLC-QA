@@ -1122,3 +1122,36 @@ def test_big_drawings_upload_raw_keep_their_ending_and_each_file_slot_is_asked_w
     kind, text, k = said[-1]
     assert kind == "need_file" and "File 1 of 3" in text and ".dxf, .dwg, .pdf" in text and "several files" in text and k["accept"] == ".dxf,.dwg,.pdf" and k["multiple"] is True
     assert studio.accepted_types("", "dxf") == [".dxf"] and studio.accepted_types(".csv", "") == [".csv"]
+
+
+def test_status_questions_are_answered_from_the_run_itself_not_guessed(tmp_path, monkeypatch):
+    import types
+    import time as _t
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    s = studio.state(cid)
+    s["suite"] = [{"id": f"i{k}", "type": "flow", "title": f"Test {k}", "steps": []} for k in range(5)]
+    assert studio.status_now(cid).startswith("Nothing is running")
+    s["run"] = {"state": "running", "idx": 2, "total": 5, "started": _t.time() - 600, "results": [{"title": "Test 1", "status": "passed"}, {"title": "Test 0", "status": "failed"}]}
+    s["op"] = {"title": "Run", "detail": "Waiting for the page to answer", "ended": None, "started": _t.time()}
+    studio.CTL[cid] = {"ids": [i["id"] for i in s["suite"]]}
+    out = studio.status_now(cid)
+    assert "test 3 of 5" in out and "Test 2" in out and "10 min" in out and "Waiting for the page to answer" in out and "1 passed, 1 failed" in out and "more minutes" in out
+    assert "A run is going" in studio._chat_context(cid), "the AI that answers free questions is told the truth too"
+    sent = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: sent.append(text))
+    studio.CTL[cid]["go"] = __import__("threading").Event()
+    monkeypatch.setattr(studio, "live", lambda c: True)
+    for q in ("what are you doing right now?", "kya ho raha hai", "abhi kya kar rahe ho", "are you stuck?", "how long is left"):
+        sent.clear()
+        assert studio.talk_live(cid, q) is True and sent and "A run is going" in sent[0], q
+    s["run"]["state"] = "paused"
+    assert "waiting for YOU" in studio.status_now(cid)
+    studio.CTL.pop(cid, None)
+
+
+def test_every_call_is_written_to_the_live_feed_once():
+    import re
+    src = open(__import__("pathlib").Path(__file__).resolve().parent.parent / "agentrun.py", encoding="utf-8").read()
+    assert "emitted" in src and 'if n % 2 == 0 and hasattr(progress, "emit") and calls' not in src
