@@ -952,3 +952,22 @@ def test_atlas_makes_its_own_test_tender_before_it_ever_offers_an_existing_one(t
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("an existing tender must not even be offered")))
     assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed"
     assert seen == ["/portfolio/atlas-test-client/atlas-test-project/NEW"] and not any("Stadium" in str(x) or "/tenders/52" in str(x) for x in sent)
+
+
+def test_chat_messages_are_never_removed_so_the_browsers_count_stays_right(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = tmp_path.name
+    saved = {}
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": ""}, save_conn=lambda c, pw="": saved.update(c), creds=lambda c: ("", ""), usage_paths=lambda d: [])
+    monkeypatch.setattr(studio, "_start", lambda *a, **k: None)
+    studio.ask_access(cid)
+    studio.submit_access(cid, {"url": "not a site", "email": "a@b.c", "password": "x"})            # refused: asks again
+    before = studio.view(cid, 0)
+    seen = before["total"]                                                                          # what the browser has counted so far
+    studio.submit_access(cid, {"url": "tender.xccelera.ai", "email": "a@b.c", "password": "x"})
+    after = studio.view(cid, seen)
+    assert saved["url"] == "https://tender.xccelera.ai"
+    assert after["total"] >= seen and len(after["msgs"]) == after["total"] - seen and after["msgs"], "the browser must receive the new messages after saving"
+    assert [m["n"] for m in studio.state(cid)["msgs"]] == list(range(len(studio.state(cid)["msgs"]))), "message numbers stay unique and in order"
+    assert not any(m["kind"] == "form" and m.get("name") == "access" for m in studio.state(cid)["msgs"]), "the old forms no longer ask anything"

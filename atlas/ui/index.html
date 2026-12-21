@@ -166,6 +166,7 @@ function drawOp(){const bar=$("#opbar");if(!bar)return;const o=S.op;if(!o){bar.s
     +(!run&&o.summary?`<div class="st"><span>${esc(o.summary)}</span></div>`:"")}
 async function poll(){if(VIEW!=="chat")return;const pid=PID;
   try{const v=await api(`/api/studio/chat?id=${encodeURIComponent(pid)}&since=${S.since}`);if(pid!==PID)return;S.run=v.run||{};S.op=v.op;S.skew=(v.now||Date.now()/1000)-Date.now()/1000;drawOp();
+    if(v.total<S.since){S.msgs=[];S.since=0;return poll()}                  // the server has fewer messages than this page has seen: start again from the beginning
     if(v.msgs.length){S.msgs=S.msgs.concat(v.msgs);S.since=v.total}
     $("#aiuse").textContent=v.ai.available?`AI: ${v.ai.calls}${v.ai.limit?" of "+v.ai.limit:""} calls · ${(v.ai.tokens_in/1000).toFixed(0)}k in / ${(v.ai.tokens_out/1000).toFixed(1)}k out`:"AI part not available on this computer";
     if(pid!==HOME){const j=await api(`/api/job?id=${encodeURIComponent(pid)}&since=${S.jobSince}`);if(j.events){j.events.forEach(e=>{const l=feedLine(e);if(l)S.feed.push(l)});if(j.total!==undefined)S.jobSince=j.total}drawLive(j)}else drawLive(null);

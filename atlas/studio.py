@@ -292,7 +292,10 @@ def submit_access(cid, v):
     c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip())
     API.save_conn(c, v.get("password") or "")
     s = state(cid)
-    s["msgs"] = [m for m in s["msgs"] if not (m["kind"] == "form" and m.get("name") == "access")]
+    with LOCK:
+        for m in s["msgs"]:                                            # never delete a message: the browser counts them, so the list may only grow
+            if m["kind"] == "form" and m.get("name") == "access":
+                m.update(kind="text", text="(the address and login form: done)", fields=[], buttons=[])
     save(cid)
     say(cid, f"Address and login saved for {c['name']}.", "text", who="user")
     ask_docs(cid)
