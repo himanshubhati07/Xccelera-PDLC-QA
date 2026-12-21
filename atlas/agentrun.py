@@ -548,7 +548,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 except Exception as exc:                                    # noqa: BLE001
                     extra.append({"symptom": "agent_input_rejected", "detail": f"could not give '{inp['label']}' to the page: {redact(str(exc).split(chr(10))[0], 120)}",
                                   "priority": "P2", "title": f"File slot not usable: {inp['label']}", "check": "AGENT", "http": 0})
-        settled = _settle(page, calls, inflight, min(wait_s, 60))
+        settled = _settle(page, calls, inflight, min(wait_s, 240))
         text = page.inner_text("body")
         rows = [int(x.replace(",", "")) for x in ROWS.findall(text)]
         if boq_label and rows and rows[0] not in (SAMPLE_BOQ_ROWS, SAMPLE_BOQ_ROWS + 1):

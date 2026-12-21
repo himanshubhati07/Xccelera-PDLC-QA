@@ -110,6 +110,7 @@ def _nap(cid, seconds):
 
 # ------------------------------------------------------------------ guardrails: AI budget, time limit, live-site care, audit log
 MAX_AI_CALLS = int(os.environ.get("ATLAS_MAX_AI_CALLS", "400"))           # per project, all time
+WORKFLOW_WAIT_S = int(os.environ.get("ATLAS_WORKFLOW_WAIT", "300"))      # how long one workflow stage may take (real AI stages are slow)
 MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "90"))      # one run
 SAFE_HOST = re.compile(r"(localhost|127\.|\.local\b|staging|stage|test|dev|qa|uat|demo|preview|sandbox)", re.I)
 
@@ -1599,7 +1600,7 @@ def _exec_workflow(cid, item, ctx, progress):
         save(cid)
     ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}})
     op_detail(cid, f"Running the staged workflow on {target}: adding sample files, then pressing Continue stage by stage (the live picture shows it)")
-    bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], 90, API.usage_paths(d), True, progress, cid)
+    bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], WORKFLOW_WAIT_S, API.usage_paths(d), True, progress, cid)
     res = _batch_result(bt, ctx["c"])
     try:
         val = aieval.workflow_validation(bt, [x["name"] for x in e.get("stages", [])])
