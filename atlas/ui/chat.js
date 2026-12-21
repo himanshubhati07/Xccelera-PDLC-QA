@@ -168,7 +168,17 @@
     const lp = $("#liveprog");
     if (lp && r.total && r.started && ["running", "paused", "paused_by_user"].includes(r.state)) {
       const el = Date.now() / 1000 + (S.skew || 0) - r.started, done = Math.max(r.idx || 0, 0), left = done > 0 ? Math.round(el / done * Math.max(r.total - done - 1, 0) / 60) : null;
-      lp.textContent = `item ${Math.min(done + 1, r.total)} of ${r.total} · ${Math.floor(el / 60)} min` + (left !== null && el > 60 ? ` · about ${left} min left` : "");
+      const lastOne = r.total - done - 1 <= 0;
+      lp.textContent = `item ${Math.min(done + 1, r.total)} of ${r.total} · ${Math.floor(el / 60)} min` + (lastOne ? " · last item (its time is not known in advance)" : left !== null && el > 60 ? ` · about ${left} min left` : "");
+    }
+    /* heartbeat: when did the live picture last change? tells "running" from "stuck" at a glance */
+    const sh = j && j.shot ? j.shot.n : null, age = $("#liveage");
+    if (sh !== null && sh !== S.shotSeen) { S.shotSeen = sh; S.shotAt = Date.now(); }
+    if (age) {
+      const running = !!(j && j.state === "running");
+      if (!running) { age.textContent = ""; }
+      else if (!S.shotAt) { age.textContent = "starting…"; age.className = "liveage"; }
+      else { const sec = Math.round((Date.now() - S.shotAt) / 1000); age.textContent = sec < 5 ? "live now" : `picture ${sec}s old`; age.className = "liveage" + (sec > 45 ? " stale" : sec > 15 ? " slow" : ""); age.title = sec > 45 ? "No new picture for a while: the page may be busy or waiting for the product" : "The browser picture updates while Atlas works"; }
     }
     applyLive();
     drawChips();
@@ -190,7 +200,7 @@
           <textarea id="cin" rows="1" placeholder="${PID === HOME ? "Name your project to start, for example: My web shop" : "Ask or tell Atlas what to test…"}" autocomplete="off"></textarea>
           <button class="gsend" id="csend" disabled title="Send (Enter)">↑</button></div>
         <div class="ghint">Enter to send · Shift+Enter for a new line · <kbd>/</kbd> for commands · drop files here to add them as documents</div></div></div></section>
-      <div class="glive" id="glive"><header><span class="livedot" id="ldot"></span><b>Watch live</b><span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:12px;color:var(--mut);margin-right:8px"></span>
+      <div class="glive" id="glive"><header><span class="livedot" id="ldot"></span><b>Watch live</b><span id="liveage" class="liveage"></span><span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:12px;color:var(--mut);margin-right:8px"></span>
         <span id="runctl" style="display:none;gap:6px"><button class="gbtn" data-ctl="pause" id="cpause">⏸ Pause</button><button class="gbtn pri" data-ctl="resume" id="cresume" style="display:none">▶ Resume</button><button class="gbtn bad" data-ctl="stop">■ Stop</button></span></header>
         <div class="livebox" id="livebox">The browser picture appears here while Atlas works</div><div style="height:4px;background:#e2e8f0"><div id="livebar" style="height:4px;width:0;background:var(--acc2);transition:width .4s"></div></div>
         <div id="livemsg" style="padding:8px 12px;font-weight:600;border-bottom:1px solid var(--line)"></div><div class="feed" id="feed"></div></div></div>
