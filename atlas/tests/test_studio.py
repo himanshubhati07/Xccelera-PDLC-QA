@@ -875,3 +875,28 @@ def test_a_control_is_found_by_what_a_person_sees_not_by_a_helper_icon_with_a_si
         pg.set_content("<button aria-label='Close'>x</button><a href='/a'>Dashboard</a>")
         assert flowrun.locate(pg, "Close")[0] is not None and flowrun.locate(pg, "Dashboard")[0] is not None, "icon buttons named by aria-label and plain links still work"
         b.close()
+
+
+def test_a_workflow_page_whose_first_stage_is_already_used_is_never_reused_a_new_test_tender_is_made(tmp_path, monkeypatch):
+    import types
+    import studio
+    base = "https://tender.xccelera.ai"
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": base, "envs": []}, usage_paths=lambda d: [], resolve_inputs=lambda c, pi, g: [{"name": "target", "value": g["target"]["value"]}])
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append(text))
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
+    seen = []
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.append(a[4][0]["value"]) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask")))
+    used = "/portfolio/atlas-test-client/atlas-test-project/OLD"
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": False} for p in (verify or [])] if verify else [])
+    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/portfolio/atlas-test-client/atlas-test-project/NEW")
+    s = studio.state(cid)
+    s["workflow_target"] = used
+    s["flow_urls"] = {"S2": {"path": used, "writes": True, "at": 5}}
+    assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed"
+    assert seen == ["/portfolio/atlas-test-client/atlas-test-project/NEW"] and s["workflow_target"].endswith("NEW")
+    assert any("already used" in t for t in said)

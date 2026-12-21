@@ -1523,7 +1523,7 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
                         label = page.evaluate("() => (document.querySelector('h1,h2') || {}).innerText || document.title")
                     except Exception:                                  # noqa: BLE001
                         label = ""
-                    out.append({"path": path, "label": (label or path).strip()[:60], "stages": len(st)})
+                    out.append({"path": path, "label": (label or path).strip()[:60], "stages": len(st), "fresh": not (st[0].get("done") or any(x.get("done") for x in st[1:2]))})
                 if verify:
                     continue
                 try:
@@ -1546,16 +1546,22 @@ def _exec_workflow(cid, item, ctx, progress):
     target = None
     saved = s.get("workflow_target")
     if saved:
-        if find_workflow_pages(cid, ctx, e, verify=saved):
+        chk = find_workflow_pages(cid, ctx, e, verify=saved)
+        if chk and chk[0].get("fresh", True):
             target = saved
             say(cid, f"I use the test page you chose before: {saved} (it still shows the workflow).", "text")
+        elif chk:
+            say(cid, f"The page you chose before ({saved}) was already used: its first stage has its files. Atlas never replaces files, so I need a new, empty test tender.", "text")
         else:
             say(cid, f"The page you chose before ({saved}) no longer shows the workflow. I look on the real site again.", "text")
+        if not target:
+            s["workflow_target"] = None
+            save(cid)
     if not target:
         recent = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]][:5]       # only pages Atlas made itself: the workflow adds files and presses Continue, so never an existing tender
         if recent:
             op_detail(cid, "Checking the pages the earlier scenarios ended on")
-            ok = find_workflow_pages(cid, ctx, e, verify=recent)
+            ok = [x for x in find_workflow_pages(cid, ctx, e, verify=recent) if x.get("fresh", True)]
             if ok:
                 target = ok[0]["path"]
                 say(cid, f"I use the page the earlier scenario ended on: {target} ({ok[0]['label']}), which shows the workflow.", "text")
@@ -1563,7 +1569,7 @@ def _exec_workflow(cid, item, ctx, progress):
                 save(cid)
     if not target:
         op_detail(cid, "Looking at the real site for the workflow page")
-        cands = find_workflow_pages(cid, ctx, e, progress=progress)
+        cands = [x for x in find_workflow_pages(cid, ctx, e, progress=progress) if x.get("fresh", True)]
         if not cands:
             op_detail(cid, "Creating a test tender")
             made = create_test_tender(cid, ctx, progress)
