@@ -971,3 +971,15 @@ def test_chat_messages_are_never_removed_so_the_browsers_count_stays_right(tmp_p
     assert after["total"] >= seen and len(after["msgs"]) == after["total"] - seen and after["msgs"], "the browser must receive the new messages after saving"
     assert [m["n"] for m in studio.state(cid)["msgs"]] == list(range(len(studio.state(cid)["msgs"]))), "message numbers stay unique and in order"
     assert not any(m["kind"] == "form" and m.get("name") == "access" for m in studio.state(cid)["msgs"]), "the old forms no longer ask anything"
+
+
+def test_a_typed_message_shows_a_thinking_banner_while_it_is_answered(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    seen = {}
+    monkeypatch.setattr(studio, "_route", lambda c, t: seen.update(op=dict(studio.state(c).get("op") or {})))
+    studio._route_scoped(cid, "hi")
+    assert seen["op"]["title"] == "Reading your message" and "5 to 20 seconds" in seen["op"]["detail"] and not seen["op"].get("ended")
+    assert studio.state(cid)["op"]["ended"], "the banner ends when the answer is there"

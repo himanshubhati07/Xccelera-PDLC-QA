@@ -2902,8 +2902,16 @@ def _chat_context(cid):
 
 
 def _route_scoped(cid, text):
-    with brain.project(cid):
-        _route(cid, text)
+    """Answer a typed message. The AI needs a few seconds, so say so while it works (otherwise the screen looks dead)."""
+    show = not live(cid) and not (state(cid).get("op") and not state(cid)["op"].get("ended"))
+    if show:
+        op_start(cid, "Reading your message", detail="Thinking about what you wrote (the AI usually answers in 5 to 20 seconds)")
+    try:
+        with brain.project(cid):
+            _route(cid, text)
+    finally:
+        if show:
+            op_end(cid, True)
 
 
 # ------------------------------------------------------------------ chat events
