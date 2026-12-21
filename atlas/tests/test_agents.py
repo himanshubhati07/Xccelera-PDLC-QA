@@ -350,3 +350,23 @@ def test_resolve_inputs_marks_the_testers_own_files(tmp_path, monkeypatch):
     assert out[0]["own"] is True and out[0]["paths"][0].endswith("boq.csv")
     auto = server.resolve_inputs({"id": "p"}, plan_inputs, {"file1": {"mode": "auto"}})
     assert not auto[0].get("own")
+
+
+def test_a_stage_that_is_still_visibly_working_at_its_time_limit_is_given_more_time(site, found, tmp_path, monkeypatch):
+    import brain
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    monkeypatch.setattr(brain, "available", lambda: False)                        # the plain check: the page says 'Reading … so far. This can take a few minutes'
+    fake_site.STATE["flow_inputs"] = False
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1?slow=1", stop_after="CAD extraction", overwrite="yes"), [], 6, ["/api/usage"], True, lambda m: None, "t")
+    labels = [r["label"] for r in bt["runs"]]
+    cad = next(r for r in bt["runs"] if "CAD extraction" in r["label"])
+    assert any("still working" in n for n in bt["notes"]), bt["notes"]
+    assert "agent_timeout" not in {f["symptom"] for r in bt["runs"] for f in r["findings"]}, "it finished after the first limit, so it is not a timeout"
+    assert cad["settled"] is True and cad["seconds"] > 6, (cad["seconds"], labels)
+
+
+def test_only_pages_that_show_work_in_progress_count_as_working():
+    for yes in ("Reading the stored drawing on the server, 2 min so far", "Processing 45%", "This can take a few minutes", "Extracting the text"):
+        assert agentrun.WORKING_RX.search(yes), yes
+    for no in ("To do. Not run yet. Locked until gate 1", "Waiting for inputs", "Approve gate 1 first", "Done: 5 devices"):
+        assert not agentrun.WORKING_RX.search(no), no

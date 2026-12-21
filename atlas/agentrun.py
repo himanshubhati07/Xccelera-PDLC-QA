@@ -448,6 +448,8 @@ def offer_blocked_inputs(page, ask, wait_ms=60000):
     return f"The product did not count the first stage's input ({redact(said, 120)}). At your choice Atlas pressed “{labels[pick]}”."
 
 
+MAX_EXTENDS = 6                                   # a stage that is still visibly working at its time limit gets another wait_s, up to this many times (about 35 minutes in all)
+WORKING_RX = re.compile(r"\b(reading|processing|extracting|analy[sz]ing|running|in progress|loading|uploading|working on|so far|please wait|may take|can take)\b|\d+\s?%", re.I)
 QUIET_S, MAX_READS, READ_EVERY_S = 45, 3, 60      # a stage that shows no change for QUIET_S seconds is read by the AI (at most MAX_READS times, READ_EVERY_S apart)
 GATE_RX = re.compile(r"\bgate\b|approve|sign.?off|awaiting approval", re.I)
 
@@ -684,7 +686,8 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 btn_loc.click(timeout=8000)
                 done, failed, state, ran, gate, read_note = False, False, None, False, "", ""
                 sig_prev, last_change, reads, last_read = None, time.time(), 0, 0.0
-                while time.time() - t_start < wait_s:
+                deadline, extends = t_start + wait_s, 0
+                while time.time() < deadline:
                     page.wait_for_timeout(2000)
                     cur = stepper_info(page)
                     if not ran and cur and not cur[nxt]["done"] and IDLE.search(cur[nxt]["state"] or "idle") and time.time() - t_start > 3:
@@ -707,6 +710,32 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                             progress.shot(page.screenshot(type="jpeg", quality=55), f"{names[nxt]} · {int(time.time() - t_start)}s")
                         except Exception:
                             pass
+                    if deadline - time.time() < 6 and extends < MAX_EXTENDS and not (cur and (cur[nxt]["done"] or FAILED.search(cur[nxt]["state"] or "") or NEEDS_HUMAN.search(cur[nxt]["state"] or ""))):
+                        # the time limit is here: a page that still shows work in progress is not timed out (reading a big drawing can take many minutes)
+                        working, why = False, ""
+                        try:
+                            import brain as _brain
+                            v2 = pageread.read(page, _brain, f"stage '{names[nxt]}' of a staged workflow; the time limit is reached: is the page still doing real work?", [(x["name"], x["state"]) for x in (cur or [])])
+                        except Exception:                                  # noqa: BLE001
+                            v2 = None
+                        if v2:
+                            working, why = v2["state"] == "working", v2["summary"]
+                            if v2["state"] in ("needs_human", "needs_input"):
+                                gate_text(page)
+                                gate = f"Reading the page: {v2['summary']} {v2['action_needed']}".strip()
+                                break
+                        else:
+                            try:
+                                body = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+                            except Exception:                              # noqa: BLE001
+                                body = ""
+                            m = WORKING_RX.search(body)
+                            working, why = bool(m) and (len(calls) > 0), (f"the page shows “{m.group(0)}”" if m else "")
+                        if working:
+                            extends += 1
+                            deadline += wait_s
+                            notes.append(f"'{names[nxt]}' was still working after {int((time.time() - t_start) // 60)} min ({why}), so Atlas kept waiting instead of calling it a timeout.")
+                            progress(f"Stage {nxt + 1}: {names[nxt]} - still working ({why}); waiting up to {int(wait_s // 60)} more minutes")
                     if cur:
                         state = cur[nxt]
                         if state["done"]:
