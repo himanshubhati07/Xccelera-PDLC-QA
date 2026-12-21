@@ -57,6 +57,28 @@ def read_env_file():
     return out
 
 
+def write_env(pairs):
+    """Put KEY=VALUE lines into the repo's .env (existing keys are replaced, nothing else is touched). Refuses unless .env is git-ignored, so a secret can never be committed by accident."""
+    import subprocess
+    f = REPO / ".env"
+    try:
+        ignored = subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=str(REPO), capture_output=True, timeout=15).returncode == 0
+    except Exception:                                                  # noqa: BLE001
+        ignored = False
+    if not ignored:
+        raise ValueError(".env is not ignored by git here, so I will not write a password into it")
+    lines = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+    for k, v in pairs.items():
+        new = f"{k}={v}"
+        for i, ln in enumerate(lines):
+            if ln.split("=", 1)[0].strip() == k:
+                lines[i] = new
+                break
+        else:
+            lines.append(new)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def creds_from_env(prefix: str):
     """('email', 'password') from <PREFIX>_ADMIN_EMAIL / <PREFIX>_ADMIN_PASSWORD (process env wins over .env)."""
     env = {**read_env_file(), **os.environ}

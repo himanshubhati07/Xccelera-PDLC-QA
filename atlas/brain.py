@@ -15,6 +15,7 @@ import time
 CLAUDE = shutil.which("claude") or "claude"
 USAGE = {"calls": 0, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0}
 IMPL = None                                   # tests: fn(prompt, system) -> str
+ENGLISH = "Always write in English, whatever language the question or the documents are in. Never use Hindi, Hinglish or any other language in your answer."
 LOCK = threading.Lock()
 _LOCAL = threading.local()
 LIMIT_CHECK = None                            # fn(project_id): raises BrainError when the project used up its AI budget
@@ -44,6 +45,7 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
     cid = getattr(_LOCAL, "cid", None)
     if LIMIT_CHECK and cid:
         LIMIT_CHECK(cid)
+    system = system.rstrip() + " " + ENGLISH
     if IMPL:
         return IMPL(prompt, system)
     cmd = [CLAUDE, "-p", "--output-format", "json", "--no-session-persistence", "--system-prompt", system, "--tools="]

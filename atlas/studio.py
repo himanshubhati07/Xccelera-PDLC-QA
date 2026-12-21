@@ -32,6 +32,7 @@ import impact
 import flowrun
 import testgen
 from core import DATA, load_json, norm_path, redact, save_json, slug
+from core import write_env as core_write_env
 
 API = None            # set by the server: conn, creds, cdir, start_job, do_discover, usage_paths, resolve_inputs, save_conn, drop_conn
 ST, CMDS, LOCK = {}, {}, threading.RLock()
@@ -276,8 +277,9 @@ def ask_access(cid, password_only=False):
     c = API.conn(cid)
     fields = [{"name": "url", "label": "Website address", "placeholder": "https://tender.example.com", "value": c.get("url", "")},
               {"name": "email", "label": "Test login email", "placeholder": "tester@company.com", "value": c.get("email", "")},
-              {"name": "password", "label": "Test login password", "type": "password", "note": "kept in memory only, never saved to a file"}]
-    say(cid, "To test the site I need its address and a login I may use." if not password_only else "The server was restarted, so I need the password again (it is never saved).",
+              {"name": "password", "label": "Test login password", "type": "password", "note": "By default kept in memory only: after a restart I ask again."},
+              {"name": "remember", "label": "Remember it on this computer, so I never ask again (saved in the .env file, which git never uploads)", "type": "checkbox"}]
+    say(cid, "To test the site I need its address and a login I may use." if not password_only else "The server was restarted, so I need the password again. Tick “Remember it” and I will not ask again.",
         "form", name="access", fields=fields, submit="Save")
 
 
@@ -290,6 +292,15 @@ def submit_access(cid, v):
         return ask_access(cid)
     c = dict(API.conn(cid))
     c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip())
+    remembered = ""
+    if v.get("remember") in (True, "true", "on", 1, "1") and v.get("password") and c["email"]:
+        pref = "PROJ_" + re.sub(r"[^A-Z0-9]+", "_", c["id"].upper()).strip("_")
+        try:
+            core_write_env({f"{pref}_ADMIN_EMAIL": c["email"], f"{pref}_ADMIN_PASSWORD": v["password"]})
+            c["cred_prefix"] = pref
+            remembered = f" Remembered on this computer ({pref}_ADMIN_… in the git-ignored .env): I will not ask again after a restart."
+        except (ValueError, OSError) as exc:
+            remembered = f" I could not save it ({exc}); it stays in memory until the server restarts."
     API.save_conn(c, v.get("password") or "")
     s = state(cid)
     with LOCK:
@@ -297,8 +308,11 @@ def submit_access(cid, v):
             if m["kind"] == "form" and m.get("name") == "access":
                 m.update(kind="text", text="(the address and login form: done)", fields=[], buttons=[])
     save(cid)
-    say(cid, f"Address and login saved for {c['name']}.", "text", who="user")
-    ask_docs(cid)
+    say(cid, f"Address and login saved for {c['name']}.{remembered}", "text", who="user")
+    if state(cid)["suite"] or docs_of(cid):
+        say(cid, "Ready. Tell me what to test, or press a button below.", "text")      # a project that already has a suite or documents is never taken back to the first question
+    else:
+        ask_docs(cid)
 
 
 def ask_docs(cid):
@@ -2878,7 +2892,7 @@ def _route(cid, text):
         r = brain.ask_json(
             f"Project {c['name']} ({c['url']}). Documents: {[d.get('name') for d in docs_of(cid)]}. Suite items: {items}. Latest results: {recent}.\n{ctx}"
             f"The tester wrote: {text!r}\nDecide what they want. Return JSON: "
-            '{"intent":"run_all|run_some|whats_new|build|answer","ids":["item ids that match, for run_some"],"reply":"short friendly answer in the tester\'s language (Hinglish ok); for answer give the real answer"}',
+            '{"intent":"run_all|run_some|whats_new|build|answer","ids":["item ids that match, for run_some"],"reply":"short friendly answer in English; for answer give the real answer"}',
             "You are Atlas, a QA assistant inside a testing tool. You route requests and answer briefly.", timeout=120)
     except Exception as exc:                                       # noqa: BLE001
         return say(cid, f"I could not ask the AI: {redact(str(exc), 120)}")

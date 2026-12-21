@@ -1155,3 +1155,52 @@ def test_every_call_is_written_to_the_live_feed_once():
     import re
     src = open(__import__("pathlib").Path(__file__).resolve().parent.parent / "agentrun.py", encoding="utf-8").read()
     assert "emitted" in src and 'if n % 2 == 0 and hasattr(progress, "emit") and calls' not in src
+
+
+def test_the_product_speaks_english_only(monkeypatch):
+    import pathlib
+    import re
+    import brain
+    seen = {}
+    monkeypatch.setattr(brain, "IMPL", lambda p, s: seen.setdefault("system", s) and "ok")
+    brain.ask("hello", "You are a QA engineer.")
+    assert "Always write in English" in seen["system"] and "Hinglish" in seen["system"]
+    root = pathlib.Path(__file__).resolve().parent.parent
+    hindi = re.compile(r"\b(jawab|nahi|raha|rahe|bahut|karo|kardo|chahiye|padhta|dikh|waqt|saaf|gayab|mana kar|ke baad|hota hai|hoti hai)\b", re.I)
+    allowed = ("YES = ", "NO = ", "LIVE_TALK", "re.compile", "chalu karo", "band karo", "aage badho", "words = {w for w in re.findall")          # words the tester may TYPE are still understood
+    bad = [f"{f.name}:{i + 1}" for f in list(root.glob("*.py")) + list((root / "ui").glob("*.js")) + [root / "ui" / "index.html"] for i, ln in enumerate(f.read_text(encoding="utf-8").splitlines()) if hindi.search(ln) and not any(a in ln for a in allowed)]
+    assert not bad, "Hindi or Hinglish text is left in the product: " + ", ".join(bad[:8])
+
+
+def test_a_remembered_password_is_kept_in_the_ignored_env_file_and_a_project_with_a_suite_is_not_taken_back_to_the_first_question(tmp_path, monkeypatch):
+    import types
+    import core
+    import studio
+    env = tmp_path / ".env"
+    env.write_text("KEEP=1\nPROJ_P1_ADMIN_EMAIL=old@x.y\n", encoding="utf-8")
+    monkeypatch.setattr(core, "REPO", tmp_path)
+    monkeypatch.setattr(studio, "core_write_env", lambda pairs: core.write_env(pairs))
+    monkeypatch.setattr(core.subprocess if hasattr(core, "subprocess") else __import__("subprocess"), "run", lambda *a, **k: types.SimpleNamespace(returncode=0), raising=False)
+    saved = {}
+    cid = "p1"
+    (tmp_path / cid).mkdir()
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path / c, conn=lambda c: {"id": c, "name": "P", "url": "", "email": ""}, save_conn=lambda c, pw="": saved.update(c, _pw=pw), creds=lambda c: ("", ""))
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append((kind, text)))
+    s = studio.state(cid)
+    s["suite"] = [{"id": "a", "type": "flow", "title": "T", "steps": []}]
+    studio.submit_access(cid, {"url": "my-site.example.com", "email": "a@b.c", "password": "s3cret!", "remember": True})
+    txt = env.read_text(encoding="utf-8")
+    assert "KEEP=1" in txt and "PROJ_P1_ADMIN_EMAIL=a@b.c" in txt and "PROJ_P1_ADMIN_PASSWORD=s3cret!" in txt and txt.count("PROJ_P1_ADMIN_EMAIL") == 1, txt
+    assert saved["cred_prefix"] == "PROJ_P1" and saved["url"] == "https://my-site.example.com"
+    assert not any(k == "upload" for k, _t in said) and any("Ready" in t for _k, t in said) and any("Remembered" in t for _k, t in said), said
+    assert "s3cret!" not in " ".join(t for _k, t in said), "the password is never repeated in the chat"
+    # not ticked: nothing is written
+    env.write_text("KEEP=1\n", encoding="utf-8")
+    studio.submit_access(cid, {"url": "https://my-site.example.com", "email": "a@b.c", "password": "s3cret!"})
+    assert env.read_text(encoding="utf-8") == "KEEP=1\n"
+    # a brand-new project is still asked for its documents
+    s["suite"] = []
+    said.clear()
+    studio.submit_access(cid, {"url": "https://my-site.example.com", "email": "a@b.c", "password": "x"})
+    assert any(k == "upload" for k, _t in said)

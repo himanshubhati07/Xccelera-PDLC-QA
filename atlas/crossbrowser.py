@@ -28,9 +28,9 @@ SIGN_JS = """() => {
 }"""
 
 pagecheck.CAUSES.update({
-    "p_xbrowser": ("product bug", "The page behaves differently in another browser.", "Page doosre browser mein alag dikhti ya chalti hai.",
+    "p_xbrowser": ("product bug", "The page behaves differently in another browser.", "",
                    ["CSS or JavaScript that only one browser supports", "A feature not available in Safari/Firefox", "A browser-specific bug in a library"], "Frontend", "Medium", "The page opens and shows the same content in Chromium, Firefox and Safari (WebKit)"),
-    "p_visual": ("product bug", "The page looks different from the saved baseline.", "Page saved baseline se alag dikh rahi hai.",
+    "p_visual": ("product bug", "The page looks different from the saved baseline.", "",
                  ["A layout or style change (planned or not)", "A missing image, font or stylesheet", "Content that changed"], "Frontend", "Low", "The page looks the same as the baseline"),
 })
 

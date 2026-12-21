@@ -89,7 +89,7 @@ def test_generated_tests_find_every_planted_bug(site, found):
     for r in res2:
         if r["status"] == "failed":
             card = explain.explain(r, base=site)
-            assert card["tester"] and card["tester_hi"] and card["causes"] and "Likely causes" in card["copy"]
+            assert card["tester"] and card["causes"] and "Likely causes" in card["copy"]
             assert fake_site.PASSWORD not in card["copy"]
 
 

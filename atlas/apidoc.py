@@ -17,9 +17,9 @@ PUBLIC = re.compile(r"health|status|ping|version|openapi|docs|login|signin|sign-
 SLOW_MS = 3000
 
 apiagent.CAUSES.update({
-    "d_missing": ("product bug", "The technical document names this call, but the site answers “not found”. Either the document is wrong or the call was removed.", "Document mein ye call likhi hai par site par nahi mili.",
+    "d_missing": ("product bug", "The technical document names this call, but the site answers “not found”. Either the document is wrong or the call was removed.", "",
                   ["The document is out of date", "The route was renamed or removed", "The route is not deployed on this environment"], "Backend / Documentation", "Medium"),
-    "d_nojson": ("product bug", "This API call should answer JSON but the reply is not valid JSON.", "Ye API JSON deni chahiye thi par jawab JSON nahi hai.",
+    "d_nojson": ("product bug", "This API call should answer JSON but the reply is not valid JSON.", "",
                  ["An HTML error page is returned instead of JSON", "The server wrote extra text before or after the JSON"], "Backend", "Medium"),
 })
 

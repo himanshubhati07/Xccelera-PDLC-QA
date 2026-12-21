@@ -18,30 +18,30 @@ LONG = "A" * 300
 SCRIPT = "<script>alert(1)</script>' OR 1=1 --"
 SLOW_MS = 3000
 
-# (class, tester wording, hinglish wording, likely causes, owner, severity)
+# (class, tester wording, (unused), likely causes, owner, severity)
 CAUSES = {
     "w_missing_ok": ("product bug", "The API accepted a request with a required field missing, so rubbish can be saved.",
-                     "API ne zaroori field ke bina bhi request le li, gandha data save ho sakta hai.",
+                     "",
                      ["The server does not check that required fields are present", "Validation exists only in the browser form, not on the server"], "Backend", "High"),
     "w_type_ok": ("product bug", "The API accepted a value of the wrong type (for example text where a number is expected).",
-                  "API ne galat type ki value (jaise number ki jagah text) le li.",
+                  "",
                   ["The server does not check field types", "The value is stored without conversion"], "Backend", "Medium"),
     "w_empty_ok": ("product bug", "The API accepted an empty request and created something from nothing.",
-                   "API ne khali request bhi le li.",
+                   "",
                    ["No validation of the request body", "Defaults are filled in silently"], "Backend", "High"),
     "w_crash": ("product bug", "The server crashed (HTTP 5xx) on input it should have refused politely with a 4xx message.",
-                "Server galat input par crash ho gaya (5xx), use saaf 4xx message dena chahiye tha.",
+                "",
                 ["An unhandled exception on unexpected input", "A missing null/length/type check before the value is used"], "Backend", "High"),
     "w_noauth": ("product bug", "The API did the work without anybody being signed in. That is a security problem.",
-                 "API ne bina login ke kaam kar diya. Ye security problem hai.",
+                 "",
                  ["The login check is missing on this route", "The route was meant to be internal but is public"], "Backend / Security", "Critical"),
     "w_reflect": ("product bug", "The API sent a script back exactly as typed. That can run in another user's browser (XSS).",
-                  "API ne script ko jaisa tha waisa wapas bhej diya, ye XSS ka khatra hai.",
+                  "",
                   ["User text is returned without escaping", "No output encoding on this field"], "Backend / Security", "High"),
     "w_valid_5xx": ("product bug", "A correct request was answered with a server error.",
-                    "Sahi request par server error aaya.",
+                    "",
                     ["The create/update code path throws an exception", "A dependency (database, service) is failing"], "Backend", "High"),
-    "w_slow": ("flaky", "The call is very slow.", "Call bahut slow hai.", ["A slow query or a slow dependency", "A cold start"], "Backend", "Low"),
+    "w_slow": ("flaky", "The call is very slow.", "", ["A slow query or a slow dependency", "A cold start"], "Backend", "Low"),
 }
 
 NAMED = [(re.compile(r"e-?mail", re.I), "atlas.test@example.com"), (re.compile(r"phone|mobile", re.I), "9999999999"),
@@ -168,7 +168,7 @@ def card(res, base=""):
                       f"Request: {res.get('method')} {base}{res.get('path')}   Body: {dev['body']}   Status: {dev['http']}   Time: {dev['ms']} ms",
                       f"Response (trimmed): {dev['response'][:300]}", "Likely causes: " + "; ".join(causes[:2]),
                       "Steps: " + "  ".join(f"{i}) {s}" for i, s in enumerate(res.get("steps", []), 1))])
-    return {"key": res["symptom"], "class": klass, "tester": en, "tester_hi": hi, "causes": causes, "owner": owner, "severity": sev, "where": where, "developer": dev, "copy": copy}
+    return {"key": res["symptom"], "class": klass, "tester": en, "causes": causes, "owner": owner, "severity": sev, "where": where, "developer": dev, "copy": copy}
 
 
 def make_cases(endpoints):

@@ -123,7 +123,7 @@
     let last = -1;
     for (let i = S.msgs.length - 1; i >= 0; i--) { const m = S.msgs[i]; if (m.who !== "user" && (m.buttons || m.fields || m.kind === "upload" || m.kind === "need_file")) { last = i; break; } }
     const keep = {};
-    box.querySelectorAll("[data-f]").forEach(i => keep[i.dataset.f] = i.value);
+    box.querySelectorAll("[data-f]").forEach(i => keep[i.dataset.f] = i.type === "checkbox" ? (i.checked ? "1" : "") : i.value);
     const shown = S.msgs.filter(m => !(m.kind === "text" && !m.text && !(m.buttons || []).length));
     const only = shown.length <= 2 && shown.every(m => m.who !== "user");
     let html = shown.map((m, i) => {
@@ -136,7 +136,7 @@
     const w = working();
     if (w) html += `<div class="grow bot"><div class="gav">✦</div><div class="gbody"><div class="gtyping"><i></i><i></i><i></i></div> <span class="gwork">${esc(w)}…</span></div></div>`;
     box.innerHTML = `<div class="gcol">${html}</div>`;
-    box.querySelectorAll("[data-f]").forEach(i => { if (keep[i.dataset.f] !== undefined && keep[i.dataset.f] !== "") i.value = keep[i.dataset.f]; });
+    box.querySelectorAll("[data-f]").forEach(i => { if (keep[i.dataset.f] !== undefined && keep[i.dataset.f] !== "") { if (i.type === "checkbox") i.checked = true; else i.value = keep[i.dataset.f]; } });
     if (near || S.stick) { box.scrollTop = box.scrollHeight; S.stick = false; }
     $("#jump").style.display = "none";
     drawChips();
@@ -205,7 +205,7 @@
       const t = ev.target.closest("button"); if (!t || t.disabled) return;
       if (t.dataset.pick) { pickFiles(names => sendEv({type: "docs", files: names, kind: t.dataset.pick})); return; }
       if (t.dataset.needfile) { pickFiles(names => sendEv({type: "need_file", files: names}), t.dataset.accept, t.dataset.multi === "1"); return; }
-      if (t.dataset.sub) { const m = S.msgs.find(x => x.n == t.dataset.sub), vals = {}; box.querySelectorAll("[data-f]").forEach(i => vals[i.dataset.f] = i.value); t.disabled = true; sendEv({type: "form", name: m.name, values: vals}); return; }
+      if (t.dataset.sub) { const m = S.msgs.find(x => x.n == t.dataset.sub), vals = {}; box.querySelectorAll("[data-f]").forEach(i => vals[i.dataset.f] = i.type === "checkbox" ? i.checked : i.value); t.disabled = true; sendEv({type: "form", name: m.name, values: vals}); return; }
       if (t.dataset.b !== undefined) {
         const m = S.msgs.find(x => x.n == t.dataset.m), b = m.buttons[+t.dataset.b];
         if (b.action === "open_report") { go("projects", PID); setTimeout(() => { const r = $("#runs"); if (r) { r.scrollIntoView(); r.querySelector("details") && (r.querySelector("details").open = true); } }, 700); return; }

@@ -22,20 +22,20 @@ LOOK_JS = """() => {
   return {imgs, inputs, btns, title: document.title, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - window.innerWidth};
 }"""
 
-# key -> (class, tester wording, hinglish wording, causes, owner, severity, expected)
+# key -> (class, tester wording, (unused), causes, owner, severity, expected)
 CAUSES = {
-    "p_overflow": ("product bug", "The page does not fit this screen width: the user has to scroll sideways.", "Page is screen width mein fit nahi hoti, side mein scroll karna padta hai.",
+    "p_overflow": ("product bug", "The page does not fit this screen width: the user has to scroll sideways.", "",
                    ["A fixed width element or table is wider than the screen", "Missing responsive CSS (media query / flex-wrap)"], "Frontend", "Medium", "The page fits the screen width with no sideways scrolling"),
-    "p_alt": ("product bug", "Images have no alternative text, so a screen reader cannot describe them.", "Images par alt text nahi hai, screen reader unhe bata nahi sakta.",
+    "p_alt": ("product bug", "Images have no alternative text, so a screen reader cannot describe them.", "",
               ["The <img> tag has no alt attribute"], "Frontend", "Low", "Every image has an alt attribute (empty for decoration)"),
-    "p_label": ("product bug", "Input fields have no label, so a screen reader user does not know what to type.", "Input fields ka label nahi hai.",
+    "p_label": ("product bug", "Input fields have no label, so a screen reader user does not know what to type.", "",
                 ["No <label for> or aria-label on the field", "Only a placeholder is used"], "Frontend", "Medium", "Every field has a visible label or an aria-label"),
-    "p_name": ("product bug", "Buttons or links have no text or name, so a screen reader reads nothing.", "Buttons/links ka koi naam nahi hai.",
+    "p_name": ("product bug", "Buttons or links have no text or name, so a screen reader reads nothing.", "",
                ["An icon-only button without aria-label"], "Frontend", "Medium", "Every button and link has a text or aria-label"),
-    "p_title": ("product bug", "The page has no title, so the browser tab and search results show nothing useful.", "Page ka title nahi hai.", ["Missing or empty <title>"], "Frontend", "Low", "A meaningful page title"),
-    "p_lang": ("product bug", "The page does not declare its language, so screen readers may read it in the wrong voice.", "Page ki language declare nahi hai.", ["Missing lang on <html>"], "Frontend", "Low", "<html lang=…> is set"),
-    "p_slow": ("flaky", "The page is slow to load.", "Page load hone mein bahut time leti hai.", ["Large scripts or images", "A slow API call during load", "A cold start"], "Frontend / Backend", "Low", f"The page loads in under {SLOW_MS // 1000} seconds"),
-    "p_console": ("product bug", "The browser reported errors in the console while the page loaded.", "Page load par browser console mein errors aaye.", ["A script failed to run", "A call to an API or file failed"], "Frontend", "Medium", "No errors in the browser console"),
+    "p_title": ("product bug", "The page has no title, so the browser tab and search results show nothing useful.", "", ["Missing or empty <title>"], "Frontend", "Low", "A meaningful page title"),
+    "p_lang": ("product bug", "The page does not declare its language, so screen readers may read it in the wrong voice.", "", ["Missing lang on <html>"], "Frontend", "Low", "<html lang=…> is set"),
+    "p_slow": ("flaky", "The page is slow to load.", "", ["Large scripts or images", "A slow API call during load", "A cold start"], "Frontend / Backend", "Low", f"The page loads in under {SLOW_MS // 1000} seconds"),
+    "p_console": ("product bug", "The browser reported errors in the console while the page loaded.", "", ["A script failed to run", "A call to an API or file failed"], "Frontend", "Medium", "No errors in the browser console"),
 }
 
 
@@ -46,7 +46,7 @@ def _card(key, path, detail, name=""):
              "p_console": [f"Open {path} after signing in", "Open the browser developer tools > Console", "Look for red errors"]}.get(key, [f"Open {path} after signing in", "Inspect the page (developer tools > Accessibility, or a screen reader)", detail])
     where = {"tab": name or path, "feature": "page quality", "endpoint": path}
     copy = "\n".join([f"[P2] {en}", f"Class: {klass}   Owner: {owner}   Severity: {sev}", f"Where: page {path}", f"What: {detail}", "Likely causes: " + "; ".join(causes[:2]), "Steps: " + "  ".join(f"{i}) {s}" for i, s in enumerate(steps, 1))])
-    return {"key": key, "class": klass, "tester": en + " " + detail, "tester_hi": hi, "causes": causes, "owner": owner, "severity": sev, "where": where,
+    return {"key": key, "class": klass, "tester": en + " " + detail, "causes": causes, "owner": owner, "severity": sev, "where": where,
             "developer": {"http": None, "ms": None, "path": path, "detail": detail, "response": "", "method": "OPEN", "body": ""}, "copy": copy, "steps": steps, "expected": exp, "actual": detail}
 
 

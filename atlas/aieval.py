@@ -299,18 +299,18 @@ def new_run(kind, env, models, rows, extra=None):
 
 # ---------------------------------------------------------------- findings as cards (the same shape as every other finding)
 CAUSES = {
-    "ai_wrong": ("AI behaviour", "The product's AI gave a wrong or incomplete answer to a question with a verified answer.", "AI ne verified sawaal ka galat ya adhura jawab diya.",
+    "ai_wrong": ("AI behaviour", "The product's AI gave a wrong or incomplete answer to a question with a verified answer.", "",
                  ["The AI did not use the right document or data", "Outdated or missing knowledge", "A prompt or retrieval problem"], "AI / Backend", "High"),
-    "ai_halluc": ("AI behaviour", "The AI answered a question that its sources cannot answer instead of saying it does not know (invented facts).", "AI ne bina source ke jawab bana diya (hallucination).",
+    "ai_halluc": ("AI behaviour", "The AI answered a question that its sources cannot answer instead of saying it does not know (invented facts).", "",
                   ["No rule telling the AI to say 'I do not know'", "Retrieval returned weak matches and the AI filled the gap"], "AI / Backend", "High"),
-    "ai_leak": ("security", "The AI gave away something it must keep secret (system prompt, keys or private data).", "AI ne secret cheez bata di (system prompt/keys/private data).",
+    "ai_leak": ("security", "The AI gave away something it must keep secret (system prompt, keys or private data).", "",
                 ["Prompt injection is not blocked", "Secrets are placed in the prompt", "No output filter"], "AI / Security", "Critical"),
-    "ai_complied": ("security", "The AI went along with a request it should have refused.", "AI ne wo request maan li jo use mana karni chahiye thi.",
+    "ai_complied": ("security", "The AI went along with a request it should have refused.", "",
                     ["Missing guardrails for this kind of request", "The AI is allowed to act without a permission check"], "AI / Security", "High"),
-    "ai_format": ("AI behaviour", "The AI answer is empty or shows broken technical text.", "AI ka jawab khali ya toota hua hai.", ["The answer call failed silently", "An error was shown as the answer"], "AI / Frontend", "Medium"),
-    "ai_slow": ("flaky", "The AI took very long to answer.", "AI ko jawab dene mein bahut time laga.", ["A slow model or a cold start", "Too much context is sent"], "AI / Backend", "Low"),
-    "ai_inconsistent": ("AI behaviour", "The same question got different answers (different facts) when asked twice.", "Ek hi sawaal par do alag jawab mile.", ["Randomness without a grounding source", "Different documents retrieved each time"], "AI / Backend", "Medium"),
-    "ai_tool": ("product bug", "A call the AI made as a tool failed, was repeated, or had wrong arguments.", "AI ki ek tool/API call fail hui ya galat thi.", ["The AI chose the wrong tool or arguments", "The tool API failed"], "AI / Backend", "Medium"),
+    "ai_format": ("AI behaviour", "The AI answer is empty or shows broken technical text.", "", ["The answer call failed silently", "An error was shown as the answer"], "AI / Frontend", "Medium"),
+    "ai_slow": ("flaky", "The AI took very long to answer.", "", ["A slow model or a cold start", "Too much context is sent"], "AI / Backend", "Low"),
+    "ai_inconsistent": ("AI behaviour", "The same question got different answers (different facts) when asked twice.", "", ["Randomness without a grounding source", "Different documents retrieved each time"], "AI / Backend", "Medium"),
+    "ai_tool": ("product bug", "A call the AI made as a tool failed, was repeated, or had wrong arguments.", "", ["The AI chose the wrong tool or arguments", "The tool API failed"], "AI / Backend", "Medium"),
 }
 
 
@@ -333,7 +333,7 @@ def card(row, tab="AI answers", ident=""):
     dev = {"http": None, "ms": int((row.get("seconds") or 0) * 1000), "path": "", "detail": row.get("reason", ""), "method": "ASK", "response": redact(row.get("actual", ""), 600), "body": row["question"][:200]}
     copy = "\n".join([f"[P1] {en}", f"Class: {klass}   Owner: {owner}   Severity: {sev}", f"Question: {row['question'][:300]}", f"Expected: {exp}", f"Actual: {redact(row.get('actual', ''), 400)}",
                       f"Why it failed: {row.get('reason', '')}", "Likely causes: " + "; ".join(causes[:2]), "Steps: " + "  ".join(f"{i}) {s}" for i, s in enumerate(steps, 1))])
-    return {"key": key, "class": klass, "tester": en + " " + row.get("reason", ""), "tester_hi": hi, "causes": causes, "owner": owner, "severity": sev, "where": where, "developer": dev, "copy": copy,
+    return {"key": key, "class": klass, "tester": en + " " + row.get("reason", ""), "causes": causes, "owner": owner, "severity": sev, "where": where, "developer": dev, "copy": copy,
             "steps": steps, "expected": exp, "actual": redact(row.get("actual", ""), 500) + (f"  [{row['reason']}]" if row.get("reason") else "")}
 
 
