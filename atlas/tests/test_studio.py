@@ -1048,6 +1048,8 @@ def test_atlas_asks_who_provides_the_inputs_before_it_makes_or_uploads_anything(
         up["n"] += 1
         if up["n"] == 1:
             return {"cmd": "in_own"}
+        if up["n"] == 4:
+            return {"cmd": "opt_0"}                                    # "Go ahead" on the check-the-files card
         (tmp_path / "uploads" / f"real{up['n']}.x").write_bytes(b"real")
         return {"cmd": "file", "path": str(tmp_path / "uploads" / f"real{up['n']}.x")}
     monkeypatch.setattr(studio, "_wait", wait_own)
@@ -1204,3 +1206,79 @@ def test_a_remembered_password_is_kept_in_the_ignored_env_file_and_a_project_wit
     said.clear()
     studio.submit_access(cid, {"url": "https://my-site.example.com", "email": "a@b.c", "password": "x"})
     assert any(k == "upload" for k, _t in said)
+
+
+def test_files_are_never_chosen_silently_back_and_confirm_work_and_a_dropped_file_answers_the_question(tmp_path, monkeypatch):
+    import types
+    import studio
+    cid = "f1"
+    (tmp_path / cid / "uploads").mkdir(parents=True)
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path / c, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test", "envs": []}, usage_paths=lambda d: [],
+                                       resolve_inputs=lambda c, pi, g: [{"name": k, **v} for k, v in g.items()])
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid_, text="", kind="text", **k: said.append((kind, text, k)))
+    up = tmp_path / cid / "uploads"
+    for n in ("boq.xlsx", "spec.pdf", "dwg1.dwg", "dwg2.dwg"):
+        (up / n).write_bytes(b"x")
+    # 1. a file given earlier for the BOQ slot is NOT used for the Specification slot, and is only offered, never used on its own
+    tf = tmp_path / cid / "testfiles" / "boq-file"
+    tf.mkdir(parents=True)
+    (tf / "BOQ_ELV.xlsx").write_bytes(b"b")
+    answers = iter([{"cmd": "file", "path": str(up / "spec.pdf"), "paths": [str(up / "spec.pdf")]}])
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: next(answers))
+    got = studio.ask_file(cid, "Specification file", "docx", ".docx,.xlsx,.pdf", False, (3, 3), can_back=True)
+    card = next(x for x in said if x[0] == "need_file")
+    assert got == [str(up / "spec.pdf")] and not any("Use BOQ_ELV" in b["label"] for b in card[2]["buttons"]) and "← Back" in card[2]["buttons"][0]["label"], [b["label"] for b in card[2]["buttons"]]
+    said.clear()
+    answers = iter([{"cmd": "opt_0"}])
+    assert studio.ask_file(cid, "BOQ file", "csv", ".csv,.xlsx", False, (2, 3)) == [str(tf / "BOQ_ELV.xlsx")]
+    assert any("Use BOQ_ELV.xlsx (given earlier)" in b["label"] for b in said[-1][2]["buttons"]), "offered on a button, the tester decides"
+    # 2. Back
+    answers = iter([{"cmd": "back"}])
+    assert studio.ask_file(cid, "BOQ file", "csv", ".csv", False, (2, 3), can_back=True) is studio.BACK
+    # 3. 'that was wrong': asks again and offers nothing from before
+    answers = iter([{"cmd": "again"}, {"cmd": "file", "path": str(up / "boq.xlsx"), "paths": [str(up / "boq.xlsx")]}])
+    said.clear()
+    assert studio.ask_file(cid, "BOQ file", "csv", ".csv,.xlsx", False) == [str(up / "boq.xlsx")]
+    assert len([x for x in said if x[0] == "need_file"]) == 2 and not any("given earlier" in b["label"] for b in [b for x in said[1:] if x[0] == "need_file" for b in x[2]["buttons"]])
+    # 4. the whole own-files flow: back to the first file, then confirm card, change one file, go ahead
+    monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/t/1", "stages": []}, {}))
+    slots = [{"name": "file0", "label": "Drawing files", "kind": "file", "format": "dxf", "accept": ".dxf,.dwg,.pdf", "mode": "auto"},
+             {"name": "file1", "label": "BOQ file", "kind": "file", "format": "csv", "accept": ".csv,.xlsx", "mode": "auto"}]
+    monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": slots})
+    seen = {}
+    monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.update(ins={i["name"]: i for i in a[4]}) or {"runs": [], "findings": [], "notes": []})
+    monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
+    monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": True} for p in (verify or [])] if verify else [])
+    studio.state(cid)["workflow_target"] = "/t/1"
+    script = iter([{"cmd": "in_own"}, {"cmd": "file", "path": str(up / "dwg1.dwg"), "paths": [str(up / "dwg1.dwg")]}, {"cmd": "back"},
+                   {"cmd": "file", "path": str(up / "dwg2.dwg"), "paths": [str(up / "dwg2.dwg")]}, {"cmd": "file", "path": str(up / "boq.xlsx"), "paths": [str(up / "boq.xlsx")]},
+                   {"cmd": "opt_1"}, {"cmd": "file", "path": str(up / "dwg1.dwg"), "paths": [str(up / "dwg1.dwg")]}, {"cmd": "opt_0"}])
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: next(script))
+    said.clear()
+    assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": "https://x.test"}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed"
+    assert seen["ins"]["file0"]["files"] == ["dwg1.dwg"] and seen["ins"]["file1"]["files"] == ["boq.xlsx"], "the changed drawing, the BOQ, nothing else"
+    check = [x for x in said if x[0] == "card" and x[2].get("title", "").startswith("Check the files")]
+    assert len(check) == 2 and any("Nothing has been uploaded yet" in l for l in check[0][2]["lines"]) and any("Drawing files: dwg2.dwg" in l for l in check[0][2]["lines"])
+    # 5. cancel: nothing at all is sent
+    studio.state(cid).pop("input_mode", None)
+    seen.clear()
+    script = iter([{"cmd": "in_own"}, {"cmd": "file", "path": str(up / "dwg1.dwg"), "paths": [str(up / "dwg1.dwg")]}, {"cmd": "file", "path": str(up / "boq.xlsx"), "paths": [str(up / "boq.xlsx")]}, {"cmd": "opt_3"}])
+    res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": "https://x.test"}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
+    assert res["status"] == "skipped" and "cancelled" in res["summary"] and not seen
+    # 6. a file dropped (as a document) while Atlas waits for one is the answer; a typed 'wrong' re-asks
+    s = studio.state(cid)
+    q = __import__("queue").Queue()
+    studio.CMDS[cid] = q
+    studio.CTL[cid] = {"ids": [], "go": __import__("threading").Event()}
+    s["run"]["state"] = "running"
+    s["waiting_file"] = {"label": "Specification file"}
+    monkeypatch.setattr(studio, "live", lambda c: True)
+    studio.handle(cid, {"type": "docs", "files": ["SPECS_ELV.pdf"], "kind": "other"})
+    got = q.get_nowait()
+    assert got["cmd"] == "file" and got["path"].endswith("SPECS_ELV.pdf") and not studio.docs_of(cid), "not added as a document"
+    studio.handle(cid, {"type": "text", "text": "you did it wrong i will provide specification file too"})
+    assert q.get_nowait()["cmd"] == "again"
+    studio.handle(cid, {"type": "text", "text": "hmm ok"})
+    assert q.empty() and "waiting for your file" in said[-1][1]
+    studio.CMDS.pop(cid); studio.CTL.pop(cid)
