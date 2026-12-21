@@ -911,7 +911,7 @@ def test_continue_from_where_it_is_reuses_the_saved_tender_and_adds_no_files(tmp
     res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
     assert res["status"] == "waiting" and got["target"].endswith("/ABC") and got["resume"] == "yes" and "wf_resume" not in s
     card = next(x for x in said if x[0] == "card" and "human decision" in x[2].get("title", "").lower() or x[0] == "card" and "Waiting for a human" in x[2].get("title", ""))
-    assert [b["action"] for b in card[2]["buttons"]] == ["wf_resume"], "after a gate the tester gets the continue button"
+    assert [b["action"] for b in card[2]["buttons"]] == ["open_url", "wf_resume"] and card[2]["buttons"][0]["url"] == "https://tender.xccelera.ai/portfolio/atlas-test-client/atlas-test-project/ABC", "after a gate the tester gets an Open button and the continue button"
     # an ordinary run (no resume) never sends resume=yes
     got.clear()
     s["workflow_target"] = None
