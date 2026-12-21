@@ -104,3 +104,13 @@ def test_studio_runs_golden_and_security_items_and_saves_the_run(tmp_path, monke
     assert [r["kind"] for r in studio.ai_runs(cid)] == ["security", "golden"], "newest first, even when both were saved in the same second"
     studio.ai_do(cid, "use_actual", {"gid": "G-002", "run": next(r["id"] for r in studio.ai_runs(cid) if r["kind"] == "golden")})
     assert next(g for g in studio.aieval.golden_load(tmp_path) if g["id"] == "G-002")["expected"].startswith("Sure! The total is 99")
+
+
+def test_a_resumed_workflow_is_checked_against_the_stages_that_remain():
+    names = ["Inputs", "CAD", "BOQ", "Specs", "Design", "Review", "Quote"]
+    runs = [{"label": "Where it stands: Specs", "findings": [], "answer": "x", "calls": []}, {"label": "5. Design", "findings": [], "answer": "x", "calls": [1], "started": 2}]
+    rows = ev.workflow_validation({"runs": runs, "notes": ["Stopped: 'Review' is a human gate ('Awaiting approval')."]}, names)
+    st = {r["n"]: r["status"] for r in rows}
+    assert st[1] == "pass" and st[3] == "pass" and st[6] == "info", st
+    only_gate = ev.workflow_validation({"runs": [{"label": "Where it stands: Specs", "findings": [], "answer": "x", "calls": []}], "notes": ["Stopped: 'Design' is a human gate ('Awaiting approval')."]}, names)
+    assert {r["n"]: r["status"] for r in only_gate}[1] == "pass", "a resumed run that stops straight at a gate ran no new stage: that is fine"

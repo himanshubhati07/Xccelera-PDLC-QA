@@ -249,6 +249,13 @@ def workflow_validation(bt, expected_stages=None):
     """The seven questions about an agent workflow, answered from one saved batch (runs = one per stage, notes = why it stopped)."""
     runs, notes = bt.get("runs", []), " ".join(bt.get("notes", []))
     labels = [re.sub(r"^\d+\.\s*", "", r.get("label", "")) for r in runs]
+    resumed = bool(labels) and labels[0].startswith("Where it stands: ")
+    if resumed:                                                                # a resumed run: it starts after the stage the page had reached
+        base = labels[0].split(": ", 1)[1].strip()
+        labels = labels[1:]
+        expected_stages = (expected_stages or [])
+        expected_stages = expected_stages[expected_stages.index(base) + 1:] if base in expected_stages else expected_stages
+        runs = runs[1:]
     allf = [f for r in runs for f in r.get("findings", [])]
     sym = {f.get("symptom") for f in allf}
     rows = []
@@ -256,7 +263,7 @@ def workflow_validation(bt, expected_stages=None):
     def add(i, check, ok, detail, info=False):
         rows.append({"n": i, "check": check, "status": "info" if info else ("pass" if ok else "fail"), "detail": detail})
     exp = expected_stages or []
-    add(1, "The right stages ran, in order", not exp or labels == exp[:len(labels)] and len(labels) >= 1, f"ran: {' → '.join(labels) or 'nothing'}" + (f" (expected from the first: {' → '.join(exp[:len(labels)])})" if exp and labels != exp[:len(labels)] else ""))
+    add(1, "The right stages ran, in order", not exp or labels == exp[:len(labels)] and (len(labels) >= 1 or resumed), f"ran: {' → '.join(labels) or 'nothing'}" + (f" (expected from the first: {' → '.join(exp[:len(labels)])})" if exp and labels != exp[:len(labels)] else ""))
     add(2, "The first stage received the right input", not ({"agent_input_rejected", "agent_mismatch"} & sym), "the page accepted the files and read them as supplied" if not ({"agent_input_rejected", "agent_mismatch"} & sym) else
         "; ".join(f["detail"] for f in allf if f.get("symptom") in ("agent_input_rejected", "agent_mismatch"))[:300])
     empty = [r["label"] for r in runs if not (r.get("answer") or "").strip() and not r.get("calls")]
