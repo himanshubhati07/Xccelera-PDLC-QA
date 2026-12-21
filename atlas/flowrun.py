@@ -113,6 +113,17 @@ def heal(page, target, field=False):
             cands += page.locator("input:visible,textarea:visible,select:visible").evaluate_all("els => els.map(e => e.placeholder || e.getAttribute('aria-label') || e.name || '')")
     except Exception:
         return None
+    if not field:
+        try:        # the main button of an open dialog often changes its words ("Create and open" -> "Create anyway"): the same first word and the same kind of action is the same button
+            first = t.split()[0] if t.split() else ""
+            dlg = page.evaluate("""() => { const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+                const d = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]')].filter(vis).pop();
+                return d ? [...d.querySelectorAll('button,[role=button]')].filter(vis).map(e => (e.innerText || '').trim()).filter(Boolean) : []; }""")
+            same = [c for c in dlg if len(first) >= 3 and _norm(c).split()[:1] == [first] and _kinds(c) == _kinds(str(target)) and _norm(c) != t]
+            if len(same) == 1:
+                return same[0]
+        except Exception:                                              # noqa: BLE001
+            pass
     best, score = None, 0.0
     for c in {x.strip() for x in cands if x and 2 < len(x.strip()) <= 80}:
         n = _norm(c)
@@ -359,10 +370,15 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             who = " (Atlas pressed it after you said so)"
         elif WRITE.search(label) and not (hooks or {}).get("allow_write"):
             return "skipped", f"'{tgt}' writes data and test data is not allowed (read-only)"
+        in_dialog = False
+        try:
+            in_dialog = bool(loc.evaluate("e => !!e.closest('[role=dialog],[role=alertdialog],dialog,[aria-modal=true]')"))
+        except Exception:                                              # noqa: BLE001
+            pass
         loc.click(timeout=6000)
         page.wait_for_timeout(900)
         extra = ""
-        if WRITE.search(label) and (hooks or {}).get("allow_write"):
+        if in_dialog and WRITE.search(label) and (hooks or {}).get("allow_write"):          # only a Create/Save INSIDE a form, never the button that opens the form
             extra = complete_invalid(page, loc)
         try:
             page.wait_for_load_state("networkidle", timeout=5000)

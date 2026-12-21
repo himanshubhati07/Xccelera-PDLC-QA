@@ -983,3 +983,41 @@ def test_a_typed_message_shows_a_thinking_banner_while_it_is_answered(tmp_path, 
     studio._route_scoped(cid, "hi")
     assert seen["op"]["title"] == "Reading your message" and "5 to 20 seconds" in seen["op"]["detail"] and not seen["op"].get("ended")
     assert studio.state(cid)["op"]["ended"], "the banner ends when the answer is there"
+
+
+def test_the_button_that_opens_a_form_is_pressed_once_only_the_create_inside_it_is_completed():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    html = """<button id=open onclick="document.getElementById('d').style.display='block';window.opened=(window.opened||0)+1">New tender</button>
+    <div id=d role=dialog aria-modal=true style="display:none;position:fixed;top:20px;left:20px;background:#fff"><label>Name <input id=n></label>
+      <label><input type=checkbox id=s0> CCTV</label><div role=alert>Systems (choose at least one)</div><button id=go onclick="window.created=document.getElementById('s0').checked">Create and open</button></div>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        st = {"do": "click", "target": "New tender"}
+        status, detail = flowrun.do_step(pg, "http://x.test", st, hooks={"allow_write": True})
+        assert status == "passed" and "pressed it again" not in detail and pg.evaluate("window.opened") == 1 and not pg.locator("#s0").is_checked(), detail
+        status, detail = flowrun.do_step(pg, "http://x.test", {"do": "click", "target": "Create and open"}, hooks={"allow_write": True})
+        assert "ticked the first option" in detail and pg.evaluate("window.created") is True, detail
+        b.close()
+
+
+def test_test_records_get_a_fresh_name_and_a_renamed_main_button_is_still_found():
+    import flowrun
+    import studio
+    steps = [{"do": "fill", "target": "Client", "value": "ATLAS-TEST Client"}, {"do": "fill", "target": "Tender name", "value": "ATLAS-TEST Tender"}, {"do": "fill", "target": "Reference (optional)", "value": "ATLAS-REF-1"},
+             {"do": "click", "target": "Create and open"}, {"do": "expect_text", "value": "ATLAS-TEST Tender"}, {"do": "expect_text", "value": "Home"}]
+    out = studio.unique_names(steps, "1219-1130")
+    assert [x["value"] for x in out if x["do"] != "click"] == ["ATLAS-TEST Client", "ATLAS-TEST Tender 1219-1130", "ATLAS-REF-1", "ATLAS-TEST Tender 1219-1130", "Home"], "client/project stay shared, the tender name is new, the check follows it"
+    from playwright.sync_api import sync_playwright
+    html = """<div role=dialog aria-modal=true style="position:fixed;top:10px;left:10px;background:#fff"><button>Cancel</button><button id=go>Create anyway</button></div>"""
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content(html)
+        loc, how = flowrun._find(pg, "Create and open", {"allow_write": True})
+        assert loc.evaluate("e => e.id") == "go" and "Create anyway" in how
+        pg.set_content("<div role=dialog aria-modal=true><button>Cancel</button><button id=del>Delete anyway</button></div>")
+        assert flowrun._find(pg, "Create and open", {})[0] is None, "a different kind of action is never swapped in"
+        b.close()

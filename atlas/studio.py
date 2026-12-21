@@ -1441,6 +1441,20 @@ def _remember_end_page(cid, item, url, base):
     save(cid)
 
 
+def unique_names(steps, tag=None):
+    """A test record gets a name nobody used before (the site warns about duplicates and changes its button). Text typed for a name/title/reference, and the check that looks for it, get the same suffix."""
+    tag = tag or time.strftime("%m%d-%H%M")
+    old = {str(x.get("value")) for x in steps if x.get("do") == "fill" and "ATLAS-TEST" in str(x.get("value") or "") and re.search(r"name|title|reference|ref\b", str(x.get("target") or ""), re.I)
+           and not re.search(r"client|project|company|vendor", str(x.get("target") or ""), re.I)}
+    out = []
+    for x in steps:
+        v = str(x.get("value") or "")
+        if v in old and x.get("do") in ("fill", "expect_text"):
+            x = {**x, "value": f"{v} {tag}"}
+        out.append(x)
+    return out
+
+
 def create_test_tender(cid, ctx, progress=None):
     """Make a test record the way the tester would: run the scenario that creates one (it already knows how to fill the form, choose or type a new client, tick a system...)
     and take the page it ends on. Needs the tester's yes to create test records. Returns the page path, or ''."""
@@ -1464,7 +1478,7 @@ def create_test_tender(cid, ctx, progress=None):
             if not discover.ui_login(page, base, ctx["email"], ctx["pw"]):
                 return ""
             hooks = _hooks(cid)
-            r = flowrun.run_flow(page, base, td_vars(item["steps"], td_values(cid)), progress, getattr(progress, "shot", None), hooks)
+            r = flowrun.run_flow(page, base, unique_names(td_vars(item["steps"], td_values(cid))), progress, getattr(progress, "shot", None), hooks)
             if not r["ok"]:
                 bad = next((x for x in r["steps"] if x["status"] == "failed"), None)
                 say(cid, "The scenario that creates a tender did not finish, so I could not make a test tender" + (f": step {bad['n']} ({bad['do']} {bad.get('target') or bad.get('value') or ''}) failed: {bad['detail'][:160]}" if bad else "."), "text")
