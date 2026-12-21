@@ -41,6 +41,7 @@
   function chipsNow() {
     const r = S.run || {}, st = r.state, live = ["running", "paused", "paused_by_user"].includes(st);
     if (PID === HOME) return [{l: "Create a new project", fill: "Create a project called "}];
+    if (S.resume && !live) return [{l: "✅ I approved it: continue from where it is", ev: {type: "action", action: "wf_resume"}, strong: true}, {l: "Run the workflow again from the start", ev: {type: "text", text: "run the workflow"}}];
     if (live) return [st === "paused_by_user" ? {l: "▶ Resume", ev: {type: "action", action: "resume"}} : {l: "⏸ Pause", ev: {type: "action", action: "pause"}}, {l: "■ Stop", ev: {type: "action", action: "stop"}, confirm: "Stop this run? The results so far are saved."}, {l: "What is it doing?", ev: {type: "text", text: "what are you doing right now?"}}];
     if (!(S.suite > 0)) return [{l: "Explore the site and build my test suite", ev: {type: "action", action: "build"}}, {l: "📎 Add documents", docs: true}];
     return [{l: "Start testing everything", ev: {type: "action", action: "run"}}, {l: "Is anything new on the site?", ev: {type: "action", action: "check_changes"}}, {l: "Run the workflow", ev: {type: "text", text: "run the workflow"}},
@@ -51,7 +52,7 @@
     if (!box) return;
     const cs = chipsNow();
     window.__chips = cs;
-    box.innerHTML = cs.map((c, i) => `<button class="gchip" data-chip="${i}">${esc(c.l)}</button>`).join("");
+    box.innerHTML = cs.map((c, i) => `<button class="gchip${c.strong ? " strong" : ""}" data-chip="${i}">${esc(c.l)}</button>`).join("");
   }
   function runChip(c) {
     if (c.confirm && !confirm(c.confirm)) return;
@@ -146,6 +147,7 @@
   window.msgHtml = function (m, live) {
     if ((m.kind === "text" || !m.kind) && m.who !== "user" && !(m.buttons || []).length) return `<div class="gtext">${md(m.text)}</div>`;
     if (m.kind === "text" && m.who === "user") return `<div class="gme">${esc(m.text)}</div>`;
+    if (S.resume && (m.buttons || []).some(b => b.action === "wf_resume")) live = true;           // the continue button stays usable while the workflow waits for the tester
     return baseMsgHtml(m, live);
   };
 

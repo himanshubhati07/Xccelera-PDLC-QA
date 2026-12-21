@@ -99,6 +99,7 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 #opbar{margin:8px 18px 0;max-width:744px;align-self:center;width:calc(100% - 36px)}
 @media(max-width:900px){.glive.open{position:absolute;right:0;top:0;bottom:0;width:min(400px,92%);z-index:25;box-shadow:-8px 0 30px #0f172a30}}
 .liveage{font-size:12px;font-weight:600;color:#16a34a;margin-left:8px}.liveage.slow{color:#d97706}.liveage.stale{color:#dc2626}
+.gchip.strong{background:#16a34a;border-color:#16a34a;color:#fff;font-weight:700}.gchip.strong:hover{background:#15803d;color:#fff}
 /* projects */
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .pcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}.pcard:hover{border-color:var(--acc2);box-shadow:0 2px 10px #0f172a14}
@@ -216,7 +217,7 @@ async function poll(){if(VIEW!=="chat")return;const pid=PID;
   try{const v=await api(`/api/studio/chat?id=${encodeURIComponent(pid)}&since=${S.since}`);if(pid!==PID)return;S.run=v.run||{};S.op=v.op;S.skew=(v.now||Date.now()/1000)-Date.now()/1000;drawOp();
     if(v.total<S.since){S.msgs=[];S.since=0;return poll()}                  // the server has fewer messages than this page has seen: start again from the beginning
     if(v.msgs.length){S.msgs=S.msgs.concat(v.msgs);S.since=v.total}
-    S.suite=v.suite;const gai=$("#gai");if(gai)gai.textContent=v.ai.available?`AI ${v.ai.calls}${v.ai.limit?"/"+v.ai.limit:""} calls`:"AI not available";
+    S.suite=v.suite;S.resume=!!v.resume;const gai=$("#gai");if(gai)gai.textContent=v.ai.available?`AI ${v.ai.calls}${v.ai.limit?"/"+v.ai.limit:""} calls`:"AI not available";
     $("#aiuse").textContent=v.ai.available?`AI: ${v.ai.calls}${v.ai.limit?" of "+v.ai.limit:""} calls · ${(v.ai.tokens_in/1000).toFixed(0)}k in / ${(v.ai.tokens_out/1000).toFixed(1)}k out`:"AI part not available on this computer";
     if(pid!==HOME){const j=await api(`/api/job?id=${encodeURIComponent(pid)}&since=${S.jobSince}`);if(j.events){j.events.forEach(e=>{const l=feedLine(e);if(l)S.feed.push(l)});if(j.total!==undefined)S.jobSince=j.total}drawLive(j)}else drawLive(null);
     if(v.msgs.length)drawChat()}catch(e){}}

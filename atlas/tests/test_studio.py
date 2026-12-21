@@ -1350,3 +1350,19 @@ def test_links_in_every_card_line_are_clickable_including_old_path_only_lines():
     src = open(__import__("pathlib").Path(__import__("studio").__file__).parent / "ui" / "index.html", encoding="utf-8").read()
     assert "const lk=s=>" in src and src.count("${lk(l)}") >= 2, "card and 'now' lines go through the link maker"
     assert "(?:Tender|Tender page|Page|Open|Link|Address)" in src and 'target="_blank" rel="noopener"' in src
+
+
+def test_the_continue_button_stays_usable_while_a_workflow_waits_for_the_tester(tmp_path):
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
+    s = studio.state(cid)
+    s["run"] = {"state": "done", "results": [{"item": "w", "title": "W", "status": "waiting"}]}
+    assert studio.view(cid)["resume"] is True
+    s["run"] = {"state": "done", "results": [{"item": "w", "title": "W", "status": "passed"}]}
+    assert studio.view(cid)["resume"] is False
+    s["pending_resume"] = True
+    assert studio.view(cid)["resume"] is True
+    chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
+    assert 'b.action === "wf_resume"' in chat and "S.resume && !live" in chat and "strong: true" in chat, "an old card's button and a chip both stay active"

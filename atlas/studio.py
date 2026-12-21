@@ -1694,6 +1694,7 @@ def _exec_workflow(cid, item, ctx, progress):
     s = state(cid)
     ctx["entry"] = e
     target = None
+    s["pending_resume"] = False
     resume = bool(s.pop("wf_resume", False))
     saved = s.get("workflow_target")
     if resume:
@@ -1804,6 +1805,7 @@ def _exec_workflow(cid, item, ctx, progress):
         res["summary"] += f" · workflow checks: {sum(v['status'] == 'pass' for v in val)} of {len(val)} passed" + (f" (failed: {', '.join(bad)})" if bad else "")
         if any("human gate" in n.lower() for n in bt.get("notes", [])) and res["status"] == "passed":
             res["status"] = "waiting"                                  # not finished and not passed: it is waiting for a person
+            s["pending_resume"] = True                                 # the continue button stays usable (chat chips and the card) until it is pressed
             res["summary"] = f"NOT FINISHED: stopped at a human decision after {len(bt.get('runs', []))} of {len(e.get('stages') or []) or '?'} stages. It is waiting for you. " + res["summary"]
         if any("human gate" in n.lower() for n in bt.get("notes", [])):
             link = ctx["c"]["url"].rstrip("/") + target
@@ -3335,7 +3337,7 @@ def view(cid, since=0):
     elif not state(cid)["msgs"]:
         handle(cid, {"type": "hello"})
     s = state(cid)
-    return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total", "started")}, "suite": len(s["suite"]),
+    return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total", "started")}, "suite": len(s["suite"]), "resume": bool(s.get("pending_resume")) or any(r.get("status") == "waiting" for r in (s["run"].get("results") or [])),
             "ai": {"available": brain.available(), **(brain.USAGE if cid == HOME else ai_usage(cid))}, "op": s.get("op"), "now": time.time()}
 
 
