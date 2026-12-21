@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
+import pageread
 from core import DATA, host_of, load_json, norm_path, redact, save_json
 from testgen import LEAK
 
@@ -447,6 +448,32 @@ def offer_blocked_inputs(page, ask, wait_ms=60000):
     return f"The product did not count the first stage's input ({redact(said, 120)}). At your choice Atlas pressed “{labels[pick]}”."
 
 
+QUIET_S, MAX_READS, READ_EVERY_S = 45, 3, 60      # a stage that shows no change for QUIET_S seconds is read by the AI (at most MAX_READS times, READ_EVERY_S apart)
+GATE_RX = re.compile(r"\bgate\b|approve|sign.?off|awaiting approval", re.I)
+
+
+GATE_PICKS = (re.compile(r"\bgate\s*[a-z0-9]\b", re.I), re.compile(r"\b(approve|sign.?off)\b", re.I), re.compile(r"awaiting approval|needs (your )?approval", re.I))
+
+
+def gate_text(page):
+    """Scroll the approval part of the page into view (the live picture then shows it) and return what the page says about it, in one short sentence.
+    The gate's own section is preferred over the stage strip at the top, which only names the state."""
+    try:
+        for rx in GATE_PICKS:
+            hit = page.get_by_text(rx)
+            for i in range(min(hit.count(), 12)):
+                el = hit.nth(i)
+                if not el.is_visible() or el.evaluate("e => !!e.closest('[data-atlas-stepper],ol,nav,header')"):
+                    continue
+                el.scroll_into_view_if_needed(timeout=3000)
+                page.wait_for_timeout(500)
+                box = el.evaluate("e => { const c = e.closest('section,article,[class*=card],[class*=gate],div'); return (c ? c.innerText : e.innerText) }")
+                return "The page says: \u201c" + re.sub(r"\s+", " ", redact(box or "", 240)).strip() + "\u201d."
+    except Exception:                                                  # noqa: BLE001
+        pass
+    return "It needs a decision from a person."
+
+
 def norm_target(base, value):
     """The page address as a path: accepts /tenders/1, tenders/1, https://site/tenders/1 and site/tenders/1?x=2. Returns '' when it cannot be a page of this site."""
     v = (value or "").strip().strip("\"'")
@@ -638,7 +665,8 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 t_start, c_start, usage_before = time.time(), len(calls), snapshot_usage(ctx, base, usage_paths)
                 before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
                 btn_loc.click(timeout=8000)
-                done, failed, state, ran = False, False, None, False
+                done, failed, state, ran, gate, read_note = False, False, None, False, "", ""
+                sig_prev, last_change, reads, last_read = None, time.time(), 0, 0.0
                 while time.time() - t_start < wait_s:
                     page.wait_for_timeout(2000)
                     cur = stepper_info(page)
@@ -670,17 +698,44 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                         if FAILED.search(state["state"]):
                             failed = True
                             break
+                        if NEEDS_HUMAN.search(state["state"] or ""):          # the stage is waiting for a PERSON (approval, sign-off): do not wait for it to finish by itself
+                            gate = gate_text(page)
+                            break
+                        # nothing changed for a while: read the page like a person and let the answer decide (the words above only catch the usual cases)
+                        now = time.time()
+                        sig = (len(calls), state["state"], state["summary"])
+                        if sig != sig_prev:
+                            sig_prev, last_change = sig, now
+                        if now - last_change >= QUIET_S and reads < MAX_READS and now - last_read >= READ_EVERY_S:
+                            reads, last_read = reads + 1, now
+                            progress(f"Stage {nxt + 1}: {names[nxt]} - quiet for {int(now - last_change)} s, reading the page to see what it is waiting for")
+                            try:
+                                import brain as _brain
+                                verdict = pageread.read(page, _brain, f"stage '{names[nxt]}' of a staged workflow; Atlas pressed its button and is waiting for the stage to finish", [(x["name"], x["state"]) for x in cur])
+                            except Exception:                                  # noqa: BLE001
+                                verdict = None
+                            if verdict:
+                                read_note = verdict["summary"]
+                                if verdict["state"] in ("needs_human", "needs_input"):
+                                    gate_text(page)                           # scrolls the decision into view for the live picture
+                                    gate = f"Reading the page: {verdict['summary']} {verdict['action_needed']}".strip() + (f" (the page's button: “{verdict['button']}”)" if verdict["button"] else "")
+                                    break
+                                if verdict["state"] == "error":
+                                    failed = True
+                                    break
                 extra = []
                 if failed:
-                    extra.append({"symptom": "agent_stage_failed", "detail": f"stage '{names[nxt]}' says '{state['state']}' {state['summary']}".strip(), "priority": "P1",
+                    extra.append({"symptom": "agent_stage_failed", "detail": (f"stage '{names[nxt]}' says '{state['state']}' {state['summary']}" + (f" · reading the page: {read_note}" if read_note else "")).strip(), "priority": "P1",
                                   "title": f"Stage failed: {names[nxt]}", "check": "AGENT", "http": 0})
-                if not done and not failed:
+                if gate is not None and gate != "":
+                    notes.append(f"Stopped: '{names[nxt]}' is a human gate ('{(state or {}).get('state', '')}'). {gate} Atlas never approves: decide it in the app, then press “I approved it: continue from where it is” in the chat.")
+                if not done and not failed and not gate:
                     extra.append({"symptom": "agent_timeout", "priority": "P2", "check": "AGENT", "http": 0, "title": f"'{names[nxt]}' did not finish in {int(wait_s)} s",
                                   "detail": f"last state: {(state or {}).get('state', 'unknown')}"})
                     if state and NEEDS_HUMAN.search(state["state"]):
                         notes.append(f"'{names[nxt]}' is waiting for a person ('{state['state']}'). Atlas never approves.")
                 close_stage(nxt, f"{nxt + 1}. {names[nxt]}", t_start, c_start, usage_before, f"{(state or {}).get('state', '?')} · {(state or {}).get('summary', '')}".strip(" ·"),
-                            before_lines, done or failed, extra)
+                            before_lines, done or failed or bool(gate), extra)
                 idx = nxt
                 if failed or not done:
                     break

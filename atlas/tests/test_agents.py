@@ -274,3 +274,51 @@ def test_a_page_that_did_not_count_the_input_hands_the_decision_to_the_tester():
         pg.set_content("<div>all good</div><button>Use it anyway</button>")
         assert agentrun.offer_blocked_inputs(pg, lambda q, o: 0, 2000) == "", "no 'not counted' message: no question"
         b.close()
+
+
+def test_a_stage_that_waits_for_an_approval_is_not_waited_on_the_gate_is_shown_and_never_pressed(site, found, tmp_path):
+    import time as _t
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    fake_site.STATE["flow_inputs"] = False
+    t0 = _t.time()
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1?gate=1", overwrite="yes"), [], 60, ["/api/usage"], True, lambda m: None, "t")
+    assert _t.time() - t0 < 45, "it must not sit out the whole 60 s wait for a stage that needs a person"
+    note = next(n for n in bt["notes"] if "human gate" in n)
+    assert "CAD extraction" in note and "GATE A" in note and "never approves" in note and "continue from where it is" in note, note
+    syms = {f["symptom"] for r in bt["runs"] for f in r["findings"]}
+    assert "agent_timeout" not in syms, "waiting for a person is not a timeout"
+    assert not any("approve" in c["path"] for r in bt["runs"] for c in r["calls"]), "Atlas never presses an approval"
+
+
+def test_a_quiet_stage_is_read_by_the_ai_and_the_answer_decides(site, found, tmp_path, monkeypatch):
+    """The stage says only 'Running' (no word like approval), but the page asks a person to confirm. The page reader notices, the run stops, nothing is pressed."""
+    import time as _t
+    import brain
+    wf = next(e for e in found["entries"] if e["kind"] == "workflow")
+    seen = {}
+    monkeypatch.setattr(agentrun, "QUIET_S", 3)
+    monkeypatch.setattr(agentrun, "READ_EVERY_S", 5)
+    monkeypatch.setattr(brain, "IMPL", lambda p, s: seen.setdefault("prompt", p) and '{"state": "needs_human", "summary": "The page asks you to confirm the quantity baseline.", "action_needed": "Press Confirm quantities after checking them.", "button": "Confirm quantities", "button_is_decision": true}')
+    fake_site.STATE["flow_inputs"] = False
+    t0 = _t.time()
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, wf, _workflow_inputs(wf, tmp_path, target="/flow/1?hold=1", overwrite="yes"), [], 60, ["/api/usage"], True, lambda m: None, "t")
+    assert _t.time() - t0 < 50, "stopped by the reading, not by the 60 s wait"
+    note = next(n for n in bt["notes"] if "human gate" in n)
+    assert "Reading the page" in note and "confirm the quantity baseline" in note and "“Confirm quantities”" in note, note
+    assert "Review the quantity baseline" in seen["prompt"] and "Confirm quantities" in seen["prompt"] and "STAGES" in seen["prompt"], "the AI is shown what a person would see"
+    assert not any("confirm" in c["path"].lower() for r in bt["runs"] for c in r["calls"]), "nothing is pressed"
+
+
+def test_the_page_reader_only_advises_and_ignores_made_up_buttons(tmp_path):
+    from playwright.sync_api import sync_playwright
+    import pageread
+    ai = type("B", (), {"available": staticmethod(lambda: True), "ask_json": staticmethod(lambda p, s, timeout=0: {"state": "needs_human", "summary": "s", "action_needed": "a", "button": "Invented button", "button_is_decision": True})})
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content("<h1>Check</h1><p>Approve the list please</p><button>Approve list</button><input placeholder='Note'>")
+        r = pageread.read(pg, ai, "test")
+        assert r["state"] == "needs_human" and r["button"] == "" and r["button_is_decision"] is True, "a button that is not on the page is dropped"
+        assert pageread.read(pg, type("B", (), {"available": staticmethod(lambda: False)}), "x") is None
+        assert pageread.read(pg, type("B", (), {"available": staticmethod(lambda: True), "ask_json": staticmethod(lambda *a, **k: {"state": "sleeping"})}), "x") is None, "an answer outside the allowed states is ignored"
+        b.close()

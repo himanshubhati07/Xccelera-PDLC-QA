@@ -65,6 +65,8 @@ async function upload(){const fd=new FormData();for(const i of [0,1,2]){const f=
  document.getElementById('boq').textContent=j.boq_rows?('BOQ saved \u00b7 '+j.boq_rows+' rows'):'';
  if(j.boq_rows&&document.getElementById('f0').files[0]){st[0]={state:'Done',sum:'drawing and BOQ saved',done:true};stepper()}}
 async function cont(){await fetch('/api/flow/continue',{method:'POST'});cur=1;st[1]={state:'Running',sum:'',done:false};stepper();
+ if(location.search.includes('hold=1')){setTimeout(()=>{st[1]={state:'Running',sum:'',done:false};stepper();document.body.insertAdjacentHTML('beforeend','<div style="margin-top:1800px"><h3>Review the quantity baseline</h3><p>Please confirm the quantities before this step can go on.</p><button>Confirm quantities</button></div>')},800);return}
+ if(location.search.includes('gate=1')){setTimeout(()=>{st[1]={state:'Awaiting approval',sum:'Gate A: approve the quantity baseline',done:false};stepper();document.body.insertAdjacentHTML('beforeend','<div style="margin-top:2400px"><h3>GATE A \u00b7 Approve the quantity baseline</h3><button>Approve baseline</button></div>')},1500);return}
  setTimeout(()=>{st[1]={state:'Done',sum:'5 devices, 0 unknown symbols',done:true};cur=2;st[2]={state:'Needs approval',sum:'Gate 1',done:false};stepper();fetch('/api/usage')},2500)}
 stepper();panel();</script></body></html>"""
 UPLOAD_HTML = """<html><head><title>Upload</title></head><body>__NAV__<script>fetch("/api/me")</script><h1>New analysis</h1>
