@@ -295,11 +295,15 @@ def access_pending(cid):
 
 
 def need_access(cid, password_only=False):
-    """A job needs the address or login. If the form is already in the chat, say so plainly instead of silently showing a second copy."""
+    """A job needs the address or login. A form that is still waiting (an old one the tester could not submit, for example because the server restarted) is replaced by a fresh one at the bottom of the chat."""
     if access_pending(cid):
-        say(cid, "I cannot start yet: I still need the website address and a login. The form is just above in this chat. Fill it in and press Save, and I carry on.", "text")
-    else:
-        ask_access(cid, password_only=password_only)
+        with LOCK:
+            for m in state(cid)["msgs"]:
+                if m["kind"] == "form" and m.get("name") == "access":
+                    m.update(kind="text", text="(an older address and login form: replaced by the new one below)", fields=[], buttons=[])
+        save(cid)
+        say(cid, "I still do not have the website address and login: nothing was saved yet (an earlier Save may not have reached me). Please fill in this form and press Save.", "text")
+    ask_access(cid, password_only=password_only)
 
 
 def ask_access(cid, password_only=False):
