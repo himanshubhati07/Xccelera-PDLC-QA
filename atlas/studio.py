@@ -358,7 +358,12 @@ def code_for(cid, item_id):
     base, vals, pages = _code_ctx(cid)
     rows = [r for r in structured(cid) if r.get("item") == item_id] if item["type"] in ("api", "apiwrite", "apidoc") else None
     code, note = codegen.item_code(item, rows, pages)
-    return {"code": code, "helpers": codegen.helpers(base, vals), "note": note}
+    cases = rows if rows is not None else [r for r in structured(cid) if r.get("item") == item_id]
+    summary = {"title": item.get("title", ""), "type": item.get("type", ""), "promise": item.get("promise", ""), "priority": item.get("priority", ""), "variant": item.get("variant", ""),
+               "preconditions": item.get("preconditions", ""), "expected": item.get("expected", ""), "test_data": item.get("test_data", ""),
+               "steps": item.get("steps_text") or (steps_text(item.get("steps", [])) if item.get("steps") else []), "writes": bool(item.get("writes")),
+               "cases": [{"id": r["id"], "scenario": r.get("scenario", ""), "expected": r.get("expected", ""), "variant": r.get("variant", "")} for r in cases[:60]] if item["type"] != "flow" else []}
+    return {"code": code, "helpers": codegen.helpers(base, vals), "note": note, "summary": summary}
 
 
 def code_file(cid):
