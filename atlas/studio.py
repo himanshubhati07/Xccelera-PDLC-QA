@@ -42,7 +42,19 @@ API = None            # set by the server: conn, creds, cdir, start_job, do_disc
 ST, CMDS, LOCK = {}, {}, threading.RLock()
 CTL = {}              # per project, while a run is alive: {"pause": bool, "stop": bool, "skip": set(item ids), "go": Event}
 HOME = "_home"
-FLOWS_MAX, PROMPTS_MAX = 14, 4
+FLOWS_MAX, PROMPTS_MAX = 24, 4
+VARIANTS = ("positive", "negative", "edge")
+NEGATIVE_WORDS = re.compile(r"refus|reject|invalid|without|empty|missing|wrong|bad input|not signed in|forbidden|unauthori[sz]ed|cannot|must not|denied", re.I)
+EDGE_WORDS = re.compile(r"boundary|very long|special char|maximum|minimum|unicode|duplicate|large|zero|limit", re.I)
+
+
+def variant_of(text, given=""):
+    g = str(given or "").lower().strip()
+    if g in VARIANTS:
+        return g
+    t = str(text or "")
+    return "negative" if NEGATIVE_WORDS.search(t) else "edge" if EDGE_WORDS.search(t) else "positive"
+
 DOC_KINDS = {"user_guide": "User guide", "technical": "Technical document", "architecture": "Architecture document", "api": "API document", "other": "Other document"}
 YES = re.compile(r"^(continue|go on|proceed|next|ok|okay|yes|haan|ha|aage|aage badho|chalo|theek hai|resume)\b", re.I)
 NO = re.compile(r"^(stop|ruko|band|cancel|no|nahi|abort)\b", re.I)
@@ -524,11 +536,13 @@ Write the test plan as JSON:
    {{"id": "S1", "title": "short plain title", "area": "tab or section name = the module", "promise": "the sentence or feature in the documents this checks (short)", "writes": false,
      "priority": "P0 (login, data loss, security) | P1 (core flow) | P2 (normal) | P3 (cosmetic)", "preconditions": "what must be true before (logged in as ..., a tender exists ...)",
      "test_data": "data used, or none", "expected": "the expected result in one plain sentence",
+     "kind": "positive (the normal, correct use) | negative (wrong or missing input, something not allowed: the product must refuse politely) | edge (very long text, special characters, boundary values, duplicates)",
      "steps": [ {{"do":"goto","value":"/path from the SITE MAP"}}, {{"do":"click","target":"visible label"}}, {{"do":"expect_text","value":"text a user would see"}} ]}} ],
  "gaps": ["{gap_what} (one short line each, at most 8; never write a line about missing documents)"],
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
-{STEPS_HELP}"""
+{STEPS_HELP}
+Coverage rule: for every important form or feature write the normal use (positive). For a form with required fields or limits ALSO write at least one negative scenario (a required field left empty, an invalid value, something the user may not do) and, where it makes sense, one edge scenario (a very long name, special characters like <>&\" and accents, a duplicate name). A negative or edge scenario passes when the product refuses or handles it politely: end it with an expect_text of the error message a user would see, or an expect_no_text of the success message. Mark each scenario with its "kind"."""
 
 
 def known_bugs_text(cid):
@@ -600,7 +614,8 @@ def _items_from_brief(brief, prefix=""):
                     "title": sc.get("title") or "Scenario", "area": mod, "promise": sc.get("promise", ""), "writes": bool(sc.get("writes")), "steps": steps,
                     "priority": pr if pr in ("P0", "P1", "P2", "P3") else "P2", "preconditions": sc.get("preconditions") or "Logged in with the test account",
                     "test_data": sc.get("test_data") or "none", "expected": sc.get("expected") or sc.get("promise") or "The checks in the last steps pass",
-                    "steps_text": steps_text(steps), "new": bool(prefix)})
+                    "steps_text": steps_text(steps), "new": bool(prefix),
+                    "variant": variant_of(f"{sc.get('title', '')} {sc.get('promise', '')}", sc.get("kind"))})
     return out
 
 
@@ -675,9 +690,8 @@ def build_suite(cid, progress):
         base = [{"key": v["key"], "label": v["label"], "text": v["text"], "expect": v.get("expect", "")} for v in pl["variants"] if v.get("on")]
         prompts = (mine + base)[:8]
         suite.append({"id": "AGENT-chat", "type": "agent", "title": f"Agent chat: {chat['label']} ({len(prompts)} prompts)", "area": chat["tab"], "entry": chat["id"], "prompts": prompts})
-    wf = next((e for e in entries if e["kind"] == "workflow"), None)
-    if wf:
-        suite.append({"id": "AGENT-workflow", "type": "workflow", "title": f"Workflow: {wf['label'][:70]}", "area": wf["tab"], "entry": wf["id"]})
+    for n, wf in enumerate([e for e in entries if e["kind"] == "workflow"][:6]):               # every staged workflow of the site is its own test, not only the first
+        suite.append({"id": "AGENT-workflow" if n == 0 else f"AGENT-workflow-{n + 1}", "type": "workflow", "title": f"Workflow: {wf['label'][:70]}", "area": wf["tab"], "entry": wf["id"]})
     s = state(cid)
     s["suite"], s["brief"] = suite, brief
     save(cid)
@@ -1137,6 +1151,25 @@ def _hooks(cid):
     def need_value(label):
         return need_secret(cid, label)
 
+    def ask_target(label, field):
+        what = "field" if field else "button or link"
+        k = choose(cid, f"I cannot find the {what} “{label}” on this page. The site may call it something else now, or it may not be there.",
+                   ["I will tell you what it is called", "Report it as an issue"], title="I do not know what to do here",
+                   lines=[f"The test says “{label}”. I looked for it, for a similar name, and for what I learned earlier. Tell me its name on the page and I remember it, or I report it as a problem of this test."])
+        if k != 0:
+            return None
+        say(cid, f"What is the {what} called on the page? (I use exactly this name, and remember it for “{label}”.)", "form", name="answer",
+            fields=[{"name": "value", "label": f"Name of the {what} on the page"}], submit="Use this name")
+        op_detail(cid, f"Waiting for you: what is “{label}” called on the page?")
+        cmd = _wait(cid)
+        told = str(cmd.get("value") or "").strip() if cmd.get("cmd") == "answer" else ""
+        if told:
+            learned = load_json(API.cdir(cid) / "learned.json", {})
+            learned[label] = told
+            save_json(API.cdir(cid) / "learned.json", learned)
+            audit(cid, "learned_name", f"“{label}” is called “{told}” on the page", "tester")
+        return told or None
+
     def gate(label):
         say(cid, f"The test reached “{label}”. That is a human decision point. Who should do it?", "card", title="Needs a decision",
             lines=["I can press it myself, or you can do it (in the app, with your own judgement) and tell me when you are done."],
@@ -1149,7 +1182,7 @@ def _hooks(cid):
             _wait(cid)
             return "tester"
         return "atlas" if k == "hitl_atlas" else "skip"
-    return {"need_file": need_file, "need_value": need_value, "gate": gate, "allow_write": bool(s.get("allow_write"))}
+    return {"learned": load_json(API.cdir(cid) / "learned.json", {}), "ask_target": ask_target, "need_file": need_file, "need_value": need_value, "gate": gate, "allow_write": bool(s.get("allow_write"))}
 
 
 def _exec_api(cid, item, ctx, progress):
@@ -1966,6 +1999,13 @@ def _exec_workflow(cid, item, ctx, progress):
                        "3. Check what it shows and press the approve button there. This is your decision; Atlas never presses it.",
                        "4. Come back here and press “I approved it: continue from where it is”."],
                 buttons=[btn("Open the tender", "open_url", "pri", url=link), btn("I approved it: continue from where it is", "wf_resume")])
+        done_n, total_n = len(bt.get("runs", [])), len(e.get("stages") or [])
+        if res["status"] != "passed" and not any("human gate" in n.lower() for n in bt.get("notes", [])) and (not total_n or done_n < total_n):
+            s["wf_stall"] = {"summary": res["summary"][:300], "done": done_n, "total": total_n, "notes": [str(n)[:200] for n in bt.get("notes", [])[:3]], "page": target}
+            say(cid, "The workflow stopped before the last stage and nothing is waiting for an approval. I did not understand what this stage needs, so I will not guess.", "card", title="I am not sure what the next stage needs",
+                lines=[f"Stages finished: {done_n}" + (f" of {total_n}" if total_n else ""), *[n for n in bt.get("notes", [])[:3]],
+                       "Look at the page in the product. If the stage needs something from you (a file, a value, a choice), do it there and press “continue”. If the product itself is stuck or wrong, report it as an issue."],
+                buttons=[btn("I did it myself: continue from where it is", "wf_resume", "pri"), btn("Report it as an issue", "wf_issue")])
     except Exception:                                              # noqa: BLE001
         pass
     return res
@@ -3363,6 +3403,14 @@ def handle(cid, ev, quiet=False):
     if t == "form":
         if ev.get("name") == "access":
             submit_access(cid, ev.get("values") or {})
+        elif ev.get("name") == "answer" and live(cid):
+            v = str((ev.get("values") or {}).get("value", "")).strip()
+            with LOCK:
+                for m in state(cid)["msgs"]:
+                    if m["kind"] == "form" and m.get("name") == "answer":
+                        m.update(kind="text", text=f"(you answered: {v or 'nothing'})", fields=[], buttons=[])
+            save(cid)
+            CMDS[cid].put({"cmd": "answer", "value": v})
         elif ev.get("name") == "secret" and live(cid):
             vals = ev.get("values") or {}
             with LOCK:
@@ -3432,6 +3480,13 @@ def handle(cid, ev, quiet=False):
             lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
             say(cid, lab, "text", who="user")
             CMDS[cid].put({"cmd": a})
+        elif a == "wf_issue":
+            st = s.get("wf_stall") or {}
+            bug = bug_new(cid, {"title": f"Workflow stopped after {st.get('done', '?')} of {st.get('total') or '?'} stages without an approval or an error message",
+                                "steps": ["Open the workflow page " + str(st.get("page", "")), "Start the workflow and let it run stage by stage", "Wait for the next stage to start"],
+                                "expected": "Every stage starts and finishes, or the product says what it needs", "actual": st.get("summary", "") + " " + " ".join(st.get("notes", [])),
+                                "severity": "High", "module": "Workflow", "by": "Atlas"})
+            say(cid, f"Reported as {bug['id']}: {bug['title']}", "text")
         elif a == "wf_resume":
             wf = next((i for i in s["suite"] if i["type"] == "workflow"), None)
             if not wf:
@@ -3604,7 +3659,10 @@ def _api_cases(cid, item):
 def structured(cid, with_api=True):
     """Every test case (written by Atlas or by a person) with the fields a QA team expects, with the reviewer's edits, approval and the latest manual result on top."""
     d = manual_mod.load(API.cdir(cid))
-    return [manual_mod.overlay(r, d) for r in _structured_raw(cid, with_api) + manual_mod.own_rows(d)]
+    rows = _structured_raw(cid, with_api)
+    for r in rows:
+        r.setdefault("variant", variant_of(r.get("scenario", "")) if r.get("kind") in ("API check", "API create / update", "Documented API") else "positive")
+    return [manual_mod.overlay(r, d) for r in rows + manual_mod.own_rows(d)]
 
 
 def result_of(row, ls):
@@ -3626,7 +3684,7 @@ def _structured_raw(cid, with_api=True):
         if it["type"] == "flow":
             rows.append({"id": it.get("tc") or it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": it.get("preconditions", ""),
                          "steps": it.get("steps_text") or steps_text(it.get("steps", [])), "expected": it.get("expected", ""), "priority": it.get("priority", "P2"),
-                         "test_data": it.get("test_data", ""), "kind": "Browser scenario", "new": bool(it.get("new"))})
+                         "test_data": it.get("test_data", ""), "kind": "Browser scenario", "variant": it.get("variant") or "positive", "new": bool(it.get("new"))})
         elif it["type"] == "api" and with_api:
             for x in _api_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Test account exists" if x["check"] != "AUTH" else "Not signed in",
@@ -3676,12 +3734,14 @@ def suite_view(cid):
     items = []
     for i in s["suite"]:
         row = {"id": i["id"], "tc": i.get("tc", ""), "type": i["type"], "title": i["title"], "area": i.get("area", ""), "promise": i.get("promise", ""), "writes": bool(i.get("writes")),
-               "new": bool(i.get("new")), "steps": len(i.get("steps", [])), "checks": i.get("n", 0), "priority": i.get("priority", ""), "last": ls.get(i["id"])}
+               "new": bool(i.get("new")), "steps": len(i.get("steps", [])), "checks": i.get("n", 0), "priority": i.get("priority", ""), "last": ls.get(i["id"]),
+               "variant": i.get("variant") or (variant_of(i["title"]) if i["type"] in ("apiwrite", "aisec") else "")}
         if i["type"] == "flow":
             row["detail"] = {"preconditions": i.get("preconditions", ""), "test_data": i.get("test_data", ""), "expected": i.get("expected", ""), "steps": i.get("steps_text") or steps_text(i.get("steps", []))}
         items.append(row)
+    rows = structured(cid)
     return {"items": items, "docs": [{"name": d["name"], "kind": d.get("kind", "other"), "chars": len(d.get("text", ""))} for d in docs_of(cid)],
-            "summary": (s.get("brief") or {}).get("summary", ""), "gaps": real_gaps(cid, s.get("brief"))[0], "gaps_from_docs": real_gaps(cid, s.get("brief"))[1], "cases": len(structured(cid))}
+            "summary": (s.get("brief") or {}).get("summary", ""), "gaps": real_gaps(cid, s.get("brief"))[0], "gaps_from_docs": real_gaps(cid, s.get("brief"))[1], "cases": len(rows), "variants": {v: sum(1 for r in rows if r.get("variant") == v) for v in VARIANTS}}
 
 
 JOB_LOCAL = threading.local()          # the job a thread belongs to (set by the server), so a deleted project's job can be cut off

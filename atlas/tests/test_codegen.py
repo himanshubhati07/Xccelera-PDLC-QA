@@ -37,3 +37,11 @@ def test_page_checks_and_ai_checks_compile_and_ai_is_honest():
         code, note = codegen.item_code({"type": t, "id": "X-1", "title": "T", "promise": "p"}, None, ["/", "/a"])
         _compiles(code)
     assert "no fixed script" in code and "AI-driven" in note
+
+
+def test_cases_are_tagged_positive_negative_or_edge():
+    import studio
+    assert studio.variant_of("Refuses a visitor who is not signed in") == "negative"
+    assert studio.variant_of("Name with 300 characters and special chars") == "edge"
+    assert studio.variant_of("Home opens") == "positive"
+    assert studio.variant_of("anything", "Negative") == "negative"

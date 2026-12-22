@@ -57,3 +57,25 @@ def test_a_fill_step_with_a_secret_placeholder_asks_the_hook(monkeypatch):
     hooks["need_value"] = lambda label: None
     st, detail = flowrun.do_step(None, "http://x", {"do": "fill", "target": "Password", "value": ""}, hooks=hooks)
     assert st == "skipped"
+
+
+def test_unknown_button_is_asked_then_remembered(monkeypatch):
+    class Loc:
+        pass
+    seen = {}
+
+    def fake_locate(page, label):
+        return (Loc(), f"button {label}") if label == "Start review" else (None, f"“{label}” not found")
+
+    monkeypatch.setattr(flowrun, "locate", fake_locate)
+    monkeypatch.setattr(flowrun, "find_field", lambda page, label: (None, "none"))
+    monkeypatch.setattr(flowrun, "heal", lambda page, tgt, field: None)
+    asked = []
+    hooks = {"ask_target": lambda label, field: asked.append(label) or "Start review"}
+    loc, how = flowrun._find(None, "Begin", hooks)
+    assert loc and asked == ["Begin"] and hooks["learned_now"] == {"was": "Begin", "now": "Start review"}
+    loc, _ = flowrun._find(None, "Begin", {"learned": {"Begin": "Start review"}})       # next run: no question
+    assert loc
+    hooks2 = {"ask_target": lambda label, field: None}
+    loc, _ = flowrun._find(None, "Nothing", hooks2)
+    assert loc is None and flowrun._find(None, "Nothing", hooks2)[0] is None                       # asked once per run, then it just fails

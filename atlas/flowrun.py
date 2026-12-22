@@ -289,8 +289,18 @@ def find_field(page, tgt):
     return page.locator('[data-atlas-field="1"]').first, f"field '{tgt}' ({label})"
 
 
+def _try(page, label, field):
+    if field:
+        loc, how = find_field(page, label)
+        if loc:
+            return loc, how
+    return locate(page, label)
+
+
 def _find(page, tgt, hooks, field=False):
-    """locate(), and when nothing matches, the same element under a slightly changed label (recorded in hooks["healed_now"])."""
+    """locate(), then a name the tester taught earlier (hooks["learned"]), then the same element under a slightly changed label (hooks["healed_now"]),
+    and last of all ask the tester what it is called (hooks["ask_target"]); the answer is kept for next time (hooks["learned_now"])."""
+    learned = (hooks or {}).get("learned") or {}
     if field:
         loc, how = find_field(page, tgt)
         if loc:
@@ -298,6 +308,10 @@ def _find(page, tgt, hooks, field=False):
     loc, how = locate(page, tgt)
     if loc:
         return loc, how
+    if str(tgt) in learned:
+        loc2, how2 = _try(page, learned[str(tgt)], field)
+        if loc2:
+            return loc2, how2 + f" (as you told me earlier: '{learned[str(tgt)]}')"
     alt = heal(page, tgt, field)
     if alt:
         loc2, how2 = locate(page, alt)
@@ -305,6 +319,15 @@ def _find(page, tgt, hooks, field=False):
             if hooks is not None:
                 hooks["healed_now"] = {"was": str(tgt), "now": alt}
             return loc2, how2 + f" (the page now calls it '{alt}', the test said '{tgt}')"
+    ask = (hooks or {}).get("ask_target")
+    if ask and str(tgt) not in hooks.setdefault("asked", set()):
+        hooks["asked"].add(str(tgt))
+        told = ask(str(tgt), field)
+        if told:
+            loc2, how2 = _try(page, told, field)
+            if loc2:
+                hooks["learned_now"] = {"was": str(tgt), "now": told}
+                return loc2, how2 + f" (you told me it is called '{told}')"
     return loc, how
 
 
