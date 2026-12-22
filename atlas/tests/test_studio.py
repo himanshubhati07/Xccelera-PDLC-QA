@@ -1401,6 +1401,7 @@ def test_resume_picks_the_tender_that_moved_on_after_the_approval_not_the_newest
 
 
 def test_stop_wakes_a_job_that_waits_for_an_answer():
+    import studio
     import threading
     import time as _t
     cid = "stopwait-test"
