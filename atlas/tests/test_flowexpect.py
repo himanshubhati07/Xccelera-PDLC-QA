@@ -23,3 +23,10 @@ def test_a_late_error_message_in_other_words_counts_as_the_refusal_the_test_want
         status, _ = flowrun.do_step(pg, "http://x", {"do": "expect_text", "value": "Dashboard"}, wait_ms=1000)
         assert status == "failed"                                                  # an ordinary text is never replaced by an error message
         b.close()
+
+
+def test_a_check_with_no_text_is_skipped_not_run():
+    import flowrun
+    for do in ("expect_text", "expect_no_text", "expect_url"):
+        for empty in (None, "", "undefined"):
+            assert flowrun.do_step(None, "http://x", {"do": do, "value": empty})[0] == "skipped"

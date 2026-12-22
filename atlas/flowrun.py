@@ -390,6 +390,8 @@ SECRET_FIELD = re.compile(r"pass(word)?|otp|one.?time|\bpin\b|api.?key|secret|to
 def do_step(page, base, st, wait_ms=8000, hooks=None):
     """Run one step. Returns (status, detail). status: passed | failed | skipped."""
     do, tgt, val = st.get("do"), st.get("target"), st.get("value")
+    if do in ("expect_text", "expect_no_text", "expect_url") and str(val if val is not None else "").strip() in ("", "undefined", "null", "None"):
+        return "skipped", "this check had no text to look for (the AI left it empty), so I did not run it"
     if do in ("click", "expect_visible") and not tgt:
         tgt = val                                  # the AI sometimes puts the label in "value"
     if do == "goto":
