@@ -1,0 +1,61 @@
+"""Site health checks find broken links and pictures, missing headings and a dead phone menu, and say nothing about a clean page."""
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import sitecheck   # noqa: E402
+
+BAD = """<html><head><title>Home</title></head><body><nav><a href="/ok">Ok page</a><a href="/gone">Gone page</a><a href="/logout">Log out</a></nav>
+<img src="/missing.png" width="40" height="40"><input name="user_email" type="text"><h1>A</h1><h1>B</h1></body></html>"""
+GOOD = """<html lang="en"><head><title>Home</title><meta name="description" content="A good description of this page, long enough to count."><meta name="viewport" content="width=device-width">
+</head><body><nav><a href="/ok">Ok page</a></nav><h1>Welcome</h1><input name="user_email" type="email"></body></html>"""
+HITS = []
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):                                             # noqa: N802
+        HITS.append(self.path)
+        page = {"/": BAD, "/good": GOOD, "/ok": GOOD}.get(self.path)
+        code = 200 if page else 404
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write((page or "nope").encode())
+
+    def log_message(self, *a):                                    # noqa: D102
+        pass
+
+
+def _run(path):
+    from playwright.sync_api import sync_playwright
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        cards, rows = sitecheck.run(pg, base, [{"name": "Home", "path": path}])
+        b.close()
+    srv.shutdown()
+    return cards, rows
+
+
+def test_a_careless_page_is_reported_and_a_clean_one_is_not():
+    del HITS[:]
+    cards, rows = _run("/")
+    keys = {c["key"] for c in cards}
+    assert {"s_link", "s_img", "s_h1x", "s_meta", "s_view", "s_mail"} <= keys, keys
+    link = next(c for c in cards if c["key"] == "s_link")
+    assert "/gone" in link["tester"] and "404" in link["tester"] and link["owner"] == "Frontend"
+    assert "/logout" not in HITS, "a log-out link must never be fetched"
+    clean, rows = _run("/good")
+    assert clean == [] and rows[0]["findings"] == 0
+
+
+def test_only_plain_links_are_ever_fetched():
+    assert sitecheck.safe_link("https://x.test/about", "About")
+    for href, text in (("https://x.test/logout", "Log out"), ("https://x.test/a", "Delete account"), ("mailto:a@b.c", ""), ("https://x.test/pay/now", "Pay"), ("https://x.test/a", "Approve")):
+        assert not sitecheck.safe_link(href, text), href

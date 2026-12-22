@@ -22,6 +22,7 @@ import apidoc
 import crossbrowser
 import manual as manual_mod
 import pagecheck
+import sitecheck
 import testdatagen
 import atlas as atlas_mod
 import brain
@@ -64,7 +65,7 @@ def transient_failure(item, res):
         if bad:
             return all(TRANSIENT.search(x.get("detail", "")) for x in bad)
         return bool(api5)
-    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck"):
+    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck"):
         return bool(res.get("transient"))
     return bool(res.get("error") and TRANSIENT.search(res["error"]))
 
@@ -558,6 +559,9 @@ def build_suite(cid, progress):
     if shown:
         suite.append({"id": "PAGE-quality", "type": "pagecheck", "title": "Page quality: fits phone and tablet, accessibility, load time, console errors", "area": "Whole site",
                       "n": min(len(shown), pagecheck.MAX_PAGES), "promise": "every page works on small screens and for screen readers, loads fast and has a clean console"})
+    if shown:
+        suite.append({"id": "SITE-health", "type": "sitecheck", "title": "Site health: broken links, broken pictures, page headings and description, email fields, phone menu", "area": "Whole site",
+                      "n": min(len(shown), sitecheck.MAX_PAGES), "promise": "no link leads nowhere, every picture loads, pages have a heading and a description, and the menu works on a phone"})
     if shown:
         suite.append({"id": "XB-compare", "type": "crossbrowser", "title": "Cross-browser: pages look and behave the same in Firefox and Safari (WebKit)", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES) * 2,
                       "promise": "no page works only in Chrome"})
@@ -1134,6 +1138,18 @@ def _exec_apiwrite(cid, item, ctx, progress):
     if bad:
         out["cards"] = [apiagent.card(r, c["url"]) for r in bad[:4]]
         out["more"] = max(0, len(bad) - 4)
+    return out
+
+
+def _exec_sitecheck(cid, item, ctx, progress):
+    cards, rows = sitecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress)
+    opened = [r for r in rows if not r.get("error")]
+    out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60],
+           "proof_lines": [f"{r['path']}: {r['links']} new link(s) checked, {r['findings']} finding(s)" for r in opened],
+           "summary": f"{len(opened)} of {len(rows)} pages checked, {sum(r.get('links', 0) for r in opened)} links followed; " + (f"{len(cards)} finding(s) logged as bugs (the run goes on)" if cards else "no broken link, picture or heading problem found")}
+    if rows and not opened:
+        out["status"], out["summary"] = "failed", "no page could be opened: " + rows[0].get("error", "")
+        out["transient"] = True
     return out
 
 
@@ -1827,7 +1843,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return res
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "pagecheck": _exec_pagecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -1911,7 +1927,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "pagecheck": "Page quality", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "pagecheck": "Page quality", "sitecheck": "Site health", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -2041,7 +2057,7 @@ def run_suite(cid, progress, only=None):
                 record_created(cid, item, res, rid)
             except Exception:                                         # noqa: BLE001
                 pass
-            if item["type"] in ("pagecheck", "crossbrowser", "visual") and res.get("cards") and res["status"] != "failed":
+            if item["type"] in ("pagecheck", "sitecheck", "crossbrowser", "visual") and res.get("cards") and res["status"] != "failed":
                 try:
                     got = record_api_bugs(cid, item, res["cards"], rid, c["url"])
                     res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
@@ -3389,7 +3405,7 @@ def result_of(row, ls):
     return f"manual {man['status']}" if man else "not run"
 
 
-API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "crossbrowser", "visual")
+API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "crossbrowser", "visual")
 
 
 def _structured_raw(cid, with_api=True):
@@ -3408,6 +3424,9 @@ def _structured_raw(cid, with_api=True):
         elif it["type"] == "pagecheck" and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in", "steps": ["Open each page at desktop, tablet (768) and phone (390) width", "Check images, fields and buttons for names/labels, the title, the language, the load time and the console"],
                          "expected": "No sideways scrolling, every control has a name, load under 4 s, no console errors", "priority": "P2", "test_data": "none", "kind": "Page quality", "new": False})
+        elif it["type"] == "sitecheck" and with_api:
+            rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in", "steps": ["Open each page", "Follow every plain link (never log-out, delete or pay links) and look at the answer", "Look for broken pictures, the main heading, the page description and email fields", "On a phone-sized window check that a menu button shows the menu"],
+                         "expected": "No broken link or picture, one main heading, a description, email fields of type email, a working phone menu", "priority": "P2", "test_data": "none", "kind": "Site health", "new": False})
         elif it["type"] in ("crossbrowser", "visual") and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in" if it["type"] == "crossbrowser" else "A baseline picture (the first run saves it)",
                          "steps": ["Open each page in Chromium, Firefox and WebKit; compare title, heading, buttons, fields and console"] if it["type"] == "crossbrowser" else ["Take a picture of each page", "Compare it with the saved baseline (small moving details are ignored)"],
