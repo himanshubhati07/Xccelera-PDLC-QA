@@ -289,6 +289,19 @@ def start_project(name):
     return cid
 
 
+def access_pending(cid):
+    """True when the address-and-login form is already waiting in the chat (so it is not asked twice)."""
+    return any(m["kind"] == "form" and m.get("name") == "access" for m in state(cid)["msgs"][-12:])
+
+
+def need_access(cid, password_only=False):
+    """A job needs the address or login. If the form is already in the chat, say so plainly instead of silently showing a second copy."""
+    if access_pending(cid):
+        say(cid, "I cannot start yet: I still need the website address and a login. The form is just above in this chat. Fill it in and press Save, and I carry on.", "text")
+    else:
+        ask_access(cid, password_only=password_only)
+
+
 def ask_access(cid, password_only=False):
     c = API.conn(cid)
     fields = [{"name": "url", "label": "Website address", "placeholder": "https://tender.example.com", "value": c.get("url", "")},
@@ -628,7 +641,7 @@ def build_suite(cid, progress):
     c = API.conn(cid)
     email, pw = API.creds(c)
     if not (c.get("url") and email and pw):
-        ask_access(cid, password_only=bool(c.get("url")))
+        need_access(cid, password_only=bool(c.get("url")))
         raise RuntimeError("the address and login are needed first - fill the form in the chat")
     docs0 = docs_of(cid)
     op_start(cid, "Building your test suite", ["Explore the site like a user (read-only)", f"Read {len(docs0)} document{'s' if len(docs0) != 1 else ''}", "Write test cases from the documents (the AI part)", "Put the test suite together"])
@@ -748,7 +761,7 @@ def check_changes(cid, progress):
     c = API.conn(cid)
     email, pw = API.creds(c)
     if not (email and pw):
-        ask_access(cid, password_only=True)
+        need_access(cid, password_only=True)
         raise RuntimeError("the login is needed first")
     f = API.cdir(cid) / "discovery.json"
     old = load_json(f, None)
@@ -2122,7 +2135,7 @@ def run_suite(cid, progress, only=None):
     c = API.conn(cid)
     email, pw = API.creds(c)
     if not (email and pw):
-        ask_access(cid, password_only=True)
+        need_access(cid, password_only=True)
         raise RuntimeError("the login is needed first - fill the form in the chat")
     s = state(cid)
     items = [i for i in s["suite"] if only is None or i["id"] in set(only)]            # an empty list means "nothing", never "everything"
