@@ -246,7 +246,7 @@
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     };
     $("#gmenu").onclick = e => { const x = e.target.closest("[data-i]"); const m = $("#gmenu"); if (x) m._pick(m._items[+x.dataset.i]); };
-    document.addEventListener("click", ev => { if (!ev.target.closest("#gmenu,#gattach,#cin")) hideMenu(); });
+    document.addEventListener("click", ev => { if (!ev.target.closest("#gmenu,#gattach,#cin,[data-sug],[data-chip]")) hideMenu(); });
     const dz = $("#gdrop"), main = $(".gpt");
     ["dragenter", "dragover"].forEach(n => main.addEventListener(n, e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); dz.style.display = "flex"; } }));
     ["dragleave", "drop"].forEach(n => main.addEventListener(n, e => { if (n === "drop" || e.target === dz) dz.style.display = "none"; }));
