@@ -114,6 +114,7 @@ def fill_code_step(page, code):
 def code_step(page, base):
     """Signed in with the password but the site wants a second step (a code from an authenticator app)? Ask the tester for the code and type it.
     Returns True when there was no code step or it was accepted, False when a code was needed and not given or not accepted."""
+    tried = set()
     for attempt in range(3):
         try:
             info = page.evaluate(OTP_JS)
@@ -123,8 +124,9 @@ def code_step(page, base):
             return True
         ask = MFA_BY_HOST.get(host_of(base))
         code = ask(info["label"], attempt) if ask else None
-        if not code:
+        if not code or str(code) in tried:                                  # never send the same wrong code twice: the site may lock the account
             return False
+        tried.add(str(code))
         fill_code_step(page, re.sub(r"\D", "", str(code)) or str(code))
         try:
             page.wait_for_load_state("networkidle", timeout=20000)
@@ -478,8 +480,76 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                     if not is_nav:
                         seen_parents.add(parent_of(lp))
                         content_budget -= 1
+            if signed_in and len([x for x in screens if not x.get("error")]) <= 2:           # the menu has no links with addresses (buttons in a single-page app): click through it
+                try:
+                    from driver import never_press
+                    page.goto(base.rstrip("/") + land, wait_until="domcontentloaded", timeout=30000)
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=15000)
+                    except Exception:
+                        pass
+                    page.wait_for_timeout(1000)
+                    menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press)
+                except Exception as exc:                                  # noqa: BLE001
+                    progress("Could not walk the menu: " + redact(str(exc).split(chr(10))[0], 120))
         br.close()
     return {"screens": screens, "endpoints": list(calls.values()), "login": login or None, "signed_in": signed_in}
+
+
+MENU_JS = """() => {
+  const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const roots = [...document.querySelectorAll('nav, aside, [role=navigation], [class*=sidebar i], [class*=sidenav i], [class*=side-nav i], [class*=menu i]')].filter(vis);
+  const seen = new Set(), out = [];
+  for (const r of roots) for (const e of r.querySelectorAll('a, button, [role=button], [role=menuitem], [role=tab], li')) {
+    if (!vis(e)) continue;
+    const t = (e.innerText || '').trim().split('\\n')[0].trim();
+    if (t.length < 2 || t.length > 40 || seen.has(t) || /^\\d+$/.test(t)) continue;
+    if (e.tagName === 'LI' && e.querySelector('a, button, [role=button]')) continue;
+    seen.add(t); out.push(t);
+  }
+  return out.slice(0, 60);
+}"""
+DENIED = re.compile(r"not allowed|no access|don.t have (access|permission)|permission|locked|restricted|forbidden|unauthori[sz]ed|upgrade", re.I)
+
+
+def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press):
+    """A site whose menu is made of buttons (no links with an address): click every menu item, read-only, and record what each one shows and calls."""
+    labels = [t for t in page.evaluate(MENU_JS) if t != land_label]
+    if not labels:
+        return 0
+    progress(f"The menu has {len(labels)} items without addresses: opening each one (read-only)")
+    n = 0
+    for label in labels:
+        if len(screens) >= max_pages or never_press(label):
+            continue
+        cur["name"] = label
+        progress(f"Opening {label} ({len(screens) + 1})")
+        try:
+            loc = page.get_by_role("link", name=label, exact=True).or_(page.get_by_role("button", name=label, exact=True)).or_(page.get_by_text(label, exact=True)).first
+            loc.click(timeout=6000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=12000)
+            except Exception:
+                pass
+            page.wait_for_timeout(1200)
+        except Exception as exc:
+            screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "error": redact(str(exc).split(chr(10))[0], 120)})
+            continue
+        if is_login_page(page):
+            screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "error": "redirected to login"})
+            continue
+        body = ""
+        try:
+            body = page.inner_text("body")[:6000]
+        except Exception:
+            pass
+        denied = bool(DENIED.search(body[:1500])) and len(body) < 900
+        screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "title": page.title()[:80], "surfaces": inspect_surfaces(page), **({"denied": True} if denied else {})})
+        snap(f"{label}  ·  {len(calls)} APIs so far")
+        if hasattr(progress, "emit"):
+            progress.emit({"kind": "page", "label": label, "path": urlparse(page.url).path or "/", "apis": len(calls)})
+        n += 1
+    return n
 
 
 # ------------------------------------------------------------------ merge

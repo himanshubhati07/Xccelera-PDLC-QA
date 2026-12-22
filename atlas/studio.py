@@ -570,7 +570,7 @@ def real_gaps(cid, brief):
 
 def _brief_prompt(c, d, tabs, docs, entries, focus=None):
     gap_what = "important things the documents describe that you did NOT write a scenario for" if any(x.get("text") for x in docs or []) else "important parts of the site (pages, forms, features) that you did NOT write a scenario for"
-    screens = "\n".join(f"- {s['name']}  {s['path']}" for s in d.get("screens", [])[:70])
+    screens = "\n".join(f"- {s['name']}  {s['path']}" + (f"  (the address does not change: open it by clicking “{s['via']}” in the menu)" if s.get("via") else "") for s in d.get("screens", [])[:70])
     feats = "\n".join(f"- {t['name']}: " + ", ".join(f['name'] for f in t['features'][:8]) for t in tabs[:30])
     found = "\n".join(f"- {e['kind']}: {e['label']} (page {e['path']})" for e in entries[:15])
     head = (f"Write scenarios ONLY for these NEW things on the site (everything else is already tested):\n{focus}\n\n" if focus else "")
