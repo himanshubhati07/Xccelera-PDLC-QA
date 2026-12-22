@@ -625,7 +625,7 @@ def _module_code(name):
 def _items_from_brief(brief, prefix=""):
     out, counters = [], {}
     for i, sc in enumerate((brief or {}).get("scenarios", [])[:FLOWS_MAX]):
-        steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do")]
+        steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do") and not (x.get("do") == "goto" and str(x.get("value", "")).startswith("/api/"))]      # an API address is not a page a person can open
         if not steps:
             continue
         mod = sc.get("area") or "General"
