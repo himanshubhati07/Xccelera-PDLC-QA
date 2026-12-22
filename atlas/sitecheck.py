@@ -151,7 +151,12 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
 
 def run(page, base, screens, progress=lambda m: None):
     """Check up to MAX_PAGES pages. Returns (cards, per_page_rows)."""
-    todo = [s for s in screens if not s.get("error") and s.get("path")][:MAX_PAGES]
+    todo, seen_paths = [], set()
+    for s in screens:                       # a menu-driven site shows many screens on one address: open each address once
+        if not s.get("error") and s.get("path") and s["path"] not in seen_paths:
+            seen_paths.add(s["path"])
+            todo.append(s)
+    todo = todo[:MAX_PAGES]
     cards, rows, seen_int, seen_ext = [], [], {}, {}
     for i, s in enumerate(todo):
         progress(f"{i + 1}/{len(todo)} {s['path']}")
