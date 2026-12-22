@@ -2103,6 +2103,8 @@ def _flow_issue(cid, item, res):
         lines.append(f"Step {f['n']}: {f['do']} {f.get('target') or f.get('value') or ''} -> {f['detail']}")
         if f.get("hint"):
             lines.append("The page showed: " + (", ".join(f["hint"]["buttons"][:8]) or "no buttons"))
+            if f["hint"].get("error_shown"):
+                lines.append(f"The page also showed this message: “{f['hint']['error_shown']}”")
     for e in res.get("api_errors", []):
         lines.append(f"The site's own API answered {e['status']} on {e['method']} {e['path']} while this ran")
     dg = res.get("diagnosis")

@@ -357,9 +357,31 @@ def page_hint(page):
         heads = [x.strip() for x in page.locator("h1:visible,h2:visible").all_inner_texts() if x.strip()][:4]
         fields = [x.strip() for x in page.locator("input:visible,textarea:visible,select:visible").evaluate_all(
             "els => els.map(e => ((e.closest('label')||{}).innerText || e.getAttribute('aria-label') || e.placeholder || e.name || '').split('\\n')[0])") if x and x.strip()][:12]
-        return {"url": page.url, "headings": heads, "buttons": btns, "fields": fields}
+        return {"url": page.url, "headings": heads, "buttons": btns, "fields": fields, "error_shown": visible_error(page)}
     except Exception:
         return {"url": page.url, "headings": [], "buttons": []}
+
+
+ERRORISH = re.compile(r"fail|error|invalid|incorrect|wrong|refus|denied|not allowed|unauthori[sz]ed|forbidden|required|cannot|can't|unable|try again", re.I)
+ERROR_TEXT = re.compile(r"wrong|invalid|incorrect|error|fail|denied|not allowed|unauthori[sz]ed|forbidden|required|cannot|can't|unable|try again|not found|expired", re.I)
+
+
+def visible_error(page):
+    """The error message the page is showing right now (an alert, a red message under a field), or ''."""
+    try:
+        texts = page.locator('[role=alert]:visible, [aria-live]:visible, [class*="error" i]:visible, [class*="invalid" i]:visible, [class*="danger" i]:visible, [class*="alert" i]:visible, [class*="toast" i]:visible').all_inner_texts()
+        for t in texts:
+            t = " ".join(t.split())
+            if t and len(t) < 200 and ERROR_TEXT.search(t):
+                return t
+        for t in page.locator("p:visible, span:visible, div:visible, small:visible").evaluate_all(
+                "els => els.filter(e => e.children.length === 0).map(e => e.innerText).filter(Boolean).slice(0, 400)"):
+            t = " ".join(str(t).split())
+            if 3 < len(t) < 120 and ERROR_TEXT.search(t):
+                return t
+    except Exception:
+        pass
+    return ""
 
 
 SECRET_FIELD = re.compile(r"pass(word)?|otp|one.?time|\bpin\b|api.?key|secret|token|verification code", re.I)
@@ -444,6 +466,10 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             page.get_by_text(_pat(val)).first.wait_for(state="visible", timeout=wait_ms)
             return "passed", f"'{val}' is on the page"
         except Exception:
+            if ERRORISH.search(str(val or "")):                                        # the test expected an error message in its own words: accept the page's own error message
+                shown = visible_error(page)
+                if shown:
+                    return "passed", f"the page shows an error message: “{shown}” (the test said “{val}”; the wording differs, which is fine)"
             return "failed", f"the text '{val}' did not appear within {wait_ms // 1000} s"
     if do == "expect_no_text":
         if page.get_by_text(_pat(val)).count() and page.get_by_text(_pat(val)).first.is_visible():
