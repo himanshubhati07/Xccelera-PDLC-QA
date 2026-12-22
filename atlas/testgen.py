@@ -95,10 +95,22 @@ def _steps(kind, path):
 
 
 # ------------------------------------------------------------------ runner
-def run_cases(base, login_spec, email, password, cases, shapes=None, progress=lambda m: None):
-    """Run the cases. One API login is reused for the whole run (no login loop, no lockout)."""
+def run_cases(base, login_spec, email, password, cases, shapes=None, progress=lambda m: None, session=None):
+    """Run the cases. One API login is reused for the whole run (no login loop, no lockout).
+    `session` is a function that signs in through the browser and returns the headers of a signed-in user: it is used when the plain API login
+    does not give a working session (a site with a second login step answers the first call but needs the code before any data call works)."""
     anon, auth = Http(base), Http(base)
     ok, lres = auth.login(login_spec, email, password)
+    probe = next((c["path"] for c in cases if not c["skip"] and c["check"] == "OPEN" and c.get("path")), None)
+    if probe and session:
+        r0 = auth.call("GET", probe)
+        if not ok or r0["status"] in (401, 403):
+            progress("The plain API login did not give a working session: signing in through the browser")
+            h = session()
+            if h:
+                auth.headers.update(h)
+                r1 = auth.call("GET", probe)
+                ok, lres = (r1["status"] < 400 or r1["status"] == 404), {"status": r1["status"], "text": "", "json": None}
     results, cache = [], {}
     for i, c in enumerate(cases):
         if c["skip"]:

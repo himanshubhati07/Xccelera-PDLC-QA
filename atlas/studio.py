@@ -1258,7 +1258,11 @@ def _exec_api(cid, item, ctx, progress):
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     cases = [x for x in testgen.make_cases(tabs) if x["id"] in set(item["cases"])]
     shapes = {e["key"]: e["shape"] for t in tabs for f in t["features"] for e in f["endpoints"] if e.get("shape")}
-    res = testgen.run_cases(c["url"], d["login"], email, pw, cases, shapes, progress)
+    def session():
+        if "api_headers" not in ctx:
+            ctx["api_headers"] = discover.browser_session(c["url"], email, pw, True)             # asked once per run, shared by every API item
+        return ctx["api_headers"]
+    res = testgen.run_cases(c["url"], d["login"], email, pw, cases, shapes, progress, session)
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok,

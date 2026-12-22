@@ -496,6 +496,55 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
     return {"screens": screens, "endpoints": list(calls.values()), "login": login or None, "signed_in": signed_in}
 
 
+TOKEN_JS = """() => {
+  const out = [];
+  for (const st of [localStorage, sessionStorage]) for (let i = 0; i < st.length; i++) {
+    const k = st.key(i), v = st.getItem(k) || '';
+    if (/token|jwt|auth|session|bearer/i.test(k) && v.length > 16 && v.length < 4000) out.push([k, v]);
+  }
+  return out;
+}"""
+
+
+def browser_session(base, email, password, headless=True):
+    """Sign in the way a person does (password, then the second step if the site has one) and return the headers that make API calls signed in:
+    {"Authorization": ..., "Cookie": ...}. None when the sign-in did not work. Used when the plain API login cannot do the second step."""
+    from playwright.sync_api import sync_playwright
+    origin, seen = host_of(base), {}
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(headless=headless)
+        try:
+            ctx = br.new_context()
+            page = ctx.new_page()
+
+            def on_req(r):
+                try:
+                    a = r.headers.get("authorization")
+                    if a and host_of(r.url) == origin and "auth" not in seen:
+                        seen["auth"] = a
+                except Exception:
+                    pass
+            page.on("request", on_req)
+            if not ui_login(page, base.rstrip("/"), email, password):
+                return None
+            page.wait_for_timeout(2000)
+            headers = {}
+            cookies = "; ".join(f"{c['name']}={c['value']}" for c in ctx.cookies() if origin.split(":")[0].endswith(c["domain"].lstrip(".")) or c["domain"].lstrip(".") in origin)
+            if cookies:
+                headers["Cookie"] = cookies
+            auth = seen.get("auth")
+            if not auth:
+                for k, v in page.evaluate(TOKEN_JS):
+                    if re.fullmatch(r"[A-Za-z0-9._~+/=-]{16,}", v.strip('"')):
+                        auth = "Bearer " + v.strip('"')
+                        break
+            if auth:
+                headers["Authorization"] = auth
+            return headers or None
+        finally:
+            br.close()
+
+
 MENU_JS = """() => {
   const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const roots = [...document.querySelectorAll('nav, aside, [role=navigation], [class*=sidebar i], [class*=sidenav i], [class*=side-nav i], [class*=menu i]')].filter(vis);
