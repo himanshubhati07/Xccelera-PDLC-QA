@@ -525,8 +525,11 @@ def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_l
         cur["name"] = label
         progress(f"Opening {label} ({len(screens) + 1})")
         try:
-            loc = page.get_by_role("link", name=label, exact=True).or_(page.get_by_role("button", name=label, exact=True)).or_(page.get_by_text(label, exact=True)).first
-            loc.click(timeout=6000)
+            side = page.locator("nav, aside, [role=navigation], [class*=sidebar i], [class*=sidenav i]")
+            try:
+                side.get_by_text(label, exact=True).first.click(timeout=4000)                   # the menu itself first: the same words can also be a breadcrumb or a heading
+            except Exception:
+                page.get_by_role("link", name=label, exact=True).or_(page.get_by_role("button", name=label, exact=True)).or_(page.get_by_text(label, exact=True)).first.click(timeout=6000)
             try:
                 page.wait_for_load_state("networkidle", timeout=12000)
             except Exception:
