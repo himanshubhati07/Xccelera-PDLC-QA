@@ -101,3 +101,13 @@ def test_stop_skips_the_remaining_steps_instead_of_failing_or_passing(monkeypatc
     monkeypatch.setattr(flowrun, "do_step", step)
     r = flowrun.run_flow(P(), "http://x", steps, None, None, hooks)
     assert r["stopped"] and not r["ok"] and ran == ["goto"] and r["steps"][-1]["status"] == "skipped"
+
+
+def test_job_events_keep_a_running_number_even_when_the_event_has_its_own_n():
+    p = core.Progress.__new__(core.Progress)
+    p.job = {}
+    p.emit({"kind": "step", "n": 3, "of": 5})
+    p.emit({"kind": "item", "n": 1, "of": 29})
+    p.emit({"kind": "step", "n": 1, "of": 5})
+    ev = p.job["events"]
+    assert [e["seq"] for e in ev] == [0, 1, 2] and ev[0]["n"] == 3 and ev[2]["n"] == 1

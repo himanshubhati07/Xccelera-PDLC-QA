@@ -408,8 +408,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"state": "idle"})
             since = int(q.get("since") or 0)
             ev = j.get("events", [])
-            first = ev[0]["n"] if ev else 0
-            return self.send(200, {**{k: v for k, v in j.items() if k != "events"}, "events": [e for e in ev if e["n"] >= since], "total": (ev[-1]["n"] + 1) if ev else 0, "first": first})
+            first = ev[0].get("seq", 0) if ev else 0
+            return self.send(200, {**{k: v for k, v in j.items() if k not in ("events", "seq")}, "events": [e for e in ev if e.get("seq", 0) >= since], "total": (ev[-1].get("seq", 0) + 1) if ev else 0, "first": first})
         if p == "/api/live.jpg":
             f = cdir(q.get("id", "x")) / "live.jpg"
             return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no picture yet"})

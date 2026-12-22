@@ -165,7 +165,9 @@ class Progress:
 
     def emit(self, event):
         ev = self.job.setdefault("events", [])
-        ev.append({"n": len(ev), **event})
+        seq = self.job.get("seq", 0)                                   # the running number of the event; "n" belongs to the event itself (step 3 of 5, item 2 of 29)
+        self.job["seq"] = seq + 1
+        ev.append({"n": seq, **event, "seq": seq})
         if len(ev) > 3000:
             del ev[:500]
 
