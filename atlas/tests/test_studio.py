@@ -1343,7 +1343,8 @@ def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_t
     src = open(__import__("pathlib").Path(studio.__file__), encoding="utf-8").read()
     assert 'btn("Open the tender", "open_url", "pri", url=link)' in src and "How to approve:" in src and "Tender page: {link}" in src
     chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
-    assert "b.url && /^https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) one"
+    assert "b.url && /^(https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) or Atlas-own /api/ one"
+    assert "/^mailto:/.test(b.url)" in chat and "javascript:" not in chat.split("function")[0], "a mail link opens the mail app; no script link is ever opened"
 
 
 def test_links_in_every_card_line_are_clickable_including_old_path_only_lines():
