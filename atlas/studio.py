@@ -1422,7 +1422,10 @@ def visual_accept(cid):
 
 
 def _exec_flow(cid, item, ctx, progress):
+    ctx["hooks"]["should_stop"] = lambda: bool((CTL.get(cid) or {}).get("stop"))
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
+    if r.get("stopped"):
+        return {"status": "skipped", "steps": r["steps"], "api_errors": [], "evidence": {}, "summary": "stopped by you before it finished"}
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
     out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {}, "end_url": (r.get("evidence") or {}).get("url", ""),

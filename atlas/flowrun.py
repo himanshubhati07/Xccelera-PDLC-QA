@@ -504,7 +504,12 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     page.on("requestfailed", on_reqfail)
     out, ok, evidence, healed, frames, last_jpeg = [], True, {}, [], [], None
     hooks = {} if hooks is None else hooks
+    stopped = False
     for i, st in enumerate(steps):
+        if hooks.get("should_stop") and hooks["should_stop"]():                     # the tester pressed Stop: do not run the remaining steps
+            stopped, ok = True, False
+            out.append({"n": i + 1, "do": st.get("do"), "target": st.get("target"), "value": st.get("value"), "status": "skipped", "detail": "stopped by you", "ms": 0})
+            break
         t0 = time.time()
         c0, k0 = len(allcalls), len(console)
         hooks["healed_now"] = None
@@ -545,4 +550,4 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     evidence.update(console=console[:8], network=net[:10])
     if not ok and "screenshot" not in evidence:
         evidence["screenshot"] = None
-    return {"ok": ok and not bad, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-30:]}
+    return {"ok": ok and not bad, "stopped": stopped, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-30:]}

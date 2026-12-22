@@ -79,3 +79,25 @@ def test_unknown_button_is_asked_then_remembered(monkeypatch):
     hooks2 = {"ask_target": lambda label, field: None}
     loc, _ = flowrun._find(None, "Nothing", hooks2)
     assert loc is None and flowrun._find(None, "Nothing", hooks2)[0] is None                       # asked once per run, then it just fails
+
+
+def test_stop_skips_the_remaining_steps_instead_of_failing_or_passing(monkeypatch):
+    class P:
+        url = "http://x"
+        def on(self, *a): pass
+        def remove_listener(self, *a): pass
+        def screenshot(self, **k): return b""
+    ran = []
+    monkeypatch.setattr(flowrun, "do_step", lambda page, base, st, hooks=None: ran.append(st["do"]) or ("passed", "ok"))
+    stop = {"now": False}
+    hooks = {"should_stop": lambda: stop["now"]}
+    steps = [{"do": "goto", "value": "/"}, {"do": "click", "target": "A"}, {"do": "click", "target": "B"}]
+    monkeypatch.setattr(flowrun, "run_flow", flowrun.run_flow)
+    orig = flowrun.do_step
+    def step(page, base, st, hooks=None):
+        r = orig(page, base, st, hooks)
+        stop["now"] = True
+        return r
+    monkeypatch.setattr(flowrun, "do_step", step)
+    r = flowrun.run_flow(P(), "http://x", steps, None, None, hooks)
+    assert r["stopped"] and not r["ok"] and ran == ["goto"] and r["steps"][-1]["status"] == "skipped"
