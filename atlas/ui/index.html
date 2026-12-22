@@ -105,6 +105,7 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .pcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}.pcard:hover{border-color:var(--acc2);box-shadow:0 2px 10px #0f172a14}
 .pcard b{font-size:16px}.pcard .u{color:var(--mut);font-size:12px;word-break:break-all}
 .sgroup{margin-top:14px}.sgroup h3{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.srow[hidden]{display:none}
 .srow{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:6px}
 .srow .t{flex:1}.srow .t small{display:block;color:var(--mut)}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}
@@ -312,7 +313,9 @@ async function projects(){
     <table style="width:100%;margin-top:6px;border-collapse:collapse"><tr><td style="width:130px;color:var(--mut);vertical-align:top">Preconditions</td><td>${esc(i.detail.preconditions)}</td></tr>
     <tr><td style="color:var(--mut);vertical-align:top">Test steps</td><td><ol style="margin:0;padding-left:18px">${i.detail.steps.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></td></tr>
     <tr><td style="color:var(--mut);vertical-align:top">Expected result</td><td>${esc(i.detail.expected)}</td></tr><tr><td style="color:var(--mut);vertical-align:top">Test data</td><td>${esc(i.detail.test_data)}</td></tr></table></details>`:"";
-  const row=i=>`<div class="srow" style="flex-wrap:wrap">${i.tc?`<code style="color:var(--acc)">${esc(i.tc)}</code>`:""}<div class="t"><b>${esc(i.title)}</b>${i.priority?` <span class="chip ${PCOL[i.priority]||"kind"}">${esc(i.priority)}</span>`:""}${i.new?' <span class="chip new">new</span>':""}${i.writes?' <span class="chip kind">creates test data</span>':""}<small>${esc(i.area)}${i.promise?" · "+esc(i.promise):""}${i.checks?` · ${i.checks} checks`:""}${i.steps?` · ${i.steps} steps`:""}</small></div>
+  const COST=i=>i.writes||i.type==="apiwrite"?"writes":(["golden","aisec","agent","workflow"].includes(i.type)?"money":"free");
+  const COSTL={free:"Free: read only",money:"Can cost money (AI calls)",writes:"Writes data"};
+  const row=i=>`<div class="srow" style="flex-wrap:wrap" data-pri="${esc(i.priority||"P2")}" data-cost="${COST(i)}" data-res="${i.last?esc(i.last.status):"none"}"><input type="checkbox" class="tick" data-tick="${esc(i.id)}" title="Tick to run only the ticked tests">${i.tc?`<code style="color:var(--acc)">${esc(i.tc)}</code>`:""}<div class="t"><b>${esc(i.title)}</b>${i.priority?` <span class="chip ${PCOL[i.priority]||"kind"}">${esc(i.priority)}</span>`:""}${i.new?' <span class="chip new">new</span>':""}${i.writes?' <span class="chip kind">creates test data</span>':""} <span class="chip kind" title="${COSTL[COST(i)]}">${COST(i)==="free"?"free":COST(i)==="money"?"may cost money":"writes data"}</span><small>${esc(i.area)}${i.promise?" · "+esc(i.promise):""}${i.checks?` · ${i.checks} checks`:""}${i.steps?` · ${i.steps} steps`:""}</small></div>
     ${i.last?`<span class="chip ${esc(i.last.status)}" title="${esc(i.last.summary)}">${esc(i.last.status==="test_problem"?"test problem":i.last.status)}</span><span style="color:var(--mut);font-size:12px">${ago(i.last.at)}</span>`:`<span class="chip kind">not run</span>`}
     <button class="btn" data-run="${esc(i.id)}">Test this</button>${detail(i)}</div>`;
   $("#main").innerHTML=`<div style="max-width:1000px;margin:0 auto;overflow:auto;height:100%"><div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b style="font-size:19px">${esc(c.name)}</b><div class="u" style="color:var(--mut)">${esc(c.url||"no address yet")}</div></div>
@@ -327,6 +330,11 @@ async function projects(){
     ${audHtml}
     ${bugs.length?`<div class="sgroup"><h3>Bugs found (${bugs.length}) <a class="btn" style="text-decoration:none;font-size:12px" href="/api/studio/bugs.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-bugs.csv">⬇ Bugs (CSV)</a></h3><div style="margin:6px 0">Show: <select id="bfil"><option value="">all (${bugs.length})</option><option value="open">still to fix (${bugs.filter(b=>["new","open","assigned","reopened"].includes(b.status)).length})</option><option value="retest">waiting for a retest (${bugs.filter(b=>["fixed","retest"].includes(b.status)).length})</option><option value="done">verified or closed (${bugs.filter(b=>["verified","closed"].includes(b.status)).length})</option></select></div><div id="buglist">${bugs.map(bugCard).join("")}</div></div>`:""}
     <div class="sgroup"><h3>Documents (${sv.docs.length})</h3>${sv.docs.map(d=>`<span class="chip kind" style="margin-right:6px">${esc(d.kind.replace("_"," "))}: ${esc(d.name)} <a href="#" data-deldoc="${esc(d.name)}" title="Remove this document from the project" style="color:#b91c1c;text-decoration:none;margin-left:4px">✕</a></span>`).join("")||'<span style="color:var(--mut)">none yet</span>'}</div>
+    ${sv.items.length?`<div class="card" id="pickbar" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Choose what to run</b>
+      <select id="fpri" title="Priority"><option value="">Any priority</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select>
+      <select id="fcost" title="What a run may cost"><option value="">Any cost</option><option value="free">Free (read only)</option><option value="money">Can cost money</option><option value="writes">Writes data</option></select>
+      <select id="fres" title="Last result"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
+      <button class="btn" id="tickall">Tick all shown</button><button class="btn" id="tickclr">Clear</button><button class="btn pri" id="runtick" disabled>Run ticked (0)</button></div>`:""}
     ${sv.items.length?Object.entries(groups).map(([k,t])=>{const it=sv.items.filter(i=>i.type===k);return it.length?`<div class="sgroup"><h3>${t} (${it.length})</h3>${it.map(row).join("")}</div>`:""}).join(""):`<div class="empty">No test suite yet. Open the chat and press “Build my test suite”.</div>`}</div>`;
   document.querySelectorAll("[data-deldoc]").forEach(a=>a.onclick=async e=>{e.preventDefault();const n=a.dataset.deldoc;if(!confirm(`Remove “${n}” from this project?\n\nThe tests already built stay; rebuild the suite to build them again without it.`))return;try{const r=await api("/api/studio/doc/delete",{id:PID,name:n,confirm:true});toast(r.message);go("projects",PID)}catch(x){toast(x.message)}});
   const bf=$("#bfil");if(bf)bf.onchange=()=>{const g={"":null,open:["new","open","assigned","reopened"],retest:["fixed","retest"],done:["verified","closed"]}[bf.value];const all=bugs;$("#buglist").innerHTML=all.filter(b=>!g||g.includes(b.status)).map(bugCard).join("")};
@@ -338,6 +346,14 @@ async function projects(){
   $("#pchat").onclick=()=>go("chat",PID);
   const pre=$("#preexplore");if(pre)pre.onclick=()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"check_changes"}}),400)};
   $("#pgap").onclick=()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"gap_report"}}),400)};
+  const shown=()=>[...document.querySelectorAll(".srow[data-cost]")].filter(r=>!r.hidden);
+  const refreshTick=()=>{const n=[...document.querySelectorAll(".tick:checked")].length,b=$("#runtick");if(b){b.disabled=!n;b.textContent=`Run ticked (${n})`}};
+  const applyFilter=()=>{if(!$("#fpri"))return;const p=$("#fpri").value,c=$("#fcost").value,r=$("#fres").value;document.querySelectorAll(".srow[data-cost]").forEach(x=>{x.hidden=!((!p||x.dataset.pri===p)&&(!c||x.dataset.cost===c)&&(!r||x.dataset.res===r))});refreshTick()};
+  ["#fpri","#fcost","#fres"].forEach(s=>{const e=$(s);if(e)e.onchange=applyFilter});
+  if($("#tickall"))$("#tickall").onclick=()=>{shown().forEach(r=>r.querySelector(".tick").checked=true);refreshTick()};
+  if($("#tickclr"))$("#tickclr").onclick=()=>{document.querySelectorAll(".tick").forEach(t=>t.checked=false);refreshTick()};
+  if($("#runtick"))$("#runtick").onclick=()=>{const ids=[...document.querySelectorAll(".tick:checked")].map(t=>t.dataset.tick);if(!ids.length)return;go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run_items",ids}}),400)};
+  document.querySelectorAll(".tick").forEach(t=>t.onchange=refreshTick);
   $("#pall").onclick=async()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run"}}),400)};
   $("#main").onclick=async e=>{const rp=e.target.closest("[data-replay]");if(rp){e.preventDefault();go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"replay",run:rp.dataset.replay}}),400);return}
     const b=e.target.closest("[data-run],[data-retest]");if(!b)return;go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"run_items",ids:[b.dataset.run||b.dataset.retest]}}),400)};
