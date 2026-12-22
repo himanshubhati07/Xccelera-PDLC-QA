@@ -20,6 +20,8 @@ from core import Http, redact
 
 LEAK = re.compile(r"(Traceback \(most recent|at [\w.$]+\([\w./-]+:\d+\)|\bNullPointerException\b|psycopg2|sqlalchemy|SQLSTATE|"
                   r"\"password\"\s*:\s*\"[^\"]+\"|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})")
+AUTHFLOW = re.compile(r"/(auth|oauth|sso|login|logout|signin|signup|register|session|csrf|demo-users)(/|$)", re.I)     # the login page itself calls these before anyone is signed in
+AUTHFLOW_PROTECTED = re.compile(r"/auth/(me|profile|account)/?$", re.I)
 PUBLIC = re.compile(r"/(health|healthz|readyz|livez|ready|live|ping|version|openapi\.json)/?$", re.I)     # public by design: not an auth bug
 PAGED = {"limit", "page", "page_size", "per_page", "offset", "size"}
 SLOW_MS = 3000
@@ -58,6 +60,10 @@ def make_cases(tabs):
                 if path is None:
                     cases.append(_case(t, f, e, "OPEN", counters, None, "not testable: the browser never saw an example id for this call"))
                     continue
+                seen = [x for x in e.get("statuses", []) if isinstance(x, int)]
+                if seen and all(x >= 400 for x in seen):
+                    cases.append(_case(t, f, e, "OPEN", counters, None, f"not testable: when the browser saw this call it already answered {seen[0]}, so there is nothing to compare with (it may be a call of the login page)"))
+                    continue
                 req = [k for k in e.get("params", []) if k.get("required") and k.get("in") == "query"]
                 if req and not e["sample_path"]:
                     cases.append(_case(t, f, e, "OPEN", counters, None, "not testable: needs required query values nobody has seen"))
@@ -67,7 +73,7 @@ def make_cases(tabs):
                     kinds.insert(3, "SHAPE")
                 if {p["name"].lower() for p in e.get("params", [])} & PAGED:
                     kinds.append("BAD")
-                if PUBLIC.search(e["path"]):
+                if PUBLIC.search(e["path"]) or (AUTHFLOW.search(e["path"]) and not AUTHFLOW_PROTECTED.search(e["path"])):
                     kinds.remove("AUTH")                     # health probes are meant to answer without a login
                 for k in kinds:
                     cases.append(_case(t, f, e, k, counters, path, None))

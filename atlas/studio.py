@@ -662,9 +662,11 @@ def build_suite(cid, progress):
     d = load_json(API.cdir(cid) / "discovery.json", None)
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     entries = agents.detect(d["screens"], d["endpoints"])
-    thin = len(d["screens"]) >= 6 and len(d["endpoints"]) < len(d["screens"])
+    one_page = len(d["screens"]) <= 1
+    thin = (len(d["screens"]) >= 6 and len(d["endpoints"]) < len(d["screens"])) or one_page
     say(cid, f"Explored: {len(d['screens'])} pages, {len(d['endpoints'])} API calls, {len(entries)} places an agent can be started."
-        + (" That is fewer API calls than pages, which usually means the site loaded slowly while I looked. Say “rebuild the suite” to explore again before you rely on this map." if thin else ""), "text",
+        + (" Only ONE page was found, and its calls look like the login page's own. The login may not have worked, or the site shows no menu. Check the login in the Credentials tab, then explore again. I will not trust this map." if one_page else
+           " That is fewer API calls than pages, which usually means the site loaded slowly while I looked. Say “rebuild the suite” to explore again before you rely on this map." if thin else ""), "text",
         **({"buttons": [btn("Explore again (rebuild the suite)", "build", "pri")]} if thin else {}))
     brief, docs = None, docs_of(cid)
     op_step(cid, 0, f"done: {len(d['screens'])} pages, {len(d['endpoints'])} API calls")

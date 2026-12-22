@@ -53,3 +53,16 @@ def test_a_problem_card_says_in_plain_words_what_happened_and_what_should_have()
     for label in ("What I did:", "What happened:", "What should happen:", "What it means:", "Who looks at it:"):
         assert label in out
     assert "WITHOUT signing in" in out and "security" in out
+
+
+def test_login_page_calls_are_not_reported_as_bugs():
+    import testgen
+    ep = lambda path, st: {"method": "GET", "path": path, "key": "GET " + path, "sample_path": path, "statuses": st, "params": [], "shape": None}
+    tabs = [{"name": "Home", "features": [{"name": "Login", "endpoints": [ep("/api/auth/demo-users", [404]), ep("/api/auth/me", [401]), ep("/api/auth/sso/config", [200]), ep("/api/items", [200])]}]}]
+    cases = testgen.make_cases(tabs)
+    by = {}
+    for c in cases:
+        by.setdefault(c["endpoint"], []).append(c)
+    assert all(c.get("skip") for c in by["GET /api/auth/demo-users"]) and all(c.get("skip") for c in by["GET /api/auth/me"])
+    assert "AUTH" not in [c["check"] for c in by["GET /api/auth/sso/config"]]
+    assert "AUTH" in [c["check"] for c in by["GET /api/items"]]
