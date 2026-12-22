@@ -41,3 +41,17 @@ def test_browser_session_is_used_when_api_login_gives_no_session():
     srv.shutdown()
     assert asked and res[0]["status"] != "skipped"
     assert res[0].get("http") != 401
+
+
+def test_browser_session_works_inside_a_running_browser_loop():
+    """The studio runs API checks while a live-preview browser is open in the same thread: the sign-in must not start Playwright there."""
+    import discover
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        br = pw.chromium.launch()
+        br.new_page()
+        try:
+            discover.browser_session("http://127.0.0.1:9", "a@b.c", "x")
+        except Exception as e:
+            assert "asyncio loop" not in str(e)
+        br.close()

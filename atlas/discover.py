@@ -507,6 +507,13 @@ TOKEN_JS = """() => {
 
 
 def browser_session(base, email, password, headless=True):
+    """Runs the sign-in in its own thread: Playwright's sync API refuses to start inside a thread that already has a browser loop running."""
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+        return ex.submit(_browser_session, base, email, password, headless).result(timeout=240)
+
+
+def _browser_session(base, email, password, headless=True):
     """Sign in the way a person does (password, then the second step if the site has one) and return the headers that make API calls signed in:
     {"Authorization": ..., "Cookie": ...}. None when the sign-in did not work. Used when the plain API login cannot do the second step."""
     from playwright.sync_api import sync_playwright
