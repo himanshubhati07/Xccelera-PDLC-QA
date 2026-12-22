@@ -45,3 +45,11 @@ def test_cases_are_tagged_positive_negative_or_edge():
     assert studio.variant_of("Name with 300 characters and special chars") == "edge"
     assert studio.variant_of("Home opens") == "positive"
     assert studio.variant_of("anything", "Negative") == "negative"
+
+
+def test_a_problem_card_says_in_plain_words_what_happened_and_what_should_have():
+    import explain
+    out = "\n".join(explain.plain_lines(explain.explain({"check": "AUTH", "http": 200, "path": "/api/dashboards", "tab": "Dashboard"})))
+    for label in ("What I did:", "What happened:", "What should happen:", "What it means:", "Who looks at it:"):
+        assert label in out
+    assert "WITHOUT signing in" in out and "security" in out

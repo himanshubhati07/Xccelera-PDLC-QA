@@ -2083,11 +2083,11 @@ def _run_item(cid, item, ctx, progress):
 
 
 def _card_lines(res):
-    out = []
-    for x in res.get("cards", []):
-        out += [x["tester"], f"Send to: {x['owner']}  |  {str(x['developer'].get('detail', ''))[:160]}"]
-    if res.get("more"):
-        out.append(f"... and {res['more']} more (see the report)")
+    out, cards = [], res.get("cards", [])
+    for x in cards[:4]:
+        out += explain.plain_lines(x)
+    if len(cards) > 4 or res.get("more"):
+        out.append(f"... and {len(cards) - 4 + (res.get('more') or 0)} more problems like these (see the report)")
     return out
 
 
@@ -2109,10 +2109,9 @@ def _flow_issue(cid, item, res):
 
 
 def _bug_lines(res):
-    out = []
-    for bid, new in res.get("bugs", []):
-        out.append(f"Saved as {bid} with screenshot and console/network evidence" if new else f"Same root cause as {bid}: added to it instead of a duplicate")
-    return out
+    new = [b for b, n in res.get("bugs", []) if n]
+    old = [b for b, n in res.get("bugs", []) if not n]
+    return ([f"Saved as {', '.join(new)} in the Bugs tab, with screenshot and evidence"] if new else []) + ([f"Same cause as {', '.join(old)}: added to it, no duplicate"] if old else [])
 
 
 def _announce(cid, item, i, n):

@@ -133,3 +133,36 @@ def explain(r, atlas_entry=None, base=""):
     ])
     return {"key": key, "class": klass, "tester": en, "causes": causes, "owner": owner,
             "where": where, "developer": dev, "copy": copy}
+
+
+# ---- plain words for the tester: what was done, what happened, what should have happened, what it means
+HTTP_WORDS = {200: "OK, with data", 201: "created", 204: "OK, no data", 301: "moved", 302: "moved", 400: "bad request", 401: "refused: not signed in", 403: "refused: not allowed",
+              404: "not found (the address does not exist)", 405: "method not allowed", 408: "timed out", 409: "conflict", 422: "input refused", 429: "too many requests",
+              500: "server crashed", 502: "gateway error", 503: "service unavailable", 504: "gateway timeout"}
+
+PLAIN = {   # key -> (what Atlas did, what should have happened, what it means for you)
+    "open_4xx": ("Asked the server for this data while signed in as the test user.", "The server should hand over the data (an OK answer).",
+                 "Often this is not a product fault: the test user may not be allowed to see this part, or the address has changed. Check the role of the test account first."),
+    "open_5xx": ("Asked the server for this data while signed in.", "The server should answer normally.", "The server itself failed. This is a real problem for the developers."),
+    "open_0": ("Tried to reach the server.", "The server should answer.", "Atlas could not connect (site down, network or wrong address). Nothing was tested."),
+    "auth_open": ("Asked for this data WITHOUT signing in.", "The server should refuse, because the visitor is nobody.", "Anyone on the internet can read this data. This is a security problem: tell the developers first."),
+    "json_bad": ("Asked for this data and read the answer.", "The answer should be clean data the screens can use.", "The answer is broken (for example an error page instead of data), so the screen may show nothing."),
+    "shape_missing": ("Asked for this data and compared it with what the screen needs.", "The answer should still contain every field the screen uses.", "A field disappeared. The screen that needs it can break."),
+    "slow": ("Asked for this data and timed the answer.", "It should answer in a few seconds.", "It works but is slow. Repeat the run before reporting: a busy test site can cause this."),
+    "leak": ("Asked for this data and looked at the answer.", "The answer should never show secrets or internal error details.", "Internal details are visible to users. This is a security problem."),
+    "bad_5xx": ("Sent a deliberately wrong value.", "The server should say politely that the value is wrong.", "The wrong value crashes the server instead. The developers should validate the input."),
+    "bad_ok": ("Sent a deliberately wrong value.", "The server should say that the value is wrong.", "The wrong value was accepted without a word. Low priority."),
+}
+
+
+def plain_lines(card, base=""):
+    """The card as a few labelled plain lines. `card` is what explain() returned."""
+    did, should, means = PLAIN.get(card["key"], ("Ran this check.", "It should pass.", card["tester"]))
+    dev, w = card.get("developer", {}), card.get("where", {})
+    path = dev.get("path") or w.get("endpoint") or ""
+    http = dev.get("http")
+    got = f"The server answered {http}: {HTTP_WORDS.get(http, 'unexpected')}." if http else f"{card['tester']}"
+    if card["key"] == "auth_open":
+        got = f"The server answered {http or 200} (it gave the data) to a visitor who is not signed in."
+    return [f"▸ {('GET ' + path) if path else card['tester']}" + (f"   (area: {w['tab']})" if w.get("tab") else ""),
+            f"What I did: {did}", f"What happened: {got}", f"What should happen: {should}", f"What it means: {means}", f"Who looks at it: {card['owner']}"]
