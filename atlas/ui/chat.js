@@ -47,7 +47,7 @@
     if (live) return [st === "paused_by_user" ? {l: "▶ Resume", ev: {type: "action", action: "resume"}} : {l: "⏸ Pause", ev: {type: "action", action: "pause"}}, {l: "■ Stop", ev: {type: "action", action: "stop"}, confirm: "Stop this run? The results so far are saved."}, {l: "What is it doing?", ev: {type: "text", text: "what are you doing right now?"}}];
     if (!(S.suite > 0)) return [{l: "Explore the site and build my test suite", ev: {type: "action", action: "build"}}, {l: "📎 Add documents", docs: true}];
     return [{l: "Start testing everything", ev: {type: "action", action: "run"}}, {l: "Is anything new on the site?", ev: {type: "action", action: "check_changes"}}, {l: "Run the workflow", ev: {type: "text", text: "run the workflow"}},
-      {l: "Compare documents with the app", ev: {type: "action", action: "gap_report"}}, {l: "Open bugs", go: "projects"}];
+      {l: "Compare documents with the app", ev: {type: "action", action: "gap_report"}}, {l: "Rebuild the test suite", ev: {type: "action", action: "build"}, confirm: "Explore the site again and write a new test suite?\n\nIt uses AI calls and takes a few minutes. The bugs and past results are kept."}, {l: "Open bugs", go: "projects"}];
   }
   function drawChips() {
     const box = $("#chips");
