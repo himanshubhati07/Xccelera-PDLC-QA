@@ -1706,6 +1706,16 @@ def find_workflow_pages(cid, ctx, entry, verify=None, limit=24, progress=None):
     return out
 
 
+MAX_AUTO_GATES = 6
+
+
+def approval_policy(cid):
+    """Auto-approve is OFF unless the tester turned it on, and it only ever works on a site marked as a TEST site. `active` is the only thing the runner trusts."""
+    c = API.conn(cid) or {}
+    marked = _host(c.get("url", "")) in (c.get("safe_hosts") or [])
+    return {"on": bool(c.get("auto_approve")), "test_site": marked, "active": bool(c.get("auto_approve")) and marked}
+
+
 def _exec_workflow(cid, item, ctx, progress):
     e, d = _entry(cid, item["entry"])
     if not e:
@@ -1819,6 +1829,21 @@ def _exec_workflow(cid, item, ctx, progress):
     progress.ask = _ask
     op_detail(cid, f"Running the staged workflow on {target}: " + ("continuing from the stage it has reached (no files added)" if resume else "adding sample files, then pressing Continue stage by stage") + " (the live picture shows it)")
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], WORKFLOW_WAIT_S, API.usage_paths(d), True, progress, cid)
+    gates = 0
+    while approval_policy(cid)["active"] and any("human gate" in n.lower() for n in bt.get("notes", [])) and gates < MAX_AUTO_GATES:
+        ok, note = agentrun.approve_waiting_gate(ctx["c"]["url"], ctx["email"], ctx["pw"], target, True, progress)
+        audit(cid, "auto_approve" if ok else "auto_approve_failed", f"{target}: {note}", "policy")
+        if not ok:
+            say(cid, "Auto-approve is on, but I could not approve the gate: " + note + " Decide it yourself, then press “I approved it: continue from where it is”.")
+            break
+        gates += 1
+        say(cid, f"Auto-approve is on for this test site, so Atlas approved gate {gates}: {note}", "text")
+        ins2 = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], {"target": {"value": target}, "resume": {"value": "yes"}})
+        nxt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins2, [], WORKFLOW_WAIT_S, API.usage_paths(d), True, progress, cid)
+        done_notes = [n.replace("human gate", "gate (approved automatically)").replace("Atlas never approves", "approved by the auto-approve policy") for n in bt.get("notes", [])]
+        nxt["runs"] = [r for r in bt.get("runs", [])] + [r for r in nxt.get("runs", []) if not str(r.get("label", "")).lower().startswith("where it stands")]
+        nxt["notes"] = done_notes + nxt.get("notes", [])
+        bt = nxt
     res = _batch_result(bt, ctx["c"])
     try:
         val = aieval.workflow_validation(bt, [x["name"] for x in e.get("stages", [])])
@@ -2970,6 +2995,8 @@ def _route(cid, text):
     t = text.lower()
     if re.search(r"\b(gap|gaps|coverage|not covered|documents? (vs|versus|against)|compare (the )?(docs|documents|guide)|guide (vs|versus|against))\b", t):
         return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
+    if re.search(r"auto.?approv|approve (the )?gates? (for me|automatically|by itself)|approvals? (on|off|policy)", t):
+        return handle(cid, {"type": "action", "action": "autoapprove_info"}, quiet=True)
     if re.search(r"\be-?mail\b|\bmail\b", t) and re.search(r"\b(report|draft|bugs?|problems?|results?|write|team|send|bhej)\b", t):
         return handle(cid, {"type": "action", "action": "mail_draft"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
@@ -3330,6 +3357,21 @@ def handle(cid, ev, quiet=False):
             d = mail_draft(cid)
             say(cid, "Here is a short e-mail for your team. Nothing is sent from here: open it in your mail app and press Send there.\n\n**Subject:** " + d["subject"] + "\n\n" + d["body"],
                 buttons=[btn("Open in my mail app", "open_url", "pri", url=d["mailto"]), btn("Open the full report", "open_url", url=f"/api/studio/report.html?id={urllib.parse.quote(cid)}")])
+        elif a == "autoapprove_info":
+            pol = approval_policy(cid)
+            say(cid, ("**Auto-approve is ON** for this test site: when a staged workflow stops at an approval or sign-off, Atlas presses it, writes what the confirmation said in the chat and in the audit log, and carries on (at most " + str(MAX_AUTO_GATES) + " gates per run)."
+                      if pol["active"] else "**Auto-approve is OFF.** Atlas never approves on its own: a workflow stops at each approval and waits for you.") +
+                "\n\nTurn it on only for a site that is yours to test. It never works on a site that is not marked as a TEST site, and a real approval in a live product cannot be undone.",
+                buttons=[btn("Turn it OFF", "autoapprove_off", "pri")] if pol["on"] else [btn("Yes: this is our TEST site, approve gates automatically there", "autoapprove_on", "pri")])
+        elif a in ("autoapprove_on", "autoapprove_off"):
+            c2 = dict(API.conn(cid))
+            on = a == "autoapprove_on"
+            c2["auto_approve"] = on
+            if on:
+                c2["safe_hosts"] = sorted(set(c2.get("safe_hosts", [])) | {_host(c2.get("url", ""))})
+            API.save_conn(c2)
+            audit(cid, "auto_approve_on" if on else "auto_approve_off", c2.get("url", ""), "tester")
+            say(cid, "Auto-approve is now ON for this test site. Workflows will approve their gates and carry on by themselves." if on else "Auto-approve is now OFF. Atlas will stop at every approval again.")
         elif a == "gap_report":
             _start(cid, "studio", lambda p: docs_vs_app(cid, p), "Compare the documents with the application", echo=not quiet)
         elif a == "gap_tests":

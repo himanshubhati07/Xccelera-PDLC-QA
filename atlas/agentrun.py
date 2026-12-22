@@ -500,6 +500,67 @@ def gate_text(page):
     return "It needs a decision from a person."
 
 
+APPROVE_BTN = re.compile(r"^\s*(approve|sign.?off)\b", re.I)
+NOT_APPROVE = re.compile(r"reject|decline|deny|cancel|send back|request changes|undo|revoke", re.I)
+CONFIRM_BTN = re.compile(r"^\s*(confirm|sign.?off|approve|yes|ok|continue)\b", re.I)
+
+
+def approve_gate(page):
+    """Press the approval control of the gate that is showing on this page, and confirm its dialog. Returns (pressed, note).
+    ONLY called when the tester has turned auto-approve on for a site marked as a TEST site (see studio.approval_policy): it is the one place in Atlas that presses an approval."""
+    gate = gate_text(page)
+    for b in page.get_by_role("button").all():
+        try:
+            label = (b.inner_text() or "").strip()
+            if not label or not APPROVE_BTN.search(label) or NOT_APPROVE.search(label) or not b.is_visible() or not b.is_enabled():
+                continue
+            if b.evaluate("e => !!e.closest('[data-atlas-stepper],ol,nav,header')"):
+                continue
+            b.scroll_into_view_if_needed(timeout=3000)
+            b.click(timeout=8000)
+            page.wait_for_timeout(900)
+            warn = ""
+            dlg = page.get_by_role("dialog")
+            if dlg.count() and dlg.first.is_visible():
+                warn = re.sub(r"\s+", " ", redact(dlg.first.inner_text() or "", 240)).strip()
+                for c in dlg.first.get_by_role("button").all():
+                    cl = (c.inner_text() or "").strip()
+                    if CONFIRM_BTN.search(cl) and not NOT_APPROVE.search(cl) and c.is_visible() and c.is_enabled():
+                        c.click(timeout=8000)
+                        break
+            page.wait_for_timeout(2000)
+            return True, f"pressed “{label}”. {gate}" + (f" The confirmation said: “{warn}”." if warn else "")
+        except Exception:                                              # noqa: BLE001
+            continue
+    return False, "no approve button was found on the page. " + gate
+
+
+def approve_waiting_gate(base, email, password, target, headless, progress):
+    """Open the test record in a fresh signed-in browser and approve the gate it is waiting at. Returns (pressed, note)."""
+    from playwright.sync_api import sync_playwright
+    from discover import ui_login
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(headless=headless)
+        try:
+            ctx = br.new_context(viewport={"width": 1440, "height": 900})
+            lp = ctx.new_page()
+            progress("Signing in to approve the gate")
+            if not ui_login(lp, base, email, password):
+                return False, "could not sign in to approve the gate"
+            lp.close()
+            page = ctx.new_page()
+            page.goto(base + target, wait_until="domcontentloaded")
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:                                          # noqa: BLE001
+                pass
+            page.wait_for_timeout(1200)
+            progress("Auto-approve is on for this test site: approving the gate")
+            return approve_gate(page)
+        finally:
+            br.close()
+
+
 def count_rows(path):
     """Rows with something in them in a .csv / .xlsx / .xlsm (the sheet with the most rows), or None for a type that cannot be counted. This is what the product should report back."""
     try:

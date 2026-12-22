@@ -15,6 +15,7 @@
     {c: "/bugs", d: "Open the project page with the bugs", go: "projects"},
     {c: "/manual", d: "Manual testing", go: "manual"},
     {c: "/ai", d: "AI testing", go: "ai"},
+    {c: "/autoapprove", d: "Let Atlas approve workflow gates by itself on a test site (off by default)", ev: {type: "action", action: "autoapprove_info"}},
     {c: "/mail", d: "Write a short e-mail about the open problems", ev: {type: "text", text: "write the e-mail report"}},
     {c: "/report", d: "Open the HTML report", url: () => `/api/studio/report.html?id=${encodeURIComponent(PID)}`},
   ];
