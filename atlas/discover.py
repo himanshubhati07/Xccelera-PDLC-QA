@@ -82,6 +82,58 @@ def _shape(body):
     return None
 
 
+MFA_BY_HOST = {}            # host -> function(label) -> the 6-digit code the tester gives (set by the studio while a job of that project runs)
+OTP_JS = """() => {
+  const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const ins = [...document.querySelectorAll('input')].filter(i => vis(i) && !['password','hidden','checkbox','radio','submit','button','file'].includes(i.type));
+  const lab = i => ((i.closest('label') || {}).innerText || i.getAttribute('aria-label') || i.placeholder || i.name || i.id || '').split('\\n')[0].trim();
+  const singles = ins.filter(i => i.maxLength === 1);
+  const one = ins.find(i => i.autocomplete === 'one-time-code' || /otp|one.?time|verif|authenticator|2fa|mfa|6.?digit|security code|\\bcode\\b|\\btoken\\b/i.test(lab(i) + ' ' + i.name + ' ' + i.id));
+  const text = document.body.innerText || '';
+  const wants = /authenticator|verification code|6.?digit|one.?time|two.?step|2.?step|two.?factor|mfa/i.test(text);
+  if (singles.length >= 4) return {kind: 'boxes', label: 'the 6-digit code', n: singles.length};
+  if (one || (wants && ins.length === 1)) { const i = one || ins[0]; return {kind: 'one', label: lab(i) || 'the 6-digit code'}; }
+  return null;
+}"""
+
+
+def fill_code_step(page, code):
+    info = page.evaluate(OTP_JS)
+    if not info:
+        return False
+    if info["kind"] == "boxes":
+        page.locator("input[maxlength='1']:visible").first.click()
+        page.keyboard.type(code, delay=60)
+    else:
+        box = page.locator('input[autocomplete="one-time-code"]:visible, input:not([type=password]):not([type=hidden]):not([type=checkbox]):visible').first
+        box.fill(code)
+        box.press("Enter")
+    return True
+
+
+def code_step(page, base):
+    """Signed in with the password but the site wants a second step (a code from an authenticator app)? Ask the tester for the code and type it.
+    Returns True when there was no code step or it was accepted, False when a code was needed and not given or not accepted."""
+    for attempt in range(3):
+        try:
+            info = page.evaluate(OTP_JS)
+        except Exception:
+            info = None
+        if not info:
+            return True
+        ask = MFA_BY_HOST.get(host_of(base))
+        code = ask(info["label"], attempt) if ask else None
+        if not code:
+            return False
+        fill_code_step(page, re.sub(r"\D", "", str(code)) or str(code))
+        try:
+            page.wait_for_load_state("networkidle", timeout=20000)
+        except Exception:
+            pass
+        page.wait_for_timeout(1200)
+    return not page.evaluate(OTP_JS)
+
+
 def ui_login(page, base, email, password):
     """Fill the login form. Tries the usual login addresses first and skips a sign-up form (it has 2 password boxes).
     Returns True when no password box is left on a non-login page."""
@@ -107,6 +159,8 @@ def ui_login(page, base, email, password):
     except Exception:
         pass
     page.wait_for_timeout(900)
+    if not code_step(page, base):
+        return False
     return not is_login_page(page) and page.locator('input[type="password"]:visible').count() == 0
 
 

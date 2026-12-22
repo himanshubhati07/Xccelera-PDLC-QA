@@ -447,6 +447,42 @@ def need_secret(cid, label):
     return cmd["value"]
 
 
+def need_code(cid, label, attempt=0):
+    """The site wants a 6-digit code after the password. Order: an authenticator key saved in the Credentials tab (Atlas makes the code itself), a fixed code saved there, then ask the tester."""
+    folder = API.cdir(cid)
+    if attempt == 0:
+        key = vault.find_kind(cid, folder, "authenticator key")
+        if key:
+            try:
+                code = vault.totp(vault.secret_of(cid, folder, key["id"]))
+                vault.touch(folder, key["id"])
+                say(cid, f"The site asked for a 6-digit code. I made it from the authenticator key saved as “{key['label']}” (the Credentials tab).", "text")
+                return code
+            except Exception:                                          # noqa: BLE001
+                say(cid, "The authenticator key saved in the Credentials tab is not a valid key, so I ask you for the code.", "text")
+    if unattended(cid):
+        return None
+    fixed = vault.find_kind(cid, folder, "otp / pin")
+    if fixed and attempt == 0:
+        k = choose(cid, f"The site asks for a 6-digit code after the password. I have a code saved as “{fixed['label']}”. Use it?", [f"Yes, use “{fixed['label']}”", "No, I will type the code", "Skip"], title="The site wants a second step")
+        if k == 0:
+            vault.touch(folder, fixed["id"])
+            return vault.secret_of(cid, folder, fixed["id"])
+        if k != 1:
+            return None
+    say(cid, ("That code was not accepted. " if attempt else "") + "The site now asks for the 6-digit code of the second step (your authenticator app). Type the code you see now: it changes every 30 seconds, so be quick. "
+        "If it is a fixed demo code, tick the box and I keep it in the Credentials tab. (You can also save the authenticator KEY there, and I make the codes myself.)", "form", name="secret",
+        fields=[{"name": "value", "label": label or "6-digit code"}, {"name": "save", "label": "This code never changes (a demo code): save it in the Credentials tab", "type": "checkbox"}], submit="Use this code")
+    op_detail(cid, "Waiting for you: type the 6-digit code from your authenticator app")
+    cmd = _wait(cid)
+    if cmd.get("cmd") != "secret" or not cmd.get("value"):
+        return None
+    if cmd.get("save"):
+        vault.save(cid, folder, {"label": "Login code (fixed)", "kind": "otp / pin", "secret": cmd["value"], "source": "asked at login"})
+        audit(cid, "credential_saved", "a fixed login code", "tester")
+    return cmd["value"]
+
+
 def ask_docs(cid):
     say(cid, "Now give me the documents. The more complete they are, the stronger the test suite I can build.\n\n"
              "• User guide: the whole system, 1-to-1 flow, every screen and step (most important)\n"
@@ -3396,6 +3432,9 @@ def _start(cid, kind, fn, label, echo=True):
     if echo:
         say(cid, label, "text", who="user")
     def guarded(progress):
+        host = discover.host_of((API.conn(cid) or {}).get("url", "")) if API.conn(cid) else ""
+        if host:
+            discover.MFA_BY_HOST[host] = lambda lab, attempt=0: need_code(cid, lab, attempt)
         op_start(cid, label)
         try:
             with brain.project(cid):

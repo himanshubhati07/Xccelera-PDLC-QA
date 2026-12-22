@@ -7,14 +7,18 @@ If .env cannot be written the secret stays in memory until the server restarts.
 
 The agent asks the vault before it asks the tester: match() finds a saved credential that looks like what a step needs.
 """
+import base64
+import hashlib
+import hmac
 import re
+import struct
 import threading
 import time
 import uuid
 
 import core
 
-KINDS = ("login", "password", "api key", "token", "otp / pin", "other")
+KINDS = ("login", "password", "api key", "token", "otp / pin", "authenticator key", "other")
 LOCK = threading.Lock()
 MEMORY = {}                                                            # (project, id) -> secret, when .env was not writable
 STOP = {"the", "a", "an", "of", "for", "your", "enter", "type", "please", "field", "input", "box", "new", "current", "confirm"}
@@ -132,3 +136,20 @@ def match(cid, folder, want):
         if sc > score:
             best, score = e, sc
     return best if score >= 2 else None
+
+
+def totp(key, at=None, digits=6, step=30):
+    """The 6-digit code an authenticator app (Microsoft / Google Authenticator) shows for this setup key, right now (RFC 6238)."""
+    k = re.sub(r"[\s-]", "", str(key)).upper()
+    k += "=" * (-len(k) % 8)
+    mac = hmac.new(base64.b32decode(k), struct.pack(">Q", int((time.time() if at is None else at) // step)), hashlib.sha1).digest()
+    o = mac[-1] & 15
+    return str((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
+
+
+def find_kind(cid, folder, kind):
+    """The newest saved credential of this kind that has a secret, or None."""
+    for e in reversed(_load(folder)):
+        if e.get("kind") == kind and _secret(cid, e):
+            return e
+    return None
