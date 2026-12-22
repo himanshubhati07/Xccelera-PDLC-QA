@@ -267,7 +267,13 @@ def docs_of(cid):
 
 
 def live(cid):
-    return cid in CMDS and state(cid)["run"].get("state") in ("running", "paused", "paused_by_user")
+    """A job of this project is alive and may be waiting for an answer: a test run, or building the suite / exploring the site (which also asks questions, for example the 6-digit login code)."""
+    if cid not in CMDS:
+        return False
+    if state(cid)["run"].get("state") in ("running", "paused", "paused_by_user"):
+        return True
+    op = state(cid).get("op")
+    return bool(op and op.get("ended") is None)
 
 
 # ------------------------------------------------------------------ project + documents

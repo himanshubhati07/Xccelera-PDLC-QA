@@ -63,3 +63,17 @@ def test_a_wrong_code_is_not_a_login():
 def test_totp_matches_the_rfc_6238_example():
     key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
     assert vault.totp(key, at=59) == "287082" and vault.totp(key, at=1111111109) == "081804"
+
+
+def test_an_answer_is_accepted_while_the_suite_is_being_built():
+    import studio
+    cid = "live-check-x"
+    studio.CMDS[cid] = studio.queue.Queue()
+    st = studio.ST[cid] = {"msgs": [], "suite": [], "run": {"state": "idle"}, "op": {"title": "Build my test suite", "ended": None}}
+    try:
+        assert studio.live(cid)                                                    # exploring asks for the login code: its answer must reach the job
+        st["op"]["ended"] = 1
+        assert not studio.live(cid)
+    finally:
+        studio.CMDS.pop(cid, None)
+        studio.ST.pop(cid, None)
