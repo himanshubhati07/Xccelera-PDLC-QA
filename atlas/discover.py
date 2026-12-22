@@ -387,6 +387,14 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                     except Exception:
                         pass
                     page.wait_for_timeout(600)
+                    if not any(cur["name"] in e["screens"] for e in calls.values()) and not is_login_page(page):
+                        progress(f"{cur['name']}: no call was seen, loading it once more, slowly")      # a slow page can finish after the first wait: do not record a thin map
+                        page.reload(wait_until="domcontentloaded", timeout=30000)
+                        try:
+                            page.wait_for_load_state("networkidle", timeout=25000)
+                        except Exception:
+                            pass
+                        page.wait_for_timeout(2500)
                 except Exception as exc:
                     screens.append({"name": cur["name"], "path": path, "error": redact(str(exc).split(chr(10))[0], 120)})
                     continue

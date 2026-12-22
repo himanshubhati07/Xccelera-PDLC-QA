@@ -3,12 +3,12 @@
 <title>QA Atlas</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-:root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f4f6fb;--card:#fff;--acc:#0f766e;--acc2:#14b8a6;--soft:#ccfbf1;--bad:#dc2626;--badbg:#fee2e2;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7}
+:root{--ink:#1c1917;--mut:#78716c;--line:#e7e2db;--bg:#f7f5f2;--card:#fff;--acc:#ea580c;--acc2:#f97316;--soft:#ffedd5;--bad:#dc2626;--badbg:#fee2e2;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:row}
 aside{width:248px;flex:none;background:#0f172a;color:#cbd5e1;display:flex;flex-direction:column;padding:16px 12px;gap:6px}
 .brand{display:flex;gap:9px;align-items:center;color:#fff;font-weight:700;font-size:17px;padding:2px 6px 14px}
-.brand i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#14b8a6,#6366f1);display:grid;place-items:center;font-style:normal;font-size:15px}
+.brand i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#f97316,#ea580c);display:grid;place-items:center;font-style:normal;font-size:15px}
 aside small{color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 6px}
 .pick select{width:100%;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:10px;padding:10px 12px;font:inherit;font-weight:600;margin-top:4px;cursor:pointer}
 .pick select:focus{outline:2px solid var(--acc2)}
@@ -17,7 +17,7 @@ aside small{color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing
 .nav button.on{background:var(--acc);color:#fff}.nav button:hover:not(.on){background:#1e293b}
 .sp{flex:1}.aiuse{font-size:12px;color:#94a3b8;padding:8px 6px;border-top:1px solid #1e293b}
 .btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600;color:var(--ink)}
-.btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri:hover{background:#115e59}
+.btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}.btn.pri:hover{background:#c2410c}
 .btn.bad{color:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
 .page{padding:20px 26px}.page input[type=checkbox],.modal input[type=checkbox]{width:auto}.mflt label{display:inline-flex;gap:4px;align-items:center;margin:0;font-weight:400}.mflt select,.mflt input:not([type=checkbox]),.page .tabs+*{width:auto}.mflt input[type=checkbox]{width:auto}.page h2{margin:0 0 4px}.modal label{display:block;margin:8px 0 2px;font-weight:600;font-size:13px}.modal textarea,.modal input,.modal select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
 .modalbg{position:fixed;inset:0;background:#0f172a99;display:grid;place-items:center;z-index:40}
@@ -31,7 +31,7 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .film{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-width:760px}.fr{display:flex;gap:10px;align-items:flex-start;border-left:4px solid #94a3b8;padding-left:8px}.fr.passed{border-color:#16a34a}.fr.failed{border-color:#dc2626}.fr img{width:190px;border:1px solid #cbd5e1;border-radius:4px}
 .chip.st-new{background:#dbeafe;color:#1e40af}.chip.st-open{background:#fee2e2;color:#991b1b}.chip.st-assigned{background:#ede9fe;color:#5b21b6}.chip.st-fixed{background:#dcfce7;color:#166534}.chip.st-retest{background:#fef3c7;color:#92400e}.chip.st-verified{background:#bbf7d0;color:#14532d}.chip.st-reopened{background:#fecaca;color:#7f1d1d;font-weight:700}.chip.st-closed{background:#e2e8f0;color:#475569}
 .chip.waiting{background:#fef3c7;color:#92400e;font-weight:700}.chip.blocked{background:#e2e8f0;color:#475569}.chip.unverified{background:#fef3c7;color:#92400e}.chip.flaky{background:#fae8ff;color:#86198f}
-.chip.new{background:#e0e7ff;color:#4338ca}.chip.kind{background:#f1f5f9;color:#475569;font-weight:600}
+.chip.new{background:#e0e7ff;color:#c2410c}.chip.kind{background:#f1f5f9;color:#475569;font-weight:600}
 /* chat */
 .stu{display:grid;grid-template-columns:minmax(380px,1fr) 420px;gap:14px;height:100%}
 .chatp,.livep{background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -42,7 +42,7 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .bub.user{background:var(--acc);color:#fff;align-self:flex-end;border-top-right-radius:4px}
 .mcard{align-self:flex-start;width:94%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .mcard.issue{border-color:#fca5a5;background:#fff7f7}.mcard.issue h4{color:var(--bad)}
-.mcard.now{border-left:4px solid var(--acc2);background:#f0fdfa}
+.mcard.now{border-left:4px solid var(--acc2);background:#fff7ed}
 .mcard.now small{color:var(--acc);font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:11px}
 .mcard h4{margin:0 0 6px;font-size:14px}.mcard ul{margin:4px 0 0 18px;padding:0}.mcard li{margin:2px 0}
 .mbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -66,32 +66,32 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .gcol{max-width:780px;margin:0 auto;padding:0 20px}
 .gscroll .gcol{padding-top:18px;padding-bottom:14px}
 .grow{display:flex;gap:12px;margin:0 0 18px;align-items:flex-start}.grow.me{justify-content:flex-end}
-.gav{flex:none;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#14b8a6,#0f766e);color:#fff;display:grid;place-items:center;font-size:15px;margin-top:2px}
+.gav{flex:none;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;display:grid;place-items:center;font-size:15px;margin-top:2px}
 .gbody{position:relative;min-width:0;max-width:100%}.grow.bot .gbody{flex:1}
 .gtext{line-height:1.65;font-size:15px}.gtext p{margin:0 0 6px}.gtext .gap{height:8px}.gtext ul,.gtext ol{margin:4px 0 8px 22px;padding:0}.gtext li{margin:3px 0}.gtext code{background:#f1f5f9;border-radius:5px;padding:1px 5px;font-size:13px}.gtext a{color:var(--acc)}
 .gme{background:#f1f5f9;border-radius:20px;padding:9px 16px;max-width:560px;white-space:pre-wrap;word-break:break-word;line-height:1.55;font-size:15px}
 .gcopy{position:absolute;right:-4px;top:-8px;opacity:0;border:1px solid var(--line);background:#fff;border-radius:8px;padding:1px 7px;cursor:pointer;font-size:13px;transition:.15s}.grow:hover .gcopy{opacity:1}
 .gpt .bub{background:transparent;border:0;padding:0;max-width:100%;border-radius:0}.gpt .bub.user{background:#f1f5f9;border-radius:20px;padding:9px 16px;color:var(--ink)}
 .gpt .mcard{width:100%;max-width:100%;border-radius:14px;border:1px solid #e5e9f0;background:#fafbfc;box-shadow:none}
-.gpt .mcard.now{background:#f0fdfa;border-color:#99f6e4}.gpt .mcard.issue{background:#fff7f7;border-color:#fecaca}
+.gpt .mcard.now{background:#fff7ed;border-color:#fed7aa}.gpt .mcard.issue{background:#fff7f7;border-color:#fecaca}
 .gpt .mbtns .btn{border-radius:99px;padding:6px 16px;font-size:13px}
 .gpt .grow .gbody>.mcard{margin:0}
 .gtyping{display:inline-flex;gap:4px;vertical-align:middle;padding:6px 0}.gtyping i{width:7px;height:7px;border-radius:50%;background:#94a3b8;animation:gb 1.2s infinite}.gtyping i:nth-child(2){animation-delay:.15s}.gtyping i:nth-child(3){animation-delay:.3s}
 @keyframes gb{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-5px);opacity:1}}
 .gwork{color:var(--mut);font-size:13px}
-.gempty{text-align:center;padding:9vh 10px 20px}.glogo{width:54px;height:54px;border-radius:50%;margin:0 auto 14px;background:linear-gradient(135deg,#14b8a6,#0f766e);color:#fff;display:grid;place-items:center;font-size:26px}
+.gempty{text-align:center;padding:9vh 10px 20px}.glogo{width:54px;height:54px;border-radius:50%;margin:0 auto 14px;background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;display:grid;place-items:center;font-size:26px}
 .gempty h1{font-size:26px;margin:0 0 8px;font-weight:700}.gempty p{color:var(--mut);margin:0 auto 18px;max-width:520px}
 .gsug{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.gsug button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:12px 16px;cursor:pointer;font:inherit;font-weight:600;max-width:230px;text-align:left}.gsug button:hover{background:#f8fafc;border-color:var(--acc2)}
 .gdock{padding:6px 0 10px;background:linear-gradient(#fff0,#fff 18px)}
-.gchips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px;min-height:4px}.gchip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px;color:#334155}.gchip:hover{background:#f0fdfa;border-color:var(--acc2);color:var(--acc)}
-.gcomposer{display:flex;align-items:flex-end;gap:8px;border:1px solid #d5dbe5;border-radius:26px;padding:8px 10px 8px 8px;background:#fff;box-shadow:0 2px 12px #0f172a0f}.gcomposer:focus-within{border-color:var(--acc2);box-shadow:0 2px 16px #14b8a633}
+.gchips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px;min-height:4px}.gchip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px;color:#334155}.gchip:hover{background:#fff7ed;border-color:var(--acc2);color:var(--acc)}
+.gcomposer{display:flex;align-items:flex-end;gap:8px;border:1px solid #d5dbe5;border-radius:26px;padding:8px 10px 8px 8px;background:#fff;box-shadow:0 2px 12px #0f172a0f}.gcomposer:focus-within{border-color:var(--acc2);box-shadow:0 2px 16px #f9731633}
 .gcomposer textarea{flex:1;border:0;outline:0;resize:none;padding:8px 6px;font:inherit;font-size:15px;line-height:1.5;max-height:220px;background:transparent;width:auto;border-radius:0}
 .gattach,.gsend{flex:none;width:36px;height:36px;border-radius:50%;border:0;cursor:pointer;font-size:19px;display:grid;place-items:center}
 .gattach{background:#f1f5f9;color:#334155}.gattach:hover{background:#e2e8f0}.gsend{background:var(--acc);color:#fff;font-weight:700}.gsend:disabled{background:#e2e8f0;color:#94a3b8;cursor:default}
 .ghint{text-align:center;color:#94a3b8;font-size:12px;margin-top:6px}.ghint kbd,.gempty kbd{background:#f1f5f9;border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:11px}
 .gmenu{position:absolute;bottom:92px;left:max(20px,calc(50% - 370px));width:min(520px,calc(100% - 40px));background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px #0f172a26;padding:6px;z-index:20;max-height:300px;overflow:auto}
 .gdock{position:relative}.gdock .gcol{position:relative}.gdock .gmenu{bottom:100%;left:20px;margin-bottom:6px}
-.gm{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-radius:9px;cursor:pointer}.gm.on,.gm:hover{background:#f0fdfa}.gm b{min-width:92px}.gm span{color:var(--mut);font-size:13px}
+.gm{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-radius:9px;cursor:pointer}.gm.on,.gm:hover{background:#fff7ed}.gm b{min-width:92px}.gm span{color:var(--mut);font-size:13px}
 .gjump{position:absolute;bottom:128px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:#fff;cursor:pointer;box-shadow:0 2px 8px #0f172a22;font-size:16px}
 .glive{width:0;flex:none;display:flex;flex-direction:column;border-left:0;overflow:hidden;transition:width .25s;background:#fff}.glive.open{width:400px;border-left:1px solid var(--line)}
 .glive header{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;white-space:nowrap}
@@ -112,37 +112,160 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 #esel.liveenv{border-color:#dc2626;color:#fecaca}
 .qtile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:120px}.qtile b{display:block;font-size:22px}.qtile small{color:var(--mut)}
 .qring{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;flex:none}.qring div{width:82px;height:82px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:28px;font-weight:800}
-#opbar{display:none;margin:0 12px;padding:10px 12px;border-radius:12px;background:#ecfeff;border:1px solid #a5f3fc}
+#opbar{display:none;margin:0 12px;padding:10px 12px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa}
 #opbar.done{background:#f0fdf4;border-color:#bbf7d0}#opbar.fail{background:#fef2f2;border-color:#fecaca}
 #opbar b{font-size:14px}#opbar .st{display:flex;gap:8px;align-items:baseline;padding:2px 0;font-size:13px}#opbar .st i{font-style:normal;width:16px;text-align:center}
-#opbar .spin{display:inline-block;width:12px;height:12px;border:2px solid #0891b2;border-top-color:transparent;border-radius:50%;animation:sp 0.9s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes sp{to{transform:rotate(360deg)}}
+#opbar .spin{display:inline-block;width:12px;height:12px;border:2px solid #ea580c;border-top-color:transparent;border-radius:50%;animation:sp 0.9s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes sp{to{transform:rotate(360deg)}}
 .empty{color:var(--mut);padding:30px;text-align:center}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;z-index:30}
 @media(max-width:1100px){.stu{grid-template-columns:1fr;height:auto}.msgs{max-height:60vh}}
+
+/* ================= Atlas 2: projects as cards, one workspace per project. Flat, warm, quiet. ================= */
+:root{--acc:#ea580c;--acc2:#f97316;--dark:#c2410c;--soft:#ffedd5;--tint:#fff7ed}
+body{background:var(--bg);overflow:hidden}
+#stage{flex:1;min-width:0;display:flex;height:100vh}
+#gside{width:200px;background:#1c1917;z-index:6;transition:width .25s ease;padding:16px 10px}
+#gside .brand{padding:2px 6px 16px}.brand i{background:#ea580c;border-radius:7px}.brand .lbl{white-space:nowrap}
+.gnav button,#psb button.tab,#psb .back{position:relative;display:flex;gap:11px;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:#d6d3d1;padding:9px 12px;border-radius:8px;font:inherit;font-weight:500;cursor:pointer;transition:background .15s,color .15s}
+.gnav button:hover,#psb button.tab:hover,#psb .back:hover{background:#292524;color:#fff}
+.gnav button.on,#psb button.tab.on{background:#ea580c;color:#fff}
+.ic{width:18px;height:18px;display:grid;place-items:center;flex:none}.ic svg{display:block}
+.lbl{white-space:nowrap;transition:opacity .18s,max-width .25s ease}
+body.inproj #gside{width:60px}body.inproj #gside .lbl,body.inproj #gside .aiuse{opacity:0;max-width:0;overflow:hidden;pointer-events:none}
+body.inproj #gside .brand{justify-content:center}body.inproj .gnav button{justify-content:center;padding:9px 0}
+#psb{width:236px;flex:none;display:flex;flex-direction:column;gap:4px;padding:14px 10px;color:#d6d3d1;background:#231f1d;border-right:1px solid #2e2a27;transition:width .25s ease;position:relative;z-index:5}
+#psb[hidden]{display:none}
+.phead{display:flex;gap:10px;align-items:center;padding:2px 4px 12px;border-bottom:1px solid #2e2a27;margin-bottom:8px;position:relative}
+.pav{width:34px;height:34px;border-radius:8px;background:#ea580c;color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none}
+.pname{min-width:0;flex:1;transition:opacity .18s,max-width .25s ease}.pname b{display:block;color:#fff;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pname small{display:block;color:#a8a29e;padding:0;text-transform:none;letter-spacing:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#psbtoggle{position:absolute;right:-22px;top:14px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:#fff;color:#44403c;box-shadow:0 1px 4px #0003;cursor:pointer;font-size:16px;line-height:1;display:grid;place-items:center;transition:background .15s}
+#psbtoggle:hover{background:var(--soft)}#psbtoggle span{display:block;transition:transform .25s ease}body.sbc #psbtoggle span{transform:rotate(180deg)}
+#psb .back{color:#a8a29e;font-weight:400;padding:7px 12px;margin-bottom:2px;font-size:13px}
+#psb #envbox{padding:2px 4px 8px}#psb #envbox small{color:#a8a29e;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:0 4px}
+#psb .pick select{background:#2c2724;color:#e7e5e4;border-color:#3a3532;padding:7px 10px;font-weight:500;font-size:13px}
+.ptabs{display:flex;flex-direction:column;gap:2px}
+.tab .cnt{margin-left:auto;font-size:11px;font-weight:700;background:#3a3532;color:#e7e5e4;border-radius:999px;padding:1px 8px}.tab.on .cnt{background:#ffffff33;color:#fff}.tab .cnt.bad{background:#dc2626;color:#fff}
+.pfoot{color:#78716c;font-size:11px;padding:8px;border-top:1px solid #2e2a27}
+body.sbc #psb{width:64px}
+body.sbc #psb .lbl,body.sbc #psb .pname,body.sbc #psb .tab .cnt,body.sbc #psb #envbox,body.sbc #psb .pfoot{opacity:0;max-width:0;overflow:hidden;pointer-events:none;flex:0;margin:0;padding-left:0;padding-right:0;border:0}
+body.sbc #psb .phead{justify-content:center}body.sbc #psb button.tab,body.sbc #psb .back{justify-content:center;padding:9px 0}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);background:#1c1917;color:#fff;font-size:12px;padding:4px 9px;border-radius:6px;white-space:nowrap;z-index:50;pointer-events:none}
+body:not(.sbc):not(.inproj) [data-tip]:hover::after,body.inproj:not(.sbc) #psb [data-tip]:hover::after{display:none}
+main{height:100vh;padding:22px 28px}
+/* projects */
+.phero{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.phero h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}.phero p{margin:2px 0 0;color:var(--mut)}.phero .phgrow{flex:1;min-width:220px}
+.psearch{max-width:230px}
+.btn:hover:not(:disabled){border-color:var(--acc)}
+.btn.grad,.btn.pri{background:var(--acc);border:1px solid var(--acc);color:#fff}.btn.grad:hover:not(:disabled),.btn.pri:hover:not(:disabled){background:var(--dark);border-color:var(--dark)}
+.pgrid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.pcard{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;cursor:pointer;transition:border-color .15s}
+.pcard:hover{border-color:#fdba74}
+.pcard .top{display:flex;gap:12px;align-items:center}.pcard .av{width:40px;height:40px;border-radius:9px;background:var(--soft);color:var(--dark);display:grid;place-items:center;font-weight:700;font-size:17px;flex:none}
+.pcard .nm{min-width:0;flex:1}.pcard .nm b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pcard .u{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pscore{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none}.pscore div{width:34px;height:34px;border-radius:50%;background:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+.pstats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0 12px}
+.pstat{background:#faf8f5;border:1px solid #f0ebe4;border-radius:8px;padding:8px 6px;text-align:center}.pstat b{display:block;font-size:18px;line-height:1.15}.pstat small{color:var(--mut);font-size:11px}
+.pfootrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.pcard .del{margin-left:auto;padding:2px 9px;font-size:12px;opacity:0;transition:opacity .15s}.pcard:hover .del{opacity:1}
+.pcard.add{display:grid;place-items:center;text-align:center;border:1px dashed #d6cfc6;background:transparent;color:var(--dark);min-height:200px;font-weight:600}
+.pcard.add:hover{border-color:var(--acc);background:var(--tint)}.pcard.add .plus{font-size:32px;line-height:1;font-weight:300}
+/* project workspace */
+.pwrap{max-width:1040px;margin:0 auto}
+.pwrap [data-sec]{display:none}
+.pwrap[data-tab=overview] [data-sec~=overview],.pwrap[data-tab=cases] [data-sec~=cases],.pwrap[data-tab=bugs] [data-sec~=bugs],.pwrap[data-tab=reports] [data-sec~=reports],.pwrap[data-tab=docs] [data-sec~=docs],.pwrap[data-tab=map] [data-sec~=map],.pwrap[data-tab=settings] [data-sec~=settings]{display:block;animation:fade .18s ease both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.ptitle{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 14px}.ptitle h2{margin:0;font-size:20px}.ptitle span{color:var(--mut)}
+.srow .tick{width:17px;height:17px;flex:none;margin:0;accent-color:#ea580c;cursor:pointer}
+#pickbar select{width:auto;min-width:150px}
+.xrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.xrow a.btn{text-decoration:none}
+@media(max-width:900px){#psb{position:fixed;left:60px;top:0;bottom:0}main{padding:16px}.pstats{grid-template-columns:repeat(2,1fr)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---- minimal and sleek: hairlines, quiet type, orange only where it means something ---- */
+:root{--bg:#fbfaf8;--line:#ece8e2;--mut:#8a847d}
+body{font:13.5px/1.5 Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,b{letter-spacing:-.005em}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#d9d4cd;border-radius:8px}::-webkit-scrollbar-track{background:transparent}
+#gside{width:184px}.brand{font-weight:600;font-size:15px}.brand i{width:24px;height:24px;font-size:13px;border-radius:6px}
+#psb{width:220px;background:#1f1b19;border-right:1px solid #2a2523}
+.gnav button,#psb button.tab,#psb .back{font-size:13px;padding:8px 11px;color:#b8b2ab}
+.gnav button:hover,#psb button.tab:hover,#psb .back:hover{background:#ffffff0d;color:#f5f5f4}
+.gnav button.on,#psb button.tab.on{background:#ffffff12;color:#fff}
+#psb button.tab.on::before,.gnav button.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:#f97316}
+#psb button.tab.on .ic,.gnav button.on .ic{color:#fb923c}
+.ic svg{width:16px;height:16px;stroke-width:1.6}
+.pav{width:30px;height:30px;font-size:13px;border-radius:7px}.phead{padding-bottom:10px}.pname b{font-size:13.5px;font-weight:600}
+.tab .cnt{background:transparent;color:#a8a29e;font-weight:600;padding:0 4px}.tab.on .cnt{background:transparent;color:#d6d3d1}.tab .cnt.bad{background:#dc2626;color:#fff;padding:1px 7px}
+body.sbc #psb{width:60px}body.inproj #gside{width:56px}
+main{padding:26px 32px}
+.phero h1{font-size:21px;font-weight:600}.phero p{font-size:13px}
+.ptitle h2{font-size:17px;font-weight:600}.ptitle span{font-size:12.5px}
+.btn{font-size:13px;font-weight:500;padding:6px 13px;border-radius:8px;border-color:#e4dfd8;color:#292524}
+.btn.pri,.btn.grad{font-weight:600}.btn.bad{font-weight:500}
+input,select,textarea{border-color:#e4dfd8;border-radius:8px;padding:7px 10px;font-size:13px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#fb923c;box-shadow:0 0 0 3px #fed7aa66}
+.card{border-color:var(--line);border-radius:10px;box-shadow:none}
+.pcard{border-color:var(--line);border-radius:10px;padding:16px 18px}.pcard:hover{border-color:#e0d7cc;box-shadow:0 1px 0 #0000000a}
+.pcard .av{width:34px;height:34px;border-radius:8px;font-size:15px}.pcard .nm b{font-size:15px;font-weight:600}
+.pscore{width:38px;height:38px}.pscore div{width:30px;height:30px;font-size:12px}
+.pstats{gap:0;margin:14px 0 10px;border-top:1px solid #f1ede7;padding-top:12px}
+.pstat{background:transparent;border:0;border-radius:0;padding:0 4px;text-align:left;border-left:1px solid #f1ede7;padding-left:12px}.pstat:first-child{border-left:0;padding-left:0}
+.pstat b{font-size:17px;font-weight:600}.pstat small{font-size:11px;color:var(--mut)}
+.pcard.add{border-color:#ddd6cd;min-height:150px}.pcard.add .plus{font-size:26px}
+.chip{font-size:11px;font-weight:600;padding:1px 8px}
+.srow{border-color:var(--line);border-radius:8px;padding:8px 12px;margin-bottom:5px}.srow:hover{border-color:#e0d7cc}
+.sgroup h3{font-size:11px;letter-spacing:.08em;font-weight:600;color:#a8a29e}
+.qtile{border-color:var(--line);border-radius:8px;box-shadow:none}.qtile b{font-size:19px;font-weight:600}
+.qring{width:96px;height:96px}.qring div{width:72px;height:72px;font-size:24px}
+.pwrap{max-width:980px}
+.modal{border-radius:12px;box-shadow:0 12px 40px #0000002e}
+details>summary{outline:none}
 </style></head>
 <body>
-<aside>
-  <div class="brand"><i>✓</i> QA Atlas</div>
-  <small>Project</small>
-  <div class="pick"><select id="psel" title="Project"></select></div>
-  <div id="envbox" style="display:none"><small>Environment</small><div class="pick"><select id="esel" title="Which copy of the site is tested"></select></div></div>
-  <div class="nav"><button data-t="chat">💬&nbsp; Chat</button><button data-t="projects">📁&nbsp; Projects</button><button data-t="manual">✋&nbsp; Manual testing</button><button data-t="ai">🤖&nbsp; AI testing</button></div>
+<aside id="gside">
+  <div class="brand"><i>✓</i><span class="lbl">QA Atlas</span></div>
+  <nav class="gnav"><button class="on" data-g="projects" data-tip="Projects"><span class="ic" id="gico"></span><span class="lbl">Projects</span></button></nav>
   <span class="sp"></span><div class="aiuse" id="aiuse"></div>
 </aside>
-<main id="main"></main>
+<div id="stage">
+  <nav id="psb" hidden>
+    <div class="phead"><div class="pav" id="pav">A</div><div class="pname"><b id="pname"></b><small id="purl"></small></div>
+      <button id="psbtoggle" title="Collapse or open the menu" aria-label="Collapse the menu"><span>‹</span></button></div>
+    <button class="back" id="pback" data-tip="All projects"><span class="ic" id="bico"></span><span class="lbl">All projects</span></button>
+    <div id="envbox" style="display:none"><small class="lbl">Environment</small><div class="pick"><select id="esel" title="Which copy of the site is tested"></select></div></div>
+    <div class="ptabs" id="ptabs"></div>
+    <span class="sp"></span>
+    <div class="pfoot lbl" id="pfoot"></div>
+  </nav>
+  <main id="main"></main>
+</div>
 <script src="/ui/manual.js"></script>
 <script src="/ui/aitest.js"></script>
 <script>
 const $=(s,r=document)=>r.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const HOME="_home";let PROJ=[],VIEW="chat",PID=HOME,T=null;
+const HOME="_home";let PROJ=[],VIEW="projects",PID=HOME,T=null;
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3500)}
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
 function ago(t){if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"}
-function go(view,pid){location.hash=`#/${view}/${pid||PID}`}
+const ICON={projects:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
+ overview:'<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',cases:'<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+ bugs:'<rect x="8" y="8" width="8" height="12" rx="4"/><path d="M9 8a3 3 0 0 1 6 0M3 12h5M16 12h5M4 19l4-2M20 19l-4-2M4 5l4 3M20 5l-4 3"/>',reports:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ manual:'<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',ai:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+ chat:'<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',docs:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/>',
+ map:'<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',settings:'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"/>'};
+const svg=k=>`<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
+const TABS=[["overview","Overview"],["cases","Test cases"],["bugs","Bugs"],["reports","Reports"],["manual","Manual testing"],["ai","AI testing"],["chat","Playground"],["docs","Documents & data"],["map","App map"],["settings","Settings"]];
+const PAGETABS=["overview","cases","bugs","reports","docs","map","settings"];let TAB="list";
+function go(view,pid){if(view==="projects"&&(pid||PID)===PID&&PID!==HOME&&VIEW==="projects"&&PAGETABS.includes(TAB))view=TAB;location.hash=`#/${view}/${pid||PID}`}
 async function loadProjects(){PROJ=await api("/api/studio/projects")}
-const NEW="__new__",DEL="__delete__";
-function drawHeader(){const sel=$("#psel");sel.innerHTML=`<option value="${HOME}">— No project selected —</option>`+PROJ.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")+`<option value="${NEW}">＋ Create new project…</option>`+(PROJ.some(p=>p.id===PID)?`<option value="${DEL}">🗑 Delete this project…</option>`:"");sel.value=PROJ.some(p=>p.id===PID)?PID:HOME;
-  document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===VIEW));drawEnv()}
+const SBKEY="atlas_sbc";
+function setSb(c){document.body.classList.toggle("sbc",c);try{localStorage.setItem(SBKEY,c?"1":"0")}catch(e){}$("#psbtoggle").setAttribute("aria-label",c?"Open the menu":"Collapse the menu")}
+function drawHeader(){const c=PROJ.find(p=>p.id===PID),inp=!!c&&PID!==HOME;document.body.classList.toggle("inproj",inp);$("#psb").hidden=!inp;
+  document.querySelectorAll(".gnav button").forEach(b=>b.classList.toggle("on",!inp));
+  if(inp){$("#pname").textContent=c.name;$("#purl").textContent=(c.url||"no address yet").replace(/^https?:\/\//,"");$("#pav").textContent=(c.name||"?").trim().charAt(0).toUpperCase();
+    $("#ptabs").innerHTML=TABS.map(([k,l])=>`<button class="tab ${TAB===k?"on":""}" data-tab="${k}" data-tip="${esc(l)}"><span class="ic">${svg(k)}</span><span class="lbl">${esc(l)}</span>${k==="cases"&&c.cases?`<span class="cnt">${c.cases}</span>`:""}${k==="bugs"&&c.bugs_open?`<span class="cnt bad">${c.bugs_open}</span>`:""}</button>`).join("");
+    $("#pfoot").textContent=c.last_run?`Last test ${ago(c.last_run.at)}`:"Not tested yet";
+    drawEnv()}}
 function askDelete(c){if(!c)return;const bg=document.createElement("div");bg.className="modalbg";
   bg.innerHTML=`<div class="modal"><h3 style="color:#b91c1c">Delete “${esc(c.name)}”?</h3><p>This removes, for good: its chat, documents, test suite, results, bugs, test data and screenshots. It does <b>not</b> touch the real site.</p>
     <p style="margin-top:8px">Type the project name to confirm:</p><input id="dn" placeholder="${esc(c.name)}" autocomplete="off"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" id="dc">Keep it</button><button class="btn bad" id="dk" disabled>Delete project</button></div></div>`;
@@ -165,12 +288,18 @@ function askName(){const bg=document.createElement("div");bg.className="modalbg"
   document.body.appendChild(bg);const inp=$("#nm",bg);inp.focus();const close=()=>{bg.remove();drawHeader()};
   const make=async()=>{const v=inp.value.trim();if(!v)return;try{const r=await api("/api/studio/send",{id:HOME,event:{type:"text",text:v}});bg.remove();if(r.id&&r.id!==HOME){localStorage.setItem("atlas_pid",r.id);go("chat",r.id)}else{go("chat",HOME)}}catch(e){toast(e.message)}};
   $("#nc",bg).onclick=close;$("#nk",bg).onclick=make;inp.onkeydown=e=>{if(e.key==="Enter")make();if(e.key==="Escape")close()};bg.onclick=e=>{if(e.target===bg)close()}}
-$("#psel").onchange=e=>{if(e.target.value===NEW){askName();return}if(e.target.value===DEL){askDelete(PROJ.find(p=>p.id===PID));drawHeader();return}localStorage.setItem("atlas_pid",e.target.value);go(["projects","manual","ai"].includes(VIEW)?VIEW:"chat",e.target.value)};
-document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>go(b.dataset.t,PID));
+$("#gico").innerHTML=svg("projects");$("#bico").innerHTML=svg("back");
+document.querySelectorAll(".gnav button").forEach(b=>b.onclick=()=>go("projects",HOME));
+$("#pback").onclick=()=>go("projects",HOME);$("#psbtoggle").onclick=()=>setSb(!document.body.classList.contains("sbc"));
+$("#ptabs").onclick=e=>{const t=e.target.closest("[data-tab]");if(t)go(t.dataset.tab,PID)};
+try{setSb(localStorage.getItem(SBKEY)==="1")}catch(e){}
 window.addEventListener("hashchange",route);
-async function route(){clearInterval(T);await loadProjects();const h=location.hash.replace(/^#\/?/,"").split("/");
-  VIEW=["projects","manual","ai"].includes(h[0])?h[0]:"chat";PID=h[1]||localStorage.getItem("atlas_pid")||HOME;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
-  drawHeader();VIEW==="chat"?chat():VIEW==="projects"?projects():VIEW==="manual"?manual():aitest()}
+async function route(){const h=location.hash.replace(/^#\/?/,"").split("/"),v=h[0]||"projects",pid=h[1]||localStorage.getItem("atlas_pid")||HOME;
+  const want=v==="projects"?(pid&&pid!==HOME?"overview":"list"):v;
+  if(PAGETABS.includes(want)&&pid===PID&&VIEW==="projects"&&$("#pwrap")){TAB=want;$("#pwrap").dataset.tab=want;drawHeader();$("#main").scrollTop=0;return}     // another tab of the same project: no reload
+  clearInterval(T);await loadProjects();PID=pid;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
+  if(PID===HOME){VIEW="projects";TAB="list"}else if(["chat","manual","ai"].includes(want)){VIEW=want;TAB=want}else{VIEW="projects";TAB=PAGETABS.includes(want)?want:"overview"}
+  drawHeader();$("#main").scrollTop=0;VIEW==="chat"?chat():VIEW==="projects"?projects():VIEW==="manual"?manual():aitest()}
 
 // ------------------------------------------------------------------ chat
 const S={since:0,jobSince:0,shot:0,msgs:[],feed:[],run:{}};
@@ -244,10 +373,17 @@ function chat(){S.since=0;S.jobSince=0;S.shot=0;S.msgs=[];S.feed=[];S.run={};
 // ------------------------------------------------------------------ projects
 window.aitest=window.aitest||(()=>{$("#main").innerHTML='<div class="page"><h2>AI testing</h2><p style="color:var(--mut)">Coming next.</p></div>'});
 async function projects(){
-  if(PID===HOME||!PROJ.some(p=>p.id===PID)){$("#main").innerHTML=`<div class="pgrid">${PROJ.map(p=>`<div class="pcard" data-p="${esc(p.id)}"><b>${esc(p.name)}</b><div class="u">${esc(p.url||"no address yet")}</div>
-    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><span class="chip kind">${p.docs} document${p.docs!==1?"s":""}</span><span class="chip kind">${p.items} test item${p.items!==1?"s":""}</span>
-    ${p.last_run?`<span class="chip ${p.last_run.failed?"failed":"passed"}">${p.last_run.passed} passed · ${p.last_run.failed} problems</span><span class="chip kind">${ago(p.last_run.at)}</span>`:`<span class="chip kind">not tested yet</span>`}<button class="btn bad" data-del="${esc(p.id)}" style="margin-left:auto;padding:3px 10px;font-size:12px">🗑 Delete</button></div></div>`).join("")||`<div class="empty">No projects yet.<br><br>Press “＋ New project” above and tell Atlas its name in the chat.</div>`}</div>`;
-    $("#main").onclick=e=>{const d=e.target.closest("[data-del]");if(d){e.stopPropagation();askDelete(PROJ.find(p=>p.id===d.dataset.del));return}const c=e.target.closest("[data-p]");if(c){localStorage.setItem("atlas_pid",c.dataset.p);go("projects",c.dataset.p)}};return}
+  if(PID===HOME||!PROJ.some(p=>p.id===PID)){const card=(p,i)=>{const lr=p.last_run,col=p.score==null?"#cbd5e1":p.score>=80?"#16a34a":p.score>=60?"#d97706":"#dc2626";
+      const status=lr?(lr.failed?`<span class="chip failed">${lr.failed} problem${lr.failed!==1?"s":""} in the last check</span>`:`<span class="chip passed">Last check: all ${lr.passed} passed</span>`):`<span class="chip kind">Not checked yet</span>`;
+      return `<div class="pcard" data-p="${esc(p.id)}" data-name="${esc(p.name.toLowerCase())}" style="animation-delay:${Math.min(i,10)*45}ms"><div class="top"><div class="av">${esc((p.name||"?").trim().charAt(0).toUpperCase())}</div><div class="nm"><b>${esc(p.name)}</b><div class="u">${esc((p.url||"no address yet").replace(/^https?:\/\//,""))}</div></div>
+        <div class="pscore" title="Quality score" style="background:conic-gradient(${col} ${p.score||0}%,#e2e8f0 0)"><div style="color:${col}">${p.score==null?"–":p.score}</div></div></div>
+        <div class="pstats"><div class="pstat"><b>${p.cases||0}</b><small>Test cases</small></div><div class="pstat"><b>${p.apis||0}</b><small>API checks</small></div><div class="pstat"><b style="color:${p.bugs_open?"#dc2626":"inherit"}">${p.bugs_open||0}</b><small>Open bugs</small></div><div class="pstat"><b>${p.docs}</b><small>Documents</small></div></div>
+        <div class="pfootrow">${status}<span>${lr?ago(lr.at):""}</span><span class="chip kind">${esc(p.env||"Main")}</span>${p.auto_approve?'<span class="chip skipped" title="Auto-approve is on for this test site">auto-approve</span>':""}<button class="btn bad del" data-del="${esc(p.id)}">🗑 Delete</button></div></div>`};
+    $("#main").innerHTML=`<div class="phero"><div class="phgrow"><h1>Projects</h1><p>One project is one website. Open a card to work inside it: its tests, bugs, reports and its own chat.</p></div>
+      <input class="psearch" id="psq" placeholder="Search projects" ${PROJ.length>3?"":"hidden"}><button class="btn grad" id="pnew">＋ New project</button></div>
+      <div class="pgrid" id="pg">${PROJ.map(card).join("")}<div class="pcard add" id="padd"><div><div class="plus">＋</div>Create a new project<div style="font-weight:400;color:var(--mut);font-size:12px;margin-top:4px">Just a name. Atlas asks for the rest in the chat.</div></div></div></div>`;
+    $("#pnew").onclick=$("#padd").onclick=askName;const q=$("#psq");if(q)q.oninput=()=>document.querySelectorAll("#pg .pcard[data-p]").forEach(c=>c.hidden=!c.dataset.name.includes(q.value.trim().toLowerCase()));
+    $("#main").onclick=e=>{const d=e.target.closest("[data-del]");if(d){e.stopPropagation();askDelete(PROJ.find(p=>p.id===d.dataset.del));return}const c=e.target.closest("[data-p]");if(c){localStorage.setItem("atlas_pid",c.dataset.p);go("overview",c.dataset.p)}};return}
   const c=PROJ.find(p=>p.id===PID),sv=await api("/api/studio/suite?id="+encodeURIComponent(PID)),bugs=await api("/api/studio/bugs?id="+encodeURIComponent(PID)),gap=await api("/api/studio/gaps?id="+encodeURIComponent(PID)),aud=await api("/api/studio/audit?id="+encodeURIComponent(PID)),runs=await api("/api/studio/runs?id="+encodeURIComponent(PID)),qual=await api("/api/studio/quality?id="+encodeURIComponent(PID)),td=await api("/api/studio/testdata?id="+encodeURIComponent(PID)),amap=await api("/api/studio/map?id="+encodeURIComponent(PID));
   const mapHtml=amap.pages.length?`<div class="sgroup" id="appmap"><h3>What Atlas learned about the application <span style="font-weight:400;font-size:12px;color:var(--mut)">explored ${ago(amap.at)} · read-only, nothing was submitted</span></h3>
     <div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="chip kind">${amap.totals.pages} pages</span><span class="chip kind">${amap.totals.apis} API calls</span><span class="chip kind">${amap.totals.forms} forms opened</span><span class="chip kind">${amap.totals.tabs} tabs viewed</span><span class="chip kind">${amap.totals.workflows} staged workflow${amap.totals.workflows===1?"":"s"}</span><span class="chip kind">${amap.totals.uploads} with file uploads</span>${amap.totals.untested?`<span class="chip skipped">${amap.totals.untested} pages have no test</span>`:`<span class="chip passed">every page has a test</span>`}</div>
@@ -318,24 +454,24 @@ async function projects(){
   const row=i=>`<div class="srow" style="flex-wrap:wrap" data-pri="${esc(i.priority||"P2")}" data-cost="${COST(i)}" data-res="${i.last?esc(i.last.status):"none"}"><input type="checkbox" class="tick" data-tick="${esc(i.id)}" title="Tick to run only the ticked tests">${i.tc?`<code style="color:var(--acc)">${esc(i.tc)}</code>`:""}<div class="t"><b>${esc(i.title)}</b>${i.priority?` <span class="chip ${PCOL[i.priority]||"kind"}">${esc(i.priority)}</span>`:""}${i.new?' <span class="chip new">new</span>':""}${i.writes?' <span class="chip kind">creates test data</span>':""} <span class="chip kind" title="${COSTL[COST(i)]}">${COST(i)==="free"?"free":COST(i)==="money"?"may cost money":"writes data"}</span><small>${esc(i.area)}${i.promise?" · "+esc(i.promise):""}${i.checks?` · ${i.checks} checks`:""}${i.steps?` · ${i.steps} steps`:""}</small></div>
     ${i.last?`<span class="chip ${esc(i.last.status)}" title="${esc(i.last.summary)}">${esc(i.last.status==="test_problem"?"test problem":i.last.status)}</span><span style="color:var(--mut);font-size:12px">${ago(i.last.at)}</span>`:`<span class="chip kind">not run</span>`}
     <button class="btn" data-run="${esc(i.id)}">Test this</button>${detail(i)}</div>`;
-  $("#main").innerHTML=`<div style="max-width:1000px;margin:0 auto;overflow:auto;height:100%"><div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b style="font-size:19px">${esc(c.name)}</b><div class="u" style="color:var(--mut)">${esc(c.url||"no address yet")}</div></div>
-    <button class="btn" onclick="go('projects',HOME)">All projects</button><button class="btn pri" id="pall" ${sv.items.length?"":"disabled"}>Test the whole suite</button><a class="btn" style="text-decoration:none" href="/api/studio/export.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-test-cases.csv">⬇ Test cases (CSV)</a> <a class="btn" style="text-decoration:none" href="/api/studio/export.xlsx?id=${encodeURIComponent(PID)}" title="Summary, test cases, bugs and the latest run in one Excel file">⬇ Excel</a> <a class="btn" style="text-decoration:none" href="/api/studio/bugs.jira.csv?id=${encodeURIComponent(PID)}" title="Bugs in the columns Jira's CSV import understands">⬇ Jira CSV</a> <a class="btn" style="text-decoration:none" target="_blank" href="/api/studio/report.html?id=${encodeURIComponent(PID)}" title="One page with the score, results, proof screenshots and bugs">📄 Report (HTML)</a> <a class="btn" style="text-decoration:none" href="/api/studio/report.pdf?id=${encodeURIComponent(PID)}">⬇ Report (PDF)</a><button class="btn" id="pgap">Documents vs application</button><button class="btn" id="pchat">Open chat</button><button class="btn bad" id="pdel">Delete project</button></div>
+  $("#main").innerHTML=`<div class="pwrap" id="pwrap" data-tab="${TAB}"><div data-sec="overview"><div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b style="font-size:19px">${esc(c.name)}</b><div class="u" style="color:var(--mut)">${esc(c.url||"no address yet")}</div></div>
+    <button class="btn pri" id="pall" ${sv.items.length?"":"disabled"}>Test the whole suite</button><a class="btn" style="text-decoration:none" href="/api/studio/export.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-test-cases.csv">⬇ Test cases (CSV)</a> <a class="btn" style="text-decoration:none" href="/api/studio/export.xlsx?id=${encodeURIComponent(PID)}" title="Summary, test cases, bugs and the latest run in one Excel file">⬇ Excel</a> <a class="btn" style="text-decoration:none" href="/api/studio/bugs.jira.csv?id=${encodeURIComponent(PID)}" title="Bugs in the columns Jira's CSV import understands">⬇ Jira CSV</a> <a class="btn" style="text-decoration:none" target="_blank" href="/api/studio/report.html?id=${encodeURIComponent(PID)}" title="One page with the score, results, proof screenshots and bugs">📄 Report (HTML)</a> <a class="btn" style="text-decoration:none" href="/api/studio/report.pdf?id=${encodeURIComponent(PID)}">⬇ Report (PDF)</a><button class="btn" id="pgap">Documents vs application</button><button class="btn" id="pchat">Open Playground</button><button class="btn bad" id="pdel">Delete project</button></div>
     <div id="rrbox"></div>${qHtml}
     ${sv.summary?`<div class="card" style="margin-top:12px">${esc(sv.summary)}<div style="color:var(--mut);margin-top:4px">${sv.cases} test cases in total</div></div>`:""}${(sv.gaps||[]).length?`<div class="card" style="margin-top:12px;background:#fffbeb;border-color:#fde68a"><b>Not covered yet</b> (${sv.gaps_from_docs?"described in the documents, no scenario written":"my own list from exploring the site: no documents were given"})<ul style="margin:4px 0 0 18px">${sv.gaps.map(g=>`<li>${esc(g)}</li>`).join("")}</ul></div>`:""}
-    ${mapHtml}
-    <div class="sgroup"><h3>Scheduled testing</h3><div class="card" id="schbox"><span style="color:var(--mut)">Loading…</span></div></div>
-    ${tdHtml}
-    ${gapHtml}
-    ${runsHtml}
-    ${audHtml}
-    ${bugs.length?`<div class="sgroup"><h3>Bugs found (${bugs.length}) <a class="btn" style="text-decoration:none;font-size:12px" href="/api/studio/bugs.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-bugs.csv">⬇ Bugs (CSV)</a></h3><div style="margin:6px 0">Show: <select id="bfil"><option value="">all (${bugs.length})</option><option value="open">still to fix (${bugs.filter(b=>["new","open","assigned","reopened"].includes(b.status)).length})</option><option value="retest">waiting for a retest (${bugs.filter(b=>["fixed","retest"].includes(b.status)).length})</option><option value="done">verified or closed (${bugs.filter(b=>["verified","closed"].includes(b.status)).length})</option></select></div><div id="buglist">${bugs.map(bugCard).join("")}</div></div>`:""}
-    <div class="sgroup"><h3>Documents (${sv.docs.length})</h3>${sv.docs.map(d=>`<span class="chip kind" style="margin-right:6px">${esc(d.kind.replace("_"," "))}: ${esc(d.name)} <a href="#" data-deldoc="${esc(d.name)}" title="Remove this document from the project" style="color:#b91c1c;text-decoration:none;margin-left:4px">✕</a></span>`).join("")||'<span style="color:var(--mut)">none yet</span>'}</div>
-    ${sv.items.length?`<div class="card" id="pickbar" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Choose what to run</b>
+    </div><div data-sec="map"><div class="ptitle"><h2>App map</h2><span>What Atlas learned by exploring the application</span></div>${mapHtml||'<div class="empty">Nothing explored yet. Open the Playground and press “Build my test suite”.</div>'}</div>
+    <div data-sec="settings"><div class="ptitle"><h2>Settings</h2><span>Schedule, CI and the environment of this project</span></div><div class="sgroup"><h3>Scheduled testing</h3><div class="card" id="schbox"><span style="color:var(--mut)">Loading…</span></div></div>
+    </div><div data-sec="docs"><div class="ptitle"><h2>Documents & data</h2><span>What the tests are built from</span></div>${tdHtml}${gapHtml}
+    <div class="sgroup"><h3>Documents (${sv.docs.length})</h3>${sv.docs.map(d=>`<span class="chip kind" style="margin-right:6px">${esc(d.kind.replace("_"," "))}: ${esc(d.name)} <a href="#" data-deldoc="${esc(d.name)}" title="Remove this document from the project" style="color:#b91c1c;text-decoration:none;margin-left:4px">✕</a></span>`).join("")||'<span style="color:var(--mut)">none yet. Add them in the Playground: “add documents”.</span>'}</div></div>
+    <div data-sec="reports"><div class="ptitle"><h2>Reports</h2><span>Runs, exports and the audit log</span></div>
+      <div class="card"><b>Reports and exports</b><div class="xrow"><a class="btn" target="_blank" href="/api/studio/report.html?id=${encodeURIComponent(PID)}">📄 HTML report</a><a class="btn" href="/api/studio/report.pdf?id=${encodeURIComponent(PID)}">⬇ PDF report</a><a class="btn" href="/api/studio/export.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-test-cases.csv">⬇ Test cases (CSV)</a><a class="btn" href="/api/studio/export.xlsx?id=${encodeURIComponent(PID)}">⬇ Excel</a><a class="btn" href="/api/studio/bugs.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-bugs.csv">⬇ Bugs (CSV)</a><a class="btn" href="/api/studio/bugs.jira.csv?id=${encodeURIComponent(PID)}">⬇ Jira CSV</a><button class="btn" id="rmail">✉ Write the e-mail</button></div></div>
+      ${runsHtml}${audHtml}</div>
+    <div data-sec="bugs"><div class="ptitle"><h2>Bugs</h2><span>Found by the tests, with their life from New to Closed</span></div>${bugs.length?`<div class="sgroup"><h3>Bugs found (${bugs.length}) <a class="btn" style="text-decoration:none;font-size:12px" href="/api/studio/bugs.csv?id=${encodeURIComponent(PID)}" download="${esc(PID)}-bugs.csv">⬇ Bugs (CSV)</a></h3><div style="margin:6px 0">Show: <select id="bfil"><option value="">all (${bugs.length})</option><option value="open">still to fix (${bugs.filter(b=>["new","open","assigned","reopened"].includes(b.status)).length})</option><option value="retest">waiting for a retest (${bugs.filter(b=>["fixed","retest"].includes(b.status)).length})</option><option value="done">verified or closed (${bugs.filter(b=>["verified","closed"].includes(b.status)).length})</option></select></div><div id="buglist">${bugs.map(bugCard).join("")}</div></div>`:'<div class="empty">No bugs yet. Bugs appear here when a test finds a problem.</div>'}</div>
+    <div data-sec="cases"><div class="ptitle"><h2>Test cases</h2><span>${sv.cases} test cases in ${sv.items.length} items</span></div>${sv.items.length?`<div class="card" id="pickbar" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Choose what to run</b>
       <select id="fpri" title="Priority"><option value="">Any priority</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select>
       <select id="fcost" title="What a run may cost"><option value="">Any cost</option><option value="free">Free (read only)</option><option value="money">Can cost money</option><option value="writes">Writes data</option></select>
       <select id="fres" title="Last result"><option value="">Any result</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="skipped">Skipped</option><option value="none">Not run yet</option></select>
       <button class="btn" id="tickall">Tick all shown</button><button class="btn" id="tickclr">Clear</button><button class="btn pri" id="runtick" disabled>Run ticked (0)</button></div>`:""}
-    ${sv.items.length?Object.entries(groups).map(([k,t])=>{const it=sv.items.filter(i=>i.type===k);return it.length?`<div class="sgroup"><h3>${t} (${it.length})</h3>${it.map(row).join("")}</div>`:""}).join(""):`<div class="empty">No test suite yet. Open the chat and press “Build my test suite”.</div>`}</div>`;
+    ${sv.items.length?Object.entries(groups).map(([k,t])=>{const it=sv.items.filter(i=>i.type===k);return it.length?`<div class="sgroup"><h3>${t} (${it.length})</h3>${it.map(row).join("")}</div>`:""}).join(""):`<div class="empty">No test suite yet. Open the Playground and press “Build my test suite”.</div>`}</div></div>`;
   document.querySelectorAll("[data-deldoc]").forEach(a=>a.onclick=async e=>{e.preventDefault();const n=a.dataset.deldoc;if(!confirm(`Remove “${n}” from this project?\n\nThe tests already built stay; rebuild the suite to build them again without it.`))return;try{const r=await api("/api/studio/doc/delete",{id:PID,name:n,confirm:true});toast(r.message);go("projects",PID)}catch(x){toast(x.message)}});
   const bf=$("#bfil");if(bf)bf.onchange=()=>{const g={"":null,open:["new","open","assigned","reopened"],retest:["fixed","retest"],done:["verified","closed"]}[bf.value];const all=bugs;$("#buglist").innerHTML=all.filter(b=>!g||g.includes(b.status)).map(bugCard).join("")};
   $("#main").addEventListener("click",async e=>{const t=e.target.closest("[data-bst],[data-bcom]");if(!t)return;
@@ -343,7 +479,7 @@ async function projects(){
     else{const i=document.querySelector(`[data-cin="${t.dataset.bcom}"]`);if(!i.value.trim())return;await api("/api/studio/bug/comment",{id:PID,bug:t.dataset.bcom,text:i.value})}
     go("projects",PID)}catch(x){toast(x.message)}});
   $("#main").addEventListener("change",async e=>{const t=e.target.closest("[data-asg]");if(!t)return;try{await api("/api/studio/bug/status",{id:PID,bug:t.dataset.asg,to:t.dataset.st,assignee:t.value});toast("Assigned")}catch(x){toast(x.message)}});
-  $("#pchat").onclick=()=>go("chat",PID);
+  $("#pchat").onclick=()=>go("chat",PID);const rm=$("#rmail");if(rm)rm.onclick=()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"mail_draft"}}),400)};
   const pre=$("#preexplore");if(pre)pre.onclick=()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"check_changes"}}),400)};
   $("#pgap").onclick=()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"gap_report"}}),400)};
   const shown=()=>[...document.querySelectorAll(".srow[data-cost]")].filter(r=>!r.hidden);

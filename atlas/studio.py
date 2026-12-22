@@ -529,7 +529,10 @@ def build_suite(cid, progress):
     d = load_json(API.cdir(cid) / "discovery.json", None)
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     entries = agents.detect(d["screens"], d["endpoints"])
-    say(cid, f"Explored: {len(d['screens'])} pages, {len(d['endpoints'])} API calls, {len(entries)} places an agent can be started.", "text")
+    thin = len(d["screens"]) >= 6 and len(d["endpoints"]) < len(d["screens"])
+    say(cid, f"Explored: {len(d['screens'])} pages, {len(d['endpoints'])} API calls, {len(entries)} places an agent can be started."
+        + (" That is fewer API calls than pages, which usually means the site loaded slowly while I looked. Say “rebuild the suite” to explore again before you rely on this map." if thin else ""), "text",
+        **({"buttons": [btn("Explore again (rebuild the suite)", "build", "pri")]} if thin else {}))
     brief, docs = None, docs_of(cid)
     op_step(cid, 0, f"done: {len(d['screens'])} pages, {len(d['endpoints'])} API calls")
     op_step(cid, 1, ", ".join(f"{x['name']} ({max(1, len(x['text']) // 1000)}k characters)" for x in docs) or "no documents: the suite is built from the site only")
@@ -3459,7 +3462,27 @@ def project_card(c):
     runs = sorted((load_json(f, {}) for f in (API.cdir(c["id"]) / "studio_runs").glob("*.json")), key=lambda r: -r.get("started", 0)) if (API.cdir(c["id"]) / "studio_runs").exists() else []
     return {"id": c["id"], "name": c["name"], "url": c.get("url", ""), "docs": len(docs_of(c["id"])), "items": len(s["suite"]),
             "last_run": runs[0] and {"at": runs[0].get("started"), "state": runs[0].get("state"), "results": len(runs[0].get("results", [])),
-                                     "passed": sum(1 for x in runs[0].get("results", []) if x["status"] == "passed"), "failed": sum(1 for x in runs[0].get("results", []) if x["status"] == "failed")} if runs else None}
+                                     "passed": sum(1 for x in runs[0].get("results", []) if x["status"] == "passed"), "failed": sum(1 for x in runs[0].get("results", []) if x["status"] == "failed")} if runs else None,
+            **_card_extras(c["id"], s)}
+
+
+def _card_extras(cid, s):
+    """What a project card shows besides its name: how many test cases, how many bugs are open, the quality score, the environment."""
+    try:
+        cases = len(structured(cid))
+    except Exception:                                              # noqa: BLE001
+        cases = sum(i.get("n", 0) or 0 for i in s["suite"])
+    try:
+        bugs = sum(1 for b in bugs_of(cid) if bug_open(b))
+    except Exception:                                              # noqa: BLE001
+        bugs = 0
+    try:
+        score = quality(cid).get("score")
+    except Exception:                                              # noqa: BLE001
+        score = None
+    c = API.conn(cid) or {}
+    return {"cases": cases, "bugs_open": bugs, "score": score, "env": c.get("env") or "Main", "apis": sum(i.get("n", 0) or 0 for i in s["suite"] if i["type"] == "api"),
+            "pages": len([i for i in s["suite"] if i["type"] == "flow"]), "auto_approve": bool(c.get("auto_approve"))}
 
 
 def _api_cases(cid, item):
