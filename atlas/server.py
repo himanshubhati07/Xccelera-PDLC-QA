@@ -331,6 +331,26 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.td_of(q["id"]))
+        if p in ("/api/studio/code", "/api/studio/code.py"):
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                if p.endswith(".py"):
+                    data = studio.code_file(q["id"]).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/x-python; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="test_{slug(q["id"])}_atlas.py"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                return self.send(200, studio.code_for(q["id"], q.get("item", "")))
+            except ValueError as e:
+                return self.send(404, {"error": str(e)})
+        if p == "/api/studio/vault":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, {"items": studio.vault_list(q["id"])})
         if p == "/api/studio/testdata/generate":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -473,6 +493,17 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "project not found"})
             try:
                 return self.send(200, {"values": studio.td_save(b["id"], b.get("values") or [])})
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+        if p in ("/api/studio/vault", "/api/studio/vault/delete", "/api/studio/vault/reveal"):
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                if p.endswith("/delete"):
+                    return self.send(200, studio.vault_delete(b["id"], b.get("item", "")))
+                if p.endswith("/reveal"):
+                    return self.send(200, studio.vault_reveal(b["id"], b.get("item", "")))
+                return self.send(200, studio.vault_save(b["id"], b.get("entry") or {}))
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
         if p == "/api/studio/env":

@@ -1,0 +1,39 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import codegen  # noqa: E402
+
+FLOW = {"id": "S9", "tc": "TC-LOG-001", "type": "flow", "title": "Create tender", "promise": "a tender can be made", "writes": True,
+        "steps": [{"do": "goto", "value": "/portfolio"}, {"do": "click", "target": "New tender"},
+                  {"do": "fill", "target": "Name", "value": "ATLAS-TEST {{suffix}}"}, {"do": "fill", "target": "Password", "value": "{{secret:Admin password}}"},
+                  {"do": "upload", "target": "Drawing", "file": "dxf"}, {"do": "press", "value": "Enter"}, {"do": "wait", "value": "2"},
+                  {"do": "expect_text", "value": "ATLAS-TEST"}, {"do": "expect_url", "value": "/tender/"}, {"do": "expect_visible", "target": "Stages"}]}
+
+
+def _compiles(code):
+    compile(codegen.helpers("https://x.example", {"suffix": "1"}) + "\n\n" + code, "generated.py", "exec")
+
+
+def test_every_step_kind_becomes_valid_python():
+    code, note = codegen.item_code(FLOW)
+    _compiles(code)
+    assert "TEST_DATA.get('suffix'" in code and "secret('Admin password')" in code
+    assert "set_input_files" in code and "to_have_url" in code and "wait_for_timeout(2000)" in code
+    assert "Admin@" not in code
+
+
+def test_api_cases_use_the_right_client_and_expectation():
+    rows = [{"id": "TC-DAS-001", "scenario": "Refuses a visitor who is not signed in: GET /api/dashboards", "preconditions": "Not signed in", "expected": "refused", "steps": []},
+            {"id": "TC-DAS-002", "scenario": "Lists dashboards: GET /api/dashboards", "preconditions": "Signed in", "expected": "ok", "steps": []},
+            {"id": "TC-DAS-003", "scenario": "Creates one: POST /api/dashboards", "preconditions": "Signed in", "expected": "created", "steps": []}]
+    code, _ = codegen.item_code({"type": "api", "id": "API-d"}, rows)
+    _compiles(code)
+    assert "anon.get('/api/dashboards')" in code and "(401, 403)" in code and "api.get(" in code and "TODO" in code
+
+
+def test_page_checks_and_ai_checks_compile_and_ai_is_honest():
+    for t in ("pagecheck", "sitecheck", "crossbrowser", "visual", "agent", "workflow"):
+        code, note = codegen.item_code({"type": t, "id": "X-1", "title": "T", "promise": "p"}, None, ["/", "/a"])
+        _compiles(code)
+    assert "no fixed script" in code and "AI-driven" in note

@@ -25,6 +25,8 @@ import urllib.parse
 import pagecheck
 import sitecheck
 import testdatagen
+import vault
+import codegen
 import atlas as atlas_mod
 import brain
 import discover
@@ -304,6 +306,15 @@ def submit_access(cid, v):
         except (ValueError, OSError) as exc:
             remembered = f" I could not save it ({exc}); it stays in memory until the server restarts."
     API.save_conn(c, v.get("password") or "")
+    try:
+        if c["email"] and v.get("password") and remembered.startswith(" Remembered"):
+            hit = next((e for e in vault_list(cid) if e["source"] == "login form"), None)
+            vault.save(cid, API.cdir(cid), {"id": hit["id"] if hit else "", "label": "Test login", "kind": "login", "username": c["email"], "secret": v["password"], "source": "login form"})
+        elif c["email"]:
+            hit = next((e for e in vault_list(cid) if e["source"] == "login form"), None)
+            vault.save(cid, API.cdir(cid), {"id": hit["id"] if hit else "", "label": "Test login", "kind": "login", "username": c["email"], "secret": "", "source": "login form"})
+    except (ValueError, OSError):
+        pass
     s = state(cid)
     with LOCK:
         for m in s["msgs"]:                                            # never delete a message: the browser counts them, so the list may only grow
@@ -315,6 +326,91 @@ def submit_access(cid, v):
         say(cid, "Ready. Tell me what to test, or press a button below.", "text")      # a project that already has a suite or documents is never taken back to the first question
     else:
         ask_docs(cid)
+
+
+def _code_ctx(cid):
+    d = load_json(API.cdir(cid) / "discovery.json", {})
+    pages = []
+    for sc in d.get("screens", []):
+        pth = norm_path(sc.get("path", "")) if sc.get("path") else ""
+        if pth and pth not in pages and "{" not in pth:
+            pages.append(pth)
+    return (API.conn(cid) or {}).get("url", ""), td_values(cid), pages[:10]
+
+
+def code_for(cid, item_id):
+    """Playwright code of one suite item: {code, helpers, note}."""
+    item = next((i for i in state(cid)["suite"] if i["id"] == item_id), None)
+    if not item:
+        raise ValueError("no such test")
+    base, vals, pages = _code_ctx(cid)
+    rows = [r for r in structured(cid) if r.get("item") == item_id] if item["type"] in ("api", "apiwrite", "apidoc") else None
+    code, note = codegen.item_code(item, rows, pages)
+    return {"code": code, "helpers": codegen.helpers(base, vals), "note": note}
+
+
+def code_file(cid):
+    """One runnable pytest file with every browser scenario, API check and page check of the project."""
+    base, vals, pages = _code_ctx(cid)
+    parts, names = [codegen.helpers(base, vals)], set()
+    for item in state(cid)["suite"]:
+        rows = [r for r in structured(cid) if r.get("item") == item["id"]] if item["type"] in ("api", "apiwrite", "apidoc") else None
+        code, _ = codegen.item_code(item, rows, pages)
+        code = re.sub(r"^PAGES = .*\n", "", code, flags=re.M) if "PAGES =" in "".join(parts[1:]) else code
+        if code.strip() and code not in names:
+            names.add(code)
+            parts.append(f"# ---- {item['id']}: {item['title']}\n{code}")
+    return "\n\n".join(parts) + "\n"
+
+
+def vault_list(cid):
+    return vault.listing(cid, API.cdir(cid))
+
+
+def vault_save(cid, e):
+    out = vault.save(cid, API.cdir(cid), e)
+    audit(cid, "credential_saved", f"“{out['label']}” ({out['kind']})", "tester")
+    return out
+
+
+def vault_delete(cid, eid):
+    vault.remove(cid, API.cdir(cid), eid)
+    audit(cid, "credential_removed", eid, "tester")
+    return {"ok": True}
+
+
+def vault_reveal(cid, eid):
+    audit(cid, "credential_revealed", eid, "tester")
+    return {"secret": vault.secret_of(cid, API.cdir(cid), eid)}
+
+
+def need_secret(cid, label):
+    """A step needs a secret value (password, key, code). Look in the vault first and ask whether to use what is saved; otherwise ask the tester to type it. Returns the value or None (skip)."""
+    if unattended(cid):
+        m = vault.match(cid, API.cdir(cid), label)
+        return vault.secret_of(cid, API.cdir(cid), m["id"]) if m else None
+    m = vault.match(cid, API.cdir(cid), label)
+    if m:
+        who = f" ({m['username']})" if m.get("username") else ""
+        k = choose(cid, f"This step needs “{label}”. I have “{m['label']}”{who} saved in the Credentials tab. Use it?",
+                   [f"Yes, use “{m['label']}”", "No, I will type another one", "Skip this test"], title="A saved credential matches")
+        if k == 0:
+            vault.touch(API.cdir(cid), m["id"])
+            audit(cid, "credential_used", f"“{m['label']}” for “{label}”", "tester")
+            return vault.secret_of(cid, API.cdir(cid), m["id"])
+        if k != 1:
+            return None
+    say(cid, f"This step needs “{label}” and I have nothing saved for it. Type it here (it is never shown in the chat).", "form", name="secret",
+        fields=[{"name": "value", "label": label, "type": "password"}, {"name": "save", "label": "Save it in the Credentials tab so I can offer it next time (kept in the git-ignored .env)", "type": "checkbox"}],
+        submit="Use it")
+    op_detail(cid, f"Waiting for you: type “{label}”")
+    cmd = _wait(cid)
+    if cmd.get("cmd") != "secret" or not cmd.get("value"):
+        return None
+    if cmd.get("save"):
+        vault.save(cid, API.cdir(cid), {"label": label, "kind": vault.kind_of(label), "secret": cmd["value"], "source": "asked during a test"})
+        audit(cid, "credential_saved", f"“{label}” (asked during a test)", "tester")
+    return cmd["value"]
 
 
 def ask_docs(cid):
@@ -1038,6 +1134,9 @@ def _hooks(cid):
             return cmd["path"]
         return None
 
+    def need_value(label):
+        return need_secret(cid, label)
+
     def gate(label):
         say(cid, f"The test reached “{label}”. That is a human decision point. Who should do it?", "card", title="Needs a decision",
             lines=["I can press it myself, or you can do it (in the app, with your own judgement) and tell me when you are done."],
@@ -1050,7 +1149,7 @@ def _hooks(cid):
             _wait(cid)
             return "tester"
         return "atlas" if k == "hitl_atlas" else "skip"
-    return {"need_file": need_file, "gate": gate, "allow_write": bool(s.get("allow_write"))}
+    return {"need_file": need_file, "need_value": need_value, "gate": gate, "allow_write": bool(s.get("allow_write"))}
 
 
 def _exec_api(cid, item, ctx, progress):
@@ -3264,6 +3363,14 @@ def handle(cid, ev, quiet=False):
     if t == "form":
         if ev.get("name") == "access":
             submit_access(cid, ev.get("values") or {})
+        elif ev.get("name") == "secret" and live(cid):
+            vals = ev.get("values") or {}
+            with LOCK:
+                for m in state(cid)["msgs"]:
+                    if m["kind"] == "form" and m.get("name") == "secret":
+                        m.update(kind="text", text="(secret form: done, the value is not kept in the chat)", fields=[], buttons=[])
+            save(cid)
+            CMDS[cid].put({"cmd": "secret", "value": vals.get("value", ""), "save": vals.get("save") in (True, "true", "on", 1)})
         elif ev.get("name") == "target" and live(cid):
             v = (ev.get("values") or {}).get("target", "").strip()
             say(cid, v, "text", who="user")

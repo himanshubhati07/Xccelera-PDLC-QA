@@ -339,6 +339,9 @@ def page_hint(page):
         return {"url": page.url, "headings": [], "buttons": []}
 
 
+SECRET_FIELD = re.compile(r"pass(word)?|otp|one.?time|\bpin\b|api.?key|secret|token|verification code", re.I)
+
+
 def do_step(page, base, st, wait_ms=8000, hooks=None):
     """Run one step. Returns (status, detail). status: passed | failed | skipped."""
     do, tgt, val = st.get("do"), st.get("target"), st.get("value")
@@ -388,6 +391,11 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
     if do == "fill":
         if not (hooks or {}).get("allow_write") and re.search(r"ATLAS-TEST", str(val or "")):
             return "skipped", "typing test data is not allowed (read-only)"
+        sv = re.fullmatch(r"\{\{\s*(?:secret\s*:\s*)?([^}]+?)\s*\}\}", str(val or ""))      # {{secret:Admin password}} or a {{key}} the tester never gave
+        if sv or (not str(val or "").strip() and SECRET_FIELD.search(str(tgt or ""))):
+            val = (hooks or {}).get("need_value", lambda _l: None)(sv.group(1) if sv else str(tgt))
+            if val is None:
+                return "skipped", "this field needs a value from the tester and none was given"
         loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
             return "failed", f"could not find {how}"
