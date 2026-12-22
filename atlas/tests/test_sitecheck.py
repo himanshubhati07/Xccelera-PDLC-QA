@@ -59,3 +59,16 @@ def test_only_plain_links_are_ever_fetched():
     assert sitecheck.safe_link("https://x.test/about", "About")
     for href, text in (("https://x.test/logout", "Log out"), ("https://x.test/a", "Delete account"), ("mailto:a@b.c", ""), ("https://x.test/pay/now", "Pay"), ("https://x.test/a", "Approve")):
         assert not sitecheck.safe_link(href, text), href
+
+
+def test_the_mail_draft_lists_each_distinct_problem_once_and_is_not_sent(tmp_path):
+    import types
+    import studio
+    cid = tmp_path.name
+    studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "Shop", "url": "http://x.test"})
+    cards = [sitecheck._card("s_link", p, f"the link \"Gone\" (/gone) answers 404", p) for p in ("/a", "/b", "/c")] + [sitecheck._card("s_img", "/a", "1 picture(s) did not load", "/a")]
+    studio.record_api_bugs(cid, {"id": "SITE-health", "type": "sitecheck", "title": "Site health", "area": "Whole site"}, cards, "r1", "http://x.test")
+    d = studio.mail_draft(cid)
+    assert d["subject"].startswith("[QA] 2 open problem(s) on Shop")
+    assert "affects 3 pages" in d["body"] and d["body"].count("[Medium]") == 2 and "Nothing" not in d["body"]
+    assert d["mailto"].startswith("mailto:?subject=") and len(d["mailto"]) < 2600

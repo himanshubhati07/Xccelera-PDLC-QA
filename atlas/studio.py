@@ -21,6 +21,7 @@ import apiagent
 import apidoc
 import crossbrowser
 import manual as manual_mod
+import urllib.parse
 import pagecheck
 import sitecheck
 import testdatagen
@@ -2201,6 +2202,37 @@ def quality(cid):
 
 
 # ------------------------------------------------------------------ shareable report (one HTML file, optional PDF)
+def mail_draft(cid):
+    """A short plain-text e-mail for the team: what ran, what is wrong (one line per distinct problem), and where the full report is. Nothing is sent."""
+    import urllib.parse
+    c, runs = API.conn(cid), _runs_old_to_new(cid)
+    run = runs[-1] if runs else None
+    bugs = sorted((b for b in bugs_of(cid) if bug_open(b)), key=lambda b: (SEV_WEIGHT.get(b["severity"], 9) * -1, b["id"]))
+    res = (run or {}).get("results", [])
+    n = {k: sum(1 for x in res if x["status"] == k) for k in ("passed", "failed", "waiting", "skipped", "blocked", "unverified")}
+    when = time.strftime("%d %b %Y, %H:%M", time.localtime((run or {}).get("started") or time.time()))
+    subject = f"[QA] {len(bugs)} open problem(s) on {c['name']} - {when}" if bugs else f"[QA] No open problems on {c['name']} - {when}"
+    L = ["Hi team,", "", f"We ran automated tests on {c['name']} ({c.get('url', '')}) on {when}."]
+    if res:
+        L.append(f"Result: {n['passed']} passed, {n['failed']} failed, {n['skipped'] + n['blocked'] + n['unverified']} not finished or skipped, {n['waiting']} waiting for a person (out of {len(res)} checks).")
+    L.append("")
+    if bugs:
+        L.append(f"Open problems ({len(bugs)}), worst first:")
+        for i, b in enumerate(bugs[:8], 1):
+            pages = (b.get("evidence") or {}).get("pages") or []
+            L.append(f"{i}. [{b['severity']}] {b['title']}" + (f" - affects {len(pages)} pages" if len(pages) > 1 else ""))
+            if b.get("actual"):
+                L.append("   Seen: " + str(b["actual"]).replace("\n", " ")[:140])
+        if len(bugs) > 8:
+            L.append(f"...and {len(bugs) - 8} more (see the report).")
+        L += ["", "The full report has the steps to see each problem, the expected result and screenshots."]
+    else:
+        L.append("No problems are open.")
+    L += ["", "Regards,", "QA"]
+    body = "\n".join(L)
+    return {"subject": subject, "body": body, "mailto": "mailto:?subject=" + urllib.parse.quote(subject) + "&body=" + urllib.parse.quote(body[:1500])}
+
+
 def report_html(cid, run_id=None):
     """A single self-contained HTML page: score, results of one run (the latest by default), proof screenshots and the open bugs. Opens anywhere, prints to PDF."""
     import base64
@@ -2893,8 +2925,8 @@ def record_api_bugs(cid, item, cards, run_id, base):
     out = []
     for x in cards:
         w, dev = x["where"], x["developer"]
-        page_q = w.get("feature") == "page quality"
-        key = f"page:{x['key']}" if page_q else f"api:{x['key']}:{w.get('endpoint', '')}"      # the same page problem on 8 pages is ONE bug
+        page_q = w.get("feature") in ("page quality", "site health")
+        key = f"page:{x['key']}" + (":" + str(dev.get("detail", ""))[:80] if x["key"] in ("s_link", "s_ext") else "") if page_q else f"api:{x['key']}:{w.get('endpoint', '')}"      # the same page problem on 8 pages is ONE bug
         sev = x.get("severity") or ("Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High"))
         method = dev.get("method") or "GET"
         steps = ["Sign in as the test admin" if "AUTH" not in x["key"] and x["key"] != "w_noauth" else "Do not sign in", f"Send {method} {base}{dev.get('path') or ''}" + (f" with the body {dev['body']}" if dev.get("body") else ""),
@@ -2938,6 +2970,8 @@ def _route(cid, text):
     t = text.lower()
     if re.search(r"\b(gap|gaps|coverage|not covered|documents? (vs|versus|against)|compare (the )?(docs|documents|guide)|guide (vs|versus|against))\b", t):
         return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
+    if re.search(r"\be-?mail\b|\bmail\b", t) and re.search(r"\b(report|draft|bugs?|problems?|results?|write|team|send|bhej)\b", t):
+        return handle(cid, {"type": "action", "action": "mail_draft"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
     if re.search(r"\b(continue|resume|carry on|aage)\b", t) and re.search(r"\b(workflow|stages?|tender)\b", t) and re.search(r"\b(where|from|stage|approved|baaki|rest)\b", t) and s["suite"]:
@@ -3292,6 +3326,10 @@ def handle(cid, ev, quiet=False):
             CMDS[cid].put({"cmd": "target", "value": pick["path"]})
         elif a in ("heal_yes", "heal_no"):
             heal_apply(cid, a == "heal_yes")
+        elif a == "mail_draft":
+            d = mail_draft(cid)
+            say(cid, "Here is a short e-mail for your team. Nothing is sent from here: open it in your mail app and press Send there.\n\n**Subject:** " + d["subject"] + "\n\n" + d["body"],
+                buttons=[btn("Open in my mail app", "open_url", "pri", url=d["mailto"]), btn("Open the full report", "open_url", url=f"/api/studio/report.html?id={urllib.parse.quote(cid)}")])
         elif a == "gap_report":
             _start(cid, "studio", lambda p: docs_vs_app(cid, p), "Compare the documents with the application", echo=not quiet)
         elif a == "gap_tests":

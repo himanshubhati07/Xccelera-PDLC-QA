@@ -15,6 +15,7 @@
     {c: "/bugs", d: "Open the project page with the bugs", go: "projects"},
     {c: "/manual", d: "Manual testing", go: "manual"},
     {c: "/ai", d: "AI testing", go: "ai"},
+    {c: "/mail", d: "Write a short e-mail about the open problems", ev: {type: "text", text: "write the e-mail report"}},
     {c: "/report", d: "Open the HTML report", url: () => `/api/studio/report.html?id=${encodeURIComponent(PID)}`},
   ];
   const DOCS = [["user_guide", "User guide"], ["technical", "Technical document"], ["architecture", "Architecture document"], ["api", "API document"], ["other", "Other document"]];
@@ -220,7 +221,8 @@
       if (t.dataset.sub) { const m = S.msgs.find(x => x.n == t.dataset.sub), vals = {}; box.querySelectorAll("[data-f]").forEach(i => vals[i.dataset.f] = i.type === "checkbox" ? i.checked : i.value); t.disabled = true; sendEv({type: "form", name: m.name, values: vals}); return; }
       if (t.dataset.b !== undefined) {
         const m = S.msgs.find(x => x.n == t.dataset.m), b = m.buttons[+t.dataset.b];
-        if (b.url && /^https?:\/\//.test(b.url)) { window.open(b.url, "_blank", "noopener"); return; }
+        if (b.url && /^mailto:/.test(b.url)) { location.href = b.url; return; }
+        if (b.url && /^(https?:\/\/|\/api\/)/.test(b.url)) { window.open(b.url, "_blank", "noopener"); return; }
         if (b.action === "open_report") { go("projects", PID); setTimeout(() => { const r = $("#runs"); if (r) { r.scrollIntoView(); r.querySelector("details") && (r.querySelector("details").open = true); } }, 700); return; }
         sendEv({type: "action", action: b.action});
       }
