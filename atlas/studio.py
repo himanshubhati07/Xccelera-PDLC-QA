@@ -1028,14 +1028,20 @@ def run_unattended(cid, why="scheduled"):
     return True, "started"
 
 
+WAITING = set()         # projects whose job is blocked right now, waiting for the tester to answer (so Stop can wake it)
+
+
 def _wait(cid, hours=6):
     if unattended(cid):
         return {"cmd": "skip"}
     q = CMDS.setdefault(cid, queue.Queue())
+    WAITING.add(cid)
     try:
         return q.get(timeout=hours * 3600)
     except queue.Empty:
         return {"cmd": "stop"}
+    finally:
+        WAITING.discard(cid)
 
 
 def _issue(cid, item, title, lines, buttons=None):
@@ -3282,7 +3288,7 @@ def control(cid, what):
     elif what == "stop":
         ctl["stop"], ctl["pause"] = True, False
         ctl["go"].set()
-        if run.get("state") == "paused":
+        if run.get("state") == "paused" or cid in WAITING:                # waiting at a problem or at a question: Stop must end the wait
             CMDS[cid].put({"cmd": "stop"})
         else:
             say(cid, "Stopping after the test in progress. The report is saved.", "text")

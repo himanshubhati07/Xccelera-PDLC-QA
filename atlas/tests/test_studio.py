@@ -1398,3 +1398,21 @@ def test_resume_picks_the_tender_that_moved_on_after_the_approval_not_the_newest
     s["wf_resume"] = True
     studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
     assert any("still waiting for an approval" in t for t in said), said[-3:]
+
+
+def test_stop_wakes_a_job_that_waits_for_an_answer():
+    import threading
+    import time as _t
+    cid = "stopwait-test"
+    studio.CMDS[cid] = __import__("queue").Queue()
+    got = {}
+    t = threading.Thread(target=lambda: got.update(studio._wait(cid)), daemon=True)
+    t.start()
+    for _ in range(50):
+        if cid in studio.WAITING:
+            break
+        _t.sleep(0.05)
+    assert cid in studio.WAITING
+    studio.CMDS[cid].put({"cmd": "stop"})
+    t.join(3)
+    assert got.get("cmd") == "stop" and cid not in studio.WAITING
