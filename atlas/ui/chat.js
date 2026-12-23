@@ -195,7 +195,7 @@
     S.since = 0; S.jobSince = 0; S.shot = 0; S.msgs = []; S.feed = []; S.run = {}; S.suite = 0; S.liveOpen = null; S.thinking = 0; S.stick = true;
     const name = PID === HOME ? "No project selected" : esc((PROJ.find(p => p.id === PID) || {}).name || "");
     $("#main").innerHTML = `<div class="gpt"><section class="gmain">
-      <header class="ghead"><b>${name}</b><span id="gpill" class="gpill" style="display:none"></span><span style="flex:1"></span><span class="gai" id="gai"></span><button class="gbtn" id="livetoggle">Watch live</button></header>
+      <header class="ghead"><b>${name}</b><span id="gpill" class="gpill" style="display:none"></span><span style="flex:1"></span><button class="gaib" id="gai" type="button"></button><button class="gbtn" id="livetoggle">Watch live</button></header>
       <div id="opbar"></div>
       <div class="gscroll" id="msgs"></div><button id="jump" class="gjump" style="display:none">↓</button>
       <div class="gdock"><div class="gcol"><div class="gchips" id="chips"></div>

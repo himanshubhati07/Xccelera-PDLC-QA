@@ -60,7 +60,8 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .gmain{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
 .ghead{display:flex;gap:10px;align-items:center;padding:10px 18px;border-bottom:1px solid #eef2f7;font-size:15px}
 .gpill{font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px;background:#e0f2fe;color:#075985}.gpill.paused{background:#fee2e2;color:#991b1b}.gpill.paused_by_user{background:#fef3c7;color:#92400e}.gpill.running{background:#dcfce7;color:#166534}
-.gai{font-size:12px;color:var(--mut)}.gai:hover{color:var(--accent,#ea580c)}
+.gai{font-size:12px;color:var(--mut)}.gaib{white-space:nowrap;font:inherit;font-size:12.5px;color:var(--mut);background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:border-color .15s,color .15s}.gaib:hover{border-color:#ea580c;color:#1c1917}.gaib b{color:#1c1917;font-weight:600}.gaid{width:7px;height:7px;border-radius:50%;background:#ea580c}
+.cpbody.aip{display:flex;flex-direction:column;gap:10px;color:inherit}.cpbody.aip b{color:#1c1917}.cpbody.aip .ailog-sum{grid-template-columns:repeat(2,1fr)}.cpbody.aip .ailog-sc{overflow:visible;border-top:0}
 .ailog{position:fixed;inset:0;background:rgba(20,16,12,.35);z-index:60;display:flex;align-items:center;justify-content:center;padding:24px}
 .ailog-card{background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.2);width:min(860px,100%);max-height:84vh;display:flex;flex-direction:column;padding:18px 20px;gap:10px}
 .ailog-h{display:flex;align-items:center;font-size:16px}
@@ -368,14 +369,16 @@ function callDetail(c){
 async function showAiLog(){
   let d;try{d=await api("/api/studio/ailog?id="+encodeURIComponent(PID))}catch(e){return toast("Could not load the AI usage: "+e.message)}
   const u=d.usage||{},ago=t=>{const s=Math.max(0,Math.round(Date.now()/1000-t));return s<90?s+" s ago":s<5400?Math.round(s/60)+" min ago":Math.round(s/3600)+" h ago"};
-  const old=document.getElementById("ailog");if(old)old.remove();
-  const w=document.createElement("div");w.id="ailog";w.className="ailog";
-  w.innerHTML=`<div class="ailog-card"><div class="ailog-h"><b>AI usage</b><span style="flex:1"></span><button class="ibtn" id="ailogx" title="Close" aria-label="Close">${IC("x")}</button></div>
+  let pn=document.getElementById("codepanel");if(!pn){pn=document.createElement("aside");pn.id="codepanel";document.body.appendChild(pn)}
+  if(pn.classList.contains("open")&&pn.dataset.kind==="ai"){pn.classList.remove("open");return}
+  pn.dataset.kind="ai";
+  pn.innerHTML=`<div class="cpcard"><div class="cphead"><b>AI usage</b><button class="ibtn" id="cpclose" title="Close" aria-label="Close">${IC("x")}</button></div><div class="cpbody aip">
     <div class="ailog-sum"><div><span>Calls</span><b>${u.calls||0}${u.limit?" / "+u.limit:""}</b></div><div><span>Tokens in</span><b>${kfmt(u.tokens_in)}</b></div><div><span>Tokens out</span><b>${kfmt(u.tokens_out)}</b></div><div><span>Cost</span><b>${usd(u.cost_usd)}</b></div></div>
     <div class="ailog-note">Cost is what these calls would cost at the Claude price list. With a Claude subscription on this computer you are not billed per call, but it shows how heavy a job is.</div>
     ${(d.models||[]).length?`<table class="ailog-t"><tr><th>Model</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Cost</th></tr>${d.models.map(m=>`<tr><td>${esc(m.model)}</td><td>${m.calls}</td><td>${kfmt(m.tokens_in)}</td><td>${kfmt(m.tokens_out)}</td><td>${usd(m.cost_usd)}</td></tr>`).join("")}</table>`:""}
     <div class="ailog-sc">${(d.calls||[]).length?`<table class="ailog-t"><tr><th>When</th><th>What it did</th><th>Model</th><th>In</th><th>Out</th><th>Time</th><th>Cost</th></tr>${d.calls.map((c,i)=>`<tr class="ar" data-i="${i}" title="Click for every detail"><td>${ago(c.at)}</td><td>${esc(c.what||"")}</td><td>${esc(c.model||"unknown")}</td><td>${kfmt(c.tokens_in)}</td><td>${kfmt(c.tokens_out)}</td><td>${c.ms?(c.ms/1000).toFixed(1)+" s":""}</td><td>${usd(c.cost_usd)}</td></tr><tr class="ad" id="ad${i}" hidden><td colspan="7">${callDetail(c)}</td></tr>`).join("")}</table>`:'<p style="color:var(--mut)">No AI call has been made on this project since usage logging was added (older calls are only counted in the totals above).</p>'}</div></div>`;
-  document.body.appendChild(w);w.onclick=e=>{if(e.target===w)w.remove();const r=e.target.closest&&e.target.closest("tr.ar");if(r){const x=document.getElementById("ad"+r.dataset.i);if(x)x.hidden=!x.hidden}};document.getElementById("ailogx").onclick=()=>w.remove()}
+  requestAnimationFrame(()=>pn.classList.add("open"));document.getElementById("cpclose").onclick=()=>pn.classList.remove("open");
+  pn.querySelector(".cpbody").onclick=e=>{const r=e.target.closest&&e.target.closest("tr.ar");if(r){const x=document.getElementById("ad"+r.dataset.i);if(x)x.hidden=!x.hidden}}}
 function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
 function drawOp(){const bar=$("#opbar");if(!bar)return;const o=S.op;if(!o){bar.style.display="none";return}
   const now=S.skew+Date.now()/1000,run=o.ended==null;if(!run&&now-o.ended>25){bar.style.display="none";return}
@@ -388,7 +391,7 @@ async function poll(){if(VIEW!=="chat")return;const pid=PID;
   try{const v=await api(`/api/studio/chat?id=${encodeURIComponent(pid)}&since=${S.since}`);if(pid!==PID)return;S.run=v.run||{};S.op=v.op;S.skew=(v.now||Date.now()/1000)-Date.now()/1000;drawOp();
     if(v.total<S.since){S.msgs=[];S.since=0;return poll()}                  // the server has fewer messages than this page has seen: start again from the beginning
     if(v.msgs.length){S.msgs=S.msgs.concat(v.msgs);S.since=v.total}
-    S.suite=v.suite;S.resume=!!v.resume;const gai=$("#gai");if(gai)if(gai){gai.textContent=v.ai.available?aiLine(v.ai)+(v.ai.last_model?" · "+v.ai.last_model:""):"AI not available";gai.title="Click to see every AI call: what it did, the model, tokens and cost";gai.style.cursor="pointer";gai.onclick=showAiLog}
+    S.suite=v.suite;S.resume=!!v.resume;const gai=$("#gai");if(gai)if(gai){const a=v.ai;gai.innerHTML=a.available?`<span class="gaid"></span>AI usage <b>${kfmt((a.tokens_in||0)+(a.tokens_out||0))}</b> tokens · <b>${usd(a.cost_usd)}</b>`:"AI not available";gai.title=a.available?`${a.calls} call${a.calls==1?"":"s"}${a.limit?" of "+a.limit:""}${a.last_model?" · "+a.last_model:""}. Click to see every AI call.`:"";gai.onclick=showAiLog}
     $("#aiuse").textContent=v.ai.available?`AI: ${v.ai.calls}${v.ai.limit?" of "+v.ai.limit:""} calls · ${(v.ai.tokens_in/1000).toFixed(0)}k in / ${(v.ai.tokens_out/1000).toFixed(1)}k out`:"AI part not available on this computer";
     if(pid!==HOME){const j=await api(`/api/job?id=${encodeURIComponent(pid)}&since=${S.jobSince}`);if(j.events){j.events.forEach(e=>{const l=feedLine(e);if(l)S.feed.push(l)});if(j.total!==undefined)S.jobSince=j.total}drawLive(j)}else drawLive(null);
     if(v.msgs.length)drawChat()}catch(e){}}
@@ -530,7 +533,7 @@ async function projects(){
   $("#pgap").onclick=()=>{go("chat",PID);setTimeout(()=>api("/api/studio/send",{id:PID,event:{type:"action",action:"gap_report"}}),400)};
   const shown=()=>[...document.querySelectorAll(".srow[data-cost]")].filter(r=>!r.hidden);
   document.querySelectorAll("button[data-code]").forEach(btn=>btn.onclick=async()=>{
-    let pn=$("#codepanel");if(!pn){pn=document.createElement("aside");pn.id="codepanel";document.body.appendChild(pn)}
+    let pn=$("#codepanel");if(!pn){pn=document.createElement("aside");pn.id="codepanel";document.body.appendChild(pn)}pn.dataset.kind="code";
     const row=btn.closest(".srow"),title=row.querySelector(".t b").textContent;
     pn.innerHTML=`<div class="cpcard"><div class="cphead"><b>${esc(title)}</b><button class="ibtn" id="cpclose" title="Close" aria-label="Close">${IC("x")}</button></div><div class="cptabs"><button data-t="sum" class="on">Summary</button><button data-t="code">Code</button></div><div class="cpbody" style="color:var(--mut)">Loading…</div></div>`;
     requestAnimationFrame(()=>pn.classList.add("open"));$("#cpclose").onclick=()=>pn.classList.remove("open");
