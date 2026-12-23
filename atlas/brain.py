@@ -69,10 +69,16 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
         USAGE["cost_usd"] += float(d.get("total_cost_usd") or 0)
         USAGE["tokens_in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
         USAGE["tokens_out"] += int(u.get("output_tokens") or 0)
-    model = next(iter(d.get("modelUsage") or {}), "") or str(d.get("model") or "")
+    mu = d.get("modelUsage") or {}
+    models = [{"model": m, "in": int(v.get("inputTokens") or 0), "out": int(v.get("outputTokens") or 0), "cache_read": int(v.get("cacheReadInputTokens") or 0),
+               "cache_write": int(v.get("cacheCreationInputTokens") or 0), "thinking": int(v.get("thinkingTokens") or 0), "cost_usd": float(v.get("costUSD") or 0)} for m, v in mu.items()]
+    model = ", ".join(x["model"] for x in models) or str(d.get("model") or "") or (os.environ.get("ATLAS_MODEL") or "")
     what = getattr(_LOCAL, "what", None) or " ".join(prompt.strip().split())[:80]
     if RECORD and cid:
-        RECORD(cid, {"model": model, "what": what, "ms": int(d.get("duration_ms") or 0), "cost_usd": float(d.get("total_cost_usd") or 0), "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
+        RECORD(cid, {"model": model, "models": models, "what": what, "prompt": prompt.strip()[:600], "ms": int(d.get("duration_ms") or 0), "api_ms": int(d.get("duration_api_ms") or 0),
+                     "turns": int(d.get("num_turns") or 0), "stop": str(d.get("stop_reason") or ""), "session": str(d.get("session_id") or ""), "asked_model": os.environ.get("ATLAS_MODEL") or "default",
+                     "cost_usd": float(d.get("total_cost_usd") or 0),
+                     "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
                      "tokens_out": int(u.get("output_tokens") or 0)})
     return str(d.get("result") or "")
 

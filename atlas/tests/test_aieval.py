@@ -130,10 +130,12 @@ def test_golden_questions_can_come_from_the_site_when_there_are_no_documents():
 def test_every_ai_call_is_logged_with_model_tokens_and_cost(tmp_path, monkeypatch):
     monkeypatch.setattr(studio, "API", types.SimpleNamespace(cdir=lambda c: tmp_path))
     studio.state("ailog-t")["op"] = {"title": "t", "ended": None}
-    studio._ai_record("ailog-t", {"model": "claude-sonnet-5-5", "what": "Write scenarios for the site", "ms": 900, "tokens_in": 1200, "tokens_out": 300, "cost_usd": 0.012})
+    studio._ai_record("ailog-t", {"model": "claude-sonnet-5-5", "models": [{"model": "claude-sonnet-5-5", "in": 2, "out": 4, "cache_read": 649, "cache_write": 2909, "thinking": 0, "cost_usd": 0.0117}], "api_ms": 800, "turns": 1, "stop": "end_turn", "session": "s-1", "prompt": "Write scenarios", "what": "Write scenarios for the site", "ms": 900, "tokens_in": 1200, "tokens_out": 300, "cost_usd": 0.012})
     studio._ai_record("ailog-t", {"model": "claude-haiku-5-5", "what": "Judge one answer", "ms": 400, "tokens_in": 500, "tokens_out": 50, "cost_usd": 0.001})
     log = studio.ai_log("ailog-t")
     assert [c["what"] for c in log["calls"]] == ["Judge one answer", "Write scenarios for the site"]
     assert {m["model"] for m in log["models"]} == {"claude-sonnet-5-5", "claude-haiku-5-5"}
     assert log["usage"]["calls"] == 2 and log["usage"]["tokens_in"] == 1700 and log["usage"]["last_model"] == "claude-haiku-5-5"
     assert studio.state("ailog-t")["op"]["ai"]["calls"] == 2
+    first = log["calls"][1]
+    assert first["models"][0]["cache_write"] == 2909 and first["turns"] == 1 and first["stop"] == "end_turn" and first["prompt"] == "Write scenarios"

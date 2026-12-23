@@ -65,6 +65,7 @@ label{display:block;font-weight:600;margin-top:10px;font-size:13px}
 .ailog-card{background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.2);width:min(860px,100%);max-height:84vh;display:flex;flex-direction:column;padding:18px 20px;gap:10px}
 .ailog-h{display:flex;align-items:center;font-size:16px}
 .ailog-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.ailog-sum div{background:#faf7f4;border-radius:10px;padding:10px 12px}.ailog-sum span{display:block;font-size:12px;color:var(--mut)}.ailog-sum b{font-size:18px}
+.ailog-t tr.ar{cursor:pointer}.ailog-t tr.ar:hover td{background:#faf7f4}.ailog-d{font-size:12px;display:flex;flex-direction:column;gap:6px;background:#faf7f4;border-radius:8px;padding:10px 12px}.ailog-d pre{white-space:pre-wrap;margin:4px 0 0;max-height:160px;overflow:auto;font-size:11.5px;color:var(--mut)}
 .ailog-note{font-size:12px;color:var(--mut)}
 .ailog-sc{overflow:auto;border-top:1px solid var(--line)}
 .ailog-t{width:100%;border-collapse:collapse;font-size:12.5px}.ailog-t th{text-align:left;color:var(--mut);font-weight:500;padding:6px 8px}.ailog-t td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
@@ -356,6 +357,14 @@ function drawLive(j){const L=$("#livemsg");if(!L)return;const r=S.run,on=j&&j.st
 function kfmt(n){n=+n||0;return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+"k":String(n)}
 function usd(c){c=+c||0;return c>=1?"$"+c.toFixed(2):c>0?"$"+c.toFixed(3):"$0"}
 function aiLine(a){return `AI ${a.calls} call${a.calls==1?"":"s"}${a.limit?" of "+a.limit:""} · ${kfmt((a.tokens_in||0)+(a.tokens_out||0))} tokens · ${usd(a.cost_usd)}`}
+function callDetail(c){
+  const ms=(c.models||[]).map(m=>`<tr><td>${esc(m.model)}</td><td>${kfmt(m.in)}</td><td>${kfmt(m.out)}</td><td>${kfmt(m.cache_read)}</td><td>${kfmt(m.cache_write)}</td><td>${kfmt(m.thinking)}</td><td>${usd(m.cost_usd)}</td></tr>`).join("");
+  return `<div class="ailog-d"><div><b>Model used:</b> ${esc(c.model||"not reported")} &nbsp; <b>Model asked for:</b> ${esc(c.asked_model||"default")}</div>
+    ${ms?`<table class="ailog-t"><tr><th>Model</th><th>Fresh input</th><th>Output</th><th>Read from cache</th><th>Written to cache</th><th>Thinking</th><th>Cost</th></tr>${ms}</table>`:""}
+    <div><b>Total time:</b> ${(c.ms/1000).toFixed(1)} s &nbsp; <b>Model working time:</b> ${((c.api_ms||0)/1000).toFixed(1)} s &nbsp; <b>Turns:</b> ${c.turns||1} &nbsp; <b>Ended because:</b> ${esc(c.stop||"-")}</div>
+    <div><b>Tokens in (all kinds):</b> ${(c.tokens_in||0).toLocaleString()} &nbsp; <b>Tokens out:</b> ${(c.tokens_out||0).toLocaleString()} &nbsp; <b>Cost:</b> ${usd(c.cost_usd)} (price-list value)</div>
+    ${c.session?`<div><b>Session:</b> ${esc(c.session)}</div>`:""}
+    ${c.prompt?`<div><b>What Atlas asked (start of the prompt):</b><pre>${esc(c.prompt)}</pre></div>`:""}</div>`}
 async function showAiLog(){
   let d;try{d=await api("/api/studio/ailog?id="+encodeURIComponent(PID))}catch(e){return toast("Could not load the AI usage: "+e.message)}
   const u=d.usage||{},ago=t=>{const s=Math.max(0,Math.round(Date.now()/1000-t));return s<90?s+" s ago":s<5400?Math.round(s/60)+" min ago":Math.round(s/3600)+" h ago"};
@@ -365,8 +374,8 @@ async function showAiLog(){
     <div class="ailog-sum"><div><span>Calls</span><b>${u.calls||0}${u.limit?" / "+u.limit:""}</b></div><div><span>Tokens in</span><b>${kfmt(u.tokens_in)}</b></div><div><span>Tokens out</span><b>${kfmt(u.tokens_out)}</b></div><div><span>Cost</span><b>${usd(u.cost_usd)}</b></div></div>
     <div class="ailog-note">Cost is what these calls would cost at the Claude price list. With a Claude subscription on this computer you are not billed per call, but it shows how heavy a job is.</div>
     ${(d.models||[]).length?`<table class="ailog-t"><tr><th>Model</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Cost</th></tr>${d.models.map(m=>`<tr><td>${esc(m.model)}</td><td>${m.calls}</td><td>${kfmt(m.tokens_in)}</td><td>${kfmt(m.tokens_out)}</td><td>${usd(m.cost_usd)}</td></tr>`).join("")}</table>`:""}
-    <div class="ailog-sc">${(d.calls||[]).length?`<table class="ailog-t"><tr><th>When</th><th>What it did</th><th>Model</th><th>In</th><th>Out</th><th>Cost</th></tr>${d.calls.map(c=>`<tr><td>${ago(c.at)}</td><td>${esc(c.what||"")}</td><td>${esc(c.model||"")}</td><td>${kfmt(c.tokens_in)}</td><td>${kfmt(c.tokens_out)}</td><td>${usd(c.cost_usd)}</td></tr>`).join("")}</table>`:'<p style="color:var(--mut)">No AI call has been made on this project yet.</p>'}</div></div>`;
-  document.body.appendChild(w);w.onclick=e=>{if(e.target===w)w.remove()};document.getElementById("ailogx").onclick=()=>w.remove()}
+    <div class="ailog-sc">${(d.calls||[]).length?`<table class="ailog-t"><tr><th>When</th><th>What it did</th><th>Model</th><th>In</th><th>Out</th><th>Time</th><th>Cost</th></tr>${d.calls.map((c,i)=>`<tr class="ar" data-i="${i}" title="Click for every detail"><td>${ago(c.at)}</td><td>${esc(c.what||"")}</td><td>${esc(c.model||"unknown")}</td><td>${kfmt(c.tokens_in)}</td><td>${kfmt(c.tokens_out)}</td><td>${c.ms?(c.ms/1000).toFixed(1)+" s":""}</td><td>${usd(c.cost_usd)}</td></tr><tr class="ad" id="ad${i}" hidden><td colspan="7">${callDetail(c)}</td></tr>`).join("")}</table>`:'<p style="color:var(--mut)">No AI call has been made on this project since usage logging was added (older calls are only counted in the totals above).</p>'}</div></div>`;
+  document.body.appendChild(w);w.onclick=e=>{if(e.target===w)w.remove();const r=e.target.closest&&e.target.closest("tr.ar");if(r){const x=document.getElementById("ad"+r.dataset.i);if(x)x.hidden=!x.hidden}};document.getElementById("ailogx").onclick=()=>w.remove()}
 function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
 function drawOp(){const bar=$("#opbar");if(!bar)return;const o=S.op;if(!o){bar.style.display="none";return}
   const now=S.skew+Date.now()/1000,run=o.ended==null;if(!run&&now-o.ended>25){bar.style.display="none";return}

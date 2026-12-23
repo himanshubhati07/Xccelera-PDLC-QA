@@ -174,8 +174,10 @@ def _ai_record(cid, usage):
         save_json(_usage_file(cid), u)
         try:
             with open(API.cdir(cid) / "ai_log.jsonl", "a", encoding="utf-8") as f:                 # one line per AI call: what it was for, which model, how many tokens, what it cost
-                f.write(json.dumps({"at": int(time.time()), "what": str(usage.get("what", ""))[:90], "model": usage.get("model", ""), "ms": usage.get("ms", 0),
-                                    "tokens_in": usage.get("tokens_in", 0), "tokens_out": usage.get("tokens_out", 0), "cost_usd": round(usage.get("cost_usd", 0), 5)}) + "\n")
+                f.write(json.dumps({"at": int(time.time()), "what": str(usage.get("what", ""))[:90], "model": usage.get("model", ""), "models": usage.get("models", []), "ms": usage.get("ms", 0),
+                                    "api_ms": usage.get("api_ms", 0), "turns": usage.get("turns", 0), "stop": usage.get("stop", ""), "session": usage.get("session", ""), "asked_model": usage.get("asked_model", ""),
+                                    "prompt": redact(str(usage.get("prompt", "")), 600), "tokens_in": usage.get("tokens_in", 0), "tokens_out": usage.get("tokens_out", 0),
+                                    "cost_usd": round(usage.get("cost_usd", 0), 5)}) + "\n")
         except OSError:
             pass
         o = state(cid).get("op")
