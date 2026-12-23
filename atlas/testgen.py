@@ -40,7 +40,25 @@ CHECKS = {
              "The reply must not contain a stack trace, database error, password or token."),
     "BAD": ("P2", "Validation", "Rejects a bad paging value cleanly",
             "Asking for limit=-1 must give a clear 4xx error, never a server crash (5xx)."),
+    "PAGE": ("P2", "Validation", "Survives extreme paging values",
+             "limit=0, a huge limit and a negative page must never crash the server (5xx), and a huge limit must not take more than 9 seconds."),
+    "NOTFOUND": ("P2", "Validation", "Answers a clean 'not found' for an id that does not exist",
+                 "Asking for an id that does not exist must give a 4xx error: never a crash (5xx), never data, and the error must not show internal details."),
+    "BADQ": ("P2", "Security", "Ignores junk in the address without breaking or echoing it",
+             "Extra odd query values (script tags, a null character) must not crash the server and a page reply must not repeat the script back."),
 }
+ID_SEG = re.compile(r"(?<=/)(\d{1,12}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?=/|$|\?)")
+JUNK_Q = "atlas_probe=%3Cscript%3Ealert(1)%3C%2Fscript%3E&x=%00"
+
+
+def unknown_id_path(path):
+    """The same address with its id replaced by one that cannot exist (None when the address has no id)."""
+    segs = list(ID_SEG.finditer(path.split("?")[0]))
+    if not segs:
+        return None
+    m = segs[-1]
+    fake = "00000000-0000-0000-0000-000000000000" if "-" in m.group(0) else "999999999"
+    return path[:m.start()] + fake + path[m.end():]
 
 
 def _code(tab, n):
@@ -49,7 +67,7 @@ def _code(tab, n):
 
 def make_cases(tabs):
     """Cases from the atlas. IDs are stable because order is (tab, feature, path, check)."""
-    cases, counters = [], {}
+    cases, counters, extra = [], {}, []                       # the newer checks are numbered after every older one, so an id seen in a bug report never moves
     for t in tabs:
         for f in t["features"]:
             for e in f["endpoints"]:
@@ -73,10 +91,20 @@ def make_cases(tabs):
                     kinds.insert(3, "SHAPE")
                 if {p["name"].lower() for p in e.get("params", [])} & PAGED:
                     kinds.append("BAD")
+                    later = ["PAGE"]
+                else:
+                    later = []
+                if unknown_id_path(path):
+                    later.append("NOTFOUND")
+                if not (PUBLIC.search(e["path"]) or AUTHFLOW.search(e["path"])):
+                    later.append("BADQ")
                 if PUBLIC.search(e["path"]) or (AUTHFLOW.search(e["path"]) and not AUTHFLOW_PROTECTED.search(e["path"])):
                     kinds.remove("AUTH")                     # health probes are meant to answer without a login
                 for k in kinds:
                     cases.append(_case(t, f, e, k, counters, path, None))
+                extra += [(t, f, e, k, path) for k in later]
+    for t, f, e, k, path in extra:
+        cases.append(_case(t, f, e, k, counters, path, None))
     return cases
 
 
@@ -90,7 +118,10 @@ def _case(t, f, e, kind, counters, path, skip):
 
 def _steps(kind, path):
     s = {"AUTH": ["Do not log in.", f"Send GET {path}.", "Look at the status code and the reply."],
-         "BAD": ["Sign in.", f"Send GET {path} with limit=-1 added.", "Look at the status code."]}
+         "BAD": ["Sign in.", f"Send GET {path} with limit=-1 added.", "Look at the status code."],
+         "PAGE": ["Sign in.", f"Send GET {path} with limit=0, then limit=100000, then page=-1.", "Look at the status codes and the time."],
+         "NOTFOUND": ["Sign in.", f"Send GET {unknown_id_path(path) or path} (an id that does not exist).", "Look at the status code and the reply."],
+         "BADQ": ["Sign in.", f"Send GET {path} with odd extra values added (a script tag and a null character).", "Look at the status code and whether the reply repeats the script."]}
     return s.get(kind, ["Sign in.", f"Send GET {path}.", "Look at the status code, the time and the reply."])
 
 
@@ -149,6 +180,33 @@ def _check(c, anon, auth, cache, shapes):
         sep = "&" if "?" in path else "?"
         r = auth.call("GET", f"{path}{sep}limit=-1")
         return _res(r, 0 < r["status"] < 500, f"HTTP {r['status']} for limit=-1")
+    if kind == "PAGE":
+        sep = "&" if "?" in path else "?"
+        worst, bad = None, []
+        for q in ("limit=0", "limit=100000", "page=-1"):
+            r = auth.call("GET", f"{path}{sep}{q}")
+            worst = worst or r
+            if r["status"] >= 500 or r["status"] == 0 or (q == "limit=100000" and r["ms"] > 9000):
+                bad.append(f"{q}: HTTP {r['status']} in {r['ms']} ms")
+                worst = r
+        return _res(worst, not bad, "; ".join(bad) if bad else "all three extreme values were handled")
+    if kind == "NOTFOUND":
+        fake = unknown_id_path(path)
+        r = auth.call("GET", fake)
+        data = r["json"] not in (None, {}, [], "") and 200 <= r["status"] < 300
+        leak = LEAK.search(r["text"] or "") if r["status"] >= 400 else None
+        ok = 400 <= r["status"] < 500 and not leak
+        why = (f"HTTP {r['status']} (a crash) for an id that does not exist" if r["status"] >= 500 else
+               "answered 200 with data for an id that does not exist" if data else
+               f"the error shows internal details ('{redact(leak.group(0), 30)}')" if leak else
+               f"HTTP {r['status']} for an id that does not exist" if not ok else f"HTTP {r['status']}: a clean error")
+        return _res(r, ok or (200 <= r["status"] < 300 and not data), why)
+    if kind == "BADQ":
+        sep = "&" if "?" in path else "?"
+        r = auth.call("GET", f"{path}{sep}{JUNK_Q}")
+        echoed = "<script>alert(1)</script>" in (r["text"] or "") and "html" in r["ctype"].lower()
+        crashed = r["status"] >= 500 or r["status"] == 0
+        return _res(r, not crashed and not echoed, f"HTTP {r['status']} (a crash) with odd extra values" if crashed else "the reply repeats the script tag back" if echoed else f"HTTP {r['status']}: ignored cleanly")
     r = _get(auth, path, cache, ("ok", path))
     if kind == "OPEN":
         return _res(r, 200 <= r["status"] < 300, f"HTTP {r['status']}")

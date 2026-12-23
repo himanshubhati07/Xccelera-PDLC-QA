@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 
 import aieval
-import agentrun
+import agentrun, quality
 import agents
 import apiagent
 import apidoc
@@ -706,10 +706,16 @@ def _module_code(name):
     return ("".join(x[0] for x in w[:3]) if len(w) > 1 else (w[0][:3] if w else "GEN")).upper()
 
 
-def _items_from_brief(brief, prefix=""):
-    out, counters = [], {}
+def _items_from_brief(brief, prefix="", discovery=None):
+    out, counters, g_total = [], {}, {}
     for i, sc in enumerate((brief or {}).get("scenarios", [])[:FLOWS_MAX]):
         steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do") and not (x.get("do") == "goto" and str(x.get("value", "")).startswith("/api/"))]      # an API address is not a page a person can open
+        if discovery:
+            steps, g = quality.ground(steps, discovery)                  # a check may only name words the real page shows (the AI writes some from memory)
+            steps = quality.with_a_check(steps, discovery)
+            for k, v in g.items():
+                if isinstance(v, int):
+                    g_total[k] = g_total.get(k, 0) + v
         if not steps:
             continue
         mod = sc.get("area") or "General"
@@ -722,6 +728,8 @@ def _items_from_brief(brief, prefix=""):
                     "test_data": sc.get("test_data") or "none", "expected": sc.get("expected") or sc.get("promise") or "The checks in the last steps pass",
                     "steps_text": steps_text(steps), "new": bool(prefix),
                     "variant": variant_of(f"{sc.get('title', '')} {sc.get('promise', '')}", sc.get("kind"))})
+    if isinstance(brief, dict) and g_total:
+        brief["grounding"] = g_total
     return out
 
 
@@ -792,7 +800,7 @@ def build_suite(cid, progress):
                       "promise": "no page works only in Chrome"})
         suite.append({"id": "VIS-compare", "type": "visual", "title": "Visual comparison: pages look the same as last time", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES),
                       "promise": "an unplanned change in how a page looks is caught"})
-    suite += _items_from_brief(brief)
+    suite += _items_from_brief(brief, "", d)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
     if chat:
         pl = agents.plan(chat)
@@ -834,6 +842,8 @@ def _suite_card(cid, suite, brief):
     say(cid, "Your test suite is ready.", "card", title="Test suite",
         lines=([brief["summary"]] if brief and brief.get("summary") else [])
         + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios, {n['agent']} agent chat test, {n['workflow']} staged workflow"]
+        + ([f"Checked every expected word against the real pages: {brief['grounding'].get('kept', 0)} confirmed, {brief['grounding'].get('converted', 0) + brief['grounding'].get('fixed', 0)} corrected, {brief['grounding'].get('dropped', 0)} removed because the page never shows them"]
+           if brief and brief.get("grounding", {}).get("checked") else [])
         + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:40]
         + ([f"Not covered yet ({'from the documents' if has_docs else 'my own list from exploring the site; no documents were given'}): {g}" for g in gaps] if brief else [])
         + ["You can start everything, or tell me what to test, for example: “test the Rules tab” or “check the new features”."],
@@ -904,7 +914,7 @@ def build_new_items(cid, progress):
         progress("Writing scenarios for the new things")
         try:
             brief = brain.ask_json(_brief_prompt(c, d, tabs, docs_of(cid), entries, focus), BRIEF_SYSTEM)
-            new_items += _items_from_brief(brief, "NEW-")
+            new_items += _items_from_brief(brief, "NEW-", d)
         except Exception as exc:                                      # noqa: BLE001
             say(cid, f"The AI part could not write scenarios for the new things ({redact(str(exc), 120)}); I test their APIs only.")
     s["suite"] += new_items
@@ -1007,7 +1017,7 @@ def build_gap_items(cid, progress):
     focus = "\n".join(f"- {f['name']} (page {f['screen']}; the documents say: {f['note'] or f['document']})" for f in todo[:20])
     progress("Writing tests for the untested features")
     brief = brain.ask_json(_brief_prompt(c, d, tabs, docs_of(cid), entries, focus), BRIEF_SYSTEM)
-    new_items = _items_from_brief(brief, "GAP-")
+    new_items = _items_from_brief(brief, "GAP-", d)
     for i in new_items:
         i["new"] = True
     s["suite"] = [i for i in s["suite"] if not str(i["id"]).startswith("GAP-")] + new_items

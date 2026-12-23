@@ -311,6 +311,21 @@ def tab_walk(page, path, base, snap, limit=8):
     return out
 
 
+def page_words(page, limit=60):
+    """The real words a person reads on this page (headings first, then every short line): the ground truth that checks are written against."""
+    try:
+        heads = page.evaluate("() => [...document.querySelectorAll('h1,h2,h3,[role=heading],th,legend,label')].map(e => (e.innerText || '').trim().replace(/\\s+/g, ' ')).filter(t => t.length > 1 && t.length < 90)")
+        body = page.inner_text("body")[:9000]
+    except Exception:
+        return []
+    out, seen = [], set()
+    for t in heads + [ln.strip() for ln in body.splitlines()]:
+        if 2 < len(t) < 90 and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out[:limit]
+
+
 def inspect_surfaces(page):
     """What a person could type or upload on this page. Reads the page only - nothing is clicked or typed."""
     try:
@@ -457,7 +472,7 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                 if is_login_page(page):                                          # bounced back to login
                     screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
                     continue
-                screens.append({"name": cur["name"], "path": path, "title": page.title()[:80], "surfaces": inspect_surfaces(page)})
+                screens.append({"name": cur["name"], "path": path, "title": page.title()[:80], "shows": page_words(page), "surfaces": inspect_surfaces(page)})
                 stp = stepper_info(page)
                 if stp:                                                       # a staged workflow (for example a tender): read every stage
                     screens[-1]["stepper"] = stp
@@ -603,7 +618,7 @@ def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_l
         except Exception:
             pass
         denied = bool(DENIED.search(body[:1500])) and len(body) < 900
-        shows = [ln.strip() for ln in body.splitlines() if 2 < len(ln.strip()) < 70][:40]                   # the real words on the page, so the AI never has to guess what it says
+        shows = page_words(page)                                                                # the real words on the page, so the AI never has to guess what it says
         route = urlparse(page.url).fragment
         screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "title": page.title()[:80], "shows": shows, **({"route": "#" + route} if route else {}), "surfaces": inspect_surfaces(page), **({"denied": True} if denied else {})})
         snap(f"{label}  ·  {len(calls)} APIs so far")
