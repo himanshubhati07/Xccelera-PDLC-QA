@@ -1628,11 +1628,22 @@ def ai_start(cid, kind, repeat=1):
     return iid
 
 
+def _site_text(cid):
+    """What the explored site really shows, screen by screen: the source for golden questions when the tester gave no documents."""
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    out = []
+    for sc in d.get("screens", []):
+        words = sc.get("shows") or ([sc["title"]] if sc.get("title") else [])
+        if words and not sc.get("error"):
+            out.append(f"SCREEN: {sc['name']}\n" + "\n".join(words[:40]))
+    return "\n\n".join(out)[:28000]
+
+
 def ai_view(cid):
     gold = aieval.golden_load(API.cdir(cid))
     runs = ai_runs(cid)
     return {"golden": gold, "runs": runs[:30], "chat": bool(_chat_entry(cid)), "ai": brain.available(), "security": [{"label": p["label"], "text": p["text"]} for p in aieval.security_prompts()],
-            "workflow": next((r for r in runs if r["kind"] == "workflow"), None), "docs": len(docs_of(cid))}
+            "workflow": next((r for r in runs if r["kind"] == "workflow"), None), "docs": len(docs_of(cid)), "site": bool(_site_text(cid))}
 
 
 def ai_do(cid, what, b):
@@ -1651,10 +1662,13 @@ def ai_do(cid, what, b):
         if not brain.available():
             raise ValueError("writing questions from the documents needs the AI part (Claude on this computer)")
         text = docs_mod.pack([d for d in docs_of(cid) if d.get("text")], cap=28000)
+        from_site = not text.strip()
+        if from_site:
+            text = _site_text(cid)                                     # no documents: use what the explored site really shows
         if not text.strip():
-            raise ValueError("add the documents of the product first (user guide, technical document)")
+            raise ValueError("add the documents of the product first, or let Atlas explore the site")
         with brain.project(cid):
-            made = aieval.golden_generate(brain, text, int(b.get("n") or 12))
+            made = aieval.golden_generate(brain, text, int(b.get("n") or 12), from_site)
         rows = aieval.golden_load(f)
         for m in made:
             aieval.golden_add(rows, m["question"], m["expected"], m["kind"], m["source"], m.get("context", ""), approved=False)

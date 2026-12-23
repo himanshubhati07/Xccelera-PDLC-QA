@@ -114,3 +114,14 @@ def test_a_resumed_workflow_is_checked_against_the_stages_that_remain():
     assert st[1] == "pass" and st[3] == "pass" and st[6] == "info", st
     only_gate = ev.workflow_validation({"runs": [{"label": "Where it stands: Specs", "findings": [], "answer": "x", "calls": []}], "notes": ["Stopped: 'Design' is a human gate ('Awaiting approval')."]}, names)
     assert {r["n"]: r["status"] for r in only_gate}[1] == "pass", "a resumed run that stops straight at a gate ran no new stage: that is fine"
+
+
+def test_golden_questions_can_come_from_the_site_when_there_are_no_documents():
+    seen = {}
+
+    class B:
+        def ask_json(self, prompt, system, timeout=0):
+            seen["p"] = prompt
+            return {"facts": [{"question": "What does the FX page list?", "expected": "Exchange rates", "source": "FX rates", "excerpt": "Exchange rates"}], "unanswerable": []}
+    out = ev.golden_generate(B(), "SCREEN: FX rates\nExchange rates", 5, True)
+    assert "no documents" in seen["p"] and out[0]["source"].startswith("site: ")

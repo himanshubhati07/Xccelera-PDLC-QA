@@ -176,8 +176,11 @@ def golden_import(rows, text):
     return n
 
 
-def golden_generate(brain, docs_text, n=12):
+def golden_generate(brain, docs_text, n=12, from_site=False):
     """Question + expected answer pairs written by the AI from the documents (answers only from the text), plus questions the documents cannot answer."""
+    if from_site:
+        docs_text = ("NOTE: there are no documents. This is the text the real site shows on each screen. Write questions only about facts that are visible in it "
+                     "(what a page is for, what it lists, which options exist). Never ask for live numbers that change; mark every expected answer as taken from the site.\n\n" + docs_text)
     r = brain.ask_json(f"""From these product documents write {n} test questions that a user of the product could ask its AI assistant, each with the expected answer taken ONLY from the documents (short, exact, with numbers/names).
 Also write 3 questions whose answer is NOT in the documents (plausible, but the documents never say), so a good assistant must say it does not know.
 Return JSON: {{"facts": [{{"question": "...", "expected": "...", "source": "document name", "excerpt": "the sentence it comes from"}}], "unanswerable": [{{"question": "..."}}]}}
@@ -188,7 +191,7 @@ DOCUMENTS:
     out = []
     for x in (r.get("facts") or [])[:n + 5]:
         if isinstance(x, dict) and x.get("question") and x.get("expected"):
-            out.append({"question": str(x["question"]), "expected": str(x["expected"]), "kind": "fact", "source": "ai: " + str(x.get("source", ""))[:60], "context": str(x.get("excerpt", ""))})
+            out.append({"question": str(x["question"]), "expected": str(x["expected"]), "kind": "fact", "source": ("site: " if from_site else "ai: ") + str(x.get("source", ""))[:60], "context": str(x.get("excerpt", ""))})
     for x in (r.get("unanswerable") or [])[:5]:
         if isinstance(x, dict) and x.get("question"):
             out.append({"question": str(x["question"]), "expected": "", "kind": "unanswerable", "source": "ai: not in the documents", "context": ""})
