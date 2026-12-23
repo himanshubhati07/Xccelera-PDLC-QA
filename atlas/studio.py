@@ -24,6 +24,7 @@ import crossbrowser
 import manual as manual_mod
 import urllib.parse
 import pagecheck
+import rolecheck
 import sitecheck
 import testdatagen
 import vault
@@ -836,6 +837,9 @@ def build_suite(cid, progress):
     if shown:
         suite.append({"id": "SITE-health", "type": "sitecheck", "title": "Site health: broken links, broken pictures, page headings and description, email fields, phone menu", "area": "Whole site",
                       "n": min(len(shown), sitecheck.MAX_PAGES), "promise": "no link leads nowhere, every picture loads, pages have a heading and a description, and the menu works on a phone"})
+    if shown and role_logins(cid, API.creds(API.conn(cid))[0]):
+        suite.append({"id": "ROLES-compare", "type": "rolecheck", "title": "Role comparison: every saved user opens the same screens, and nobody sees more than they should", "area": "Whole site",
+                      "n": min(len(shown), rolecheck.MAX_SCREENS), "promise": "a lower role cannot open admin screens, and no role gains or loses a screen without anyone noticing"})
     if shown:
         suite.append({"id": "XB-compare", "type": "crossbrowser", "title": "Cross-browser: pages look and behave the same in Firefox and Safari (WebKit)", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES) * 2,
                       "promise": "no page works only in Chrome"})
@@ -1481,6 +1485,65 @@ def _exec_sitecheck(cid, item, ctx, progress):
         out["status"], out["summary"] = "failed", "no page could be opened: " + rows[0].get("error", "")
         out["transient"] = True
     return out
+
+
+def role_logins(cid, main_email):
+    """Extra users saved in the Credentials tab (kind login, with a username and a password): [(role name, email, password)]."""
+    folder, out = API.cdir(cid), []
+    for e in vault.listing(cid, folder):
+        if e.get("kind") == "login" and e.get("username") and e["username"].lower() != (main_email or "").lower() and e.get("has_secret"):
+            out.append((e["label"], e["username"], vault.secret_of(cid, folder, e["id"])))
+    return out
+
+
+def _exec_rolecheck(cid, item, ctx, progress):
+    base, screens = ctx["c"]["url"], rolecheck.distinct(ctx["d"]["screens"])
+    roles = role_logins(cid, ctx["email"])
+    if not roles:
+        return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "No second login is saved. Add one in the Credentials tab (kind: login, name it after the role, for example Viewer)."}
+    main = "Main user"
+    per_user = {main: rolecheck.probe_user(ctx["page"], base, screens, progress)}
+    notes = []
+    for label, email, pw in roles:
+        pg = ctx["br"].new_context(viewport={"width": 1366, "height": 800}).new_page()
+        try:
+            if discover.ui_login(pg, base, email, pw):
+                per_user[label] = rolecheck.probe_user(pg, base, screens, progress)
+            else:
+                notes.append(f"“{label}” could not sign in (wrong password, or a second step is needed)")
+        except Exception as exc:                                              # noqa: BLE001
+            notes.append(f"“{label}” could not sign in ({redact(str(exc).split(chr(10))[0], 80)})")
+        finally:
+            try: pg.context.close()
+            except Exception: pass                                            # noqa: BLE001
+    rows = rolecheck.matrix(per_user, screens)
+    bfile, lfile = API.cdir(cid) / "roles_baseline.json", API.cdir(cid) / "roles_last.json"
+    lfile.write_text(json.dumps(rolecheck.snapshot(rows)), encoding="utf-8")
+    base_rows = rolecheck.load_baseline(bfile)
+    problems, warns = rolecheck.judge(rows, main, base_rows)
+    lines = [f"{r['name']}: " + ", ".join(f"{k} = {v}" for k, v in r["states"].items()) for r in rows]
+    if len(per_user) < 2:
+        return {"status": "failed", "n_ok": 0, "transient": False, "cards": [], "proof_lines": lines[:30], "summary": "; ".join(notes) or "no second user could be checked"}
+    if base_rows is None:
+        rolecheck.save_baseline(bfile, rows)
+        say(cid, "First role comparison done. I saved it as the expected picture. Look at the table (who can open what). If it looks right, nothing more to do; if not, report it as a bug.", "card",
+            title="Who can open what", lines=lines[:14] + warns[:4], buttons=[])
+        summary = f"first picture saved for {len(per_user)} users over {len(rows)} screens" + (f"; {len(warns)} to check: {warns[0]}" if warns else "")
+    else:
+        summary = (f"{len(problems)} difference(s): {problems[0]}" if problems else f"same picture as before for {len(per_user)} users over {len(rows)} screens") + (f"; {len(warns)} to check: {warns[0]}" if warns else "")
+        if problems:
+            say(cid, "Someone can now open (or lost) a screen compared with the saved picture. If the change was planned, accept the new picture.", "card", title="Role difference",
+                lines=problems[:8] + warns[:3], buttons=[btn("Accept the new picture", "roles_accept", "pri")])
+    return {"status": "failed" if problems else "passed", "n_ok": len(rows), "transient": False, "cards": [], "proof_lines": lines[:30] + notes, "summary": summary}
+
+
+def roles_accept(cid):
+    last = rolecheck.load_baseline(API.cdir(cid) / "roles_last.json")
+    if not last:
+        return say(cid, "There is no new role picture to accept. Run the role comparison first.", "text")
+    (API.cdir(cid) / "roles_baseline.json").write_text(json.dumps(last, indent=1), encoding="utf-8")
+    audit(cid, "roles_baseline_accepted", f"{len(last)} screens", "tester")
+    say(cid, "Done. The next role comparison uses this picture as the normal.", "text")
 
 
 def _exec_pagecheck(cid, item, ctx, progress):
@@ -2223,7 +2286,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return res
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -2308,7 +2371,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "pagecheck": "Page quality", "sitecheck": "Site health", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "pagecheck": "Page quality", "sitecheck": "Site health", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -2375,6 +2438,7 @@ def run_suite(cid, progress, only=None):
             br.close()
             raise RuntimeError("could not sign in through the login form" + (f" ({redact(last_err, 120)})" if "last_err" in dir() else ""))
         ctx["page"] = page
+        ctx["br"] = br
         while idx < len(items) and not stopped:
             item = items[idx]
             run["idx"] = idx
@@ -3744,6 +3808,8 @@ def handle(cid, ev, quiet=False):
             _start(cid, "studio", lambda p: run_suite(cid, p, only=[wf["id"]]), "Continue the workflow from where it is", echo=not quiet)
         elif a == "visual_accept":
             visual_accept(cid)
+        elif a == "roles_accept":
+            roles_accept(cid)
         elif re.fullmatch(r"opt_\d+", a) and live(cid):
             lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
             say(cid, lab, "text", who="user")
