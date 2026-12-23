@@ -68,3 +68,20 @@ def test_a_slow_page_with_a_spinner_is_given_more_time_but_one_without_is_not():
             b.close()
         srv.shutdown()
     assert res == {"spinner": "passed", "plain": "failed"}, res
+
+
+def test_a_disabled_submit_button_is_the_refusal_in_a_negative_scenario_and_a_clear_failure_otherwise():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    srv = _page_with("<body><button disabled>Create</button></body>")
+    out = {}
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        pg = b.new_page()
+        pg.goto(f"http://127.0.0.1:{srv.server_port}/")
+        out["neg"] = flowrun.do_step(pg, "", {"do": "click", "target": "Create"}, 2000, {"negative": True, "allow_write": True})
+        out["pos"] = flowrun.do_step(pg, "", {"do": "click", "target": "Create"}, 2000, {"allow_write": True})
+        b.close()
+    srv.shutdown()
+    assert out["neg"][0] == "passed" and "disabled" in out["neg"][1]
+    assert out["pos"][0] == "failed" and "disabled" in out["pos"][1]

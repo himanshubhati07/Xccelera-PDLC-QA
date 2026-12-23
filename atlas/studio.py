@@ -1571,6 +1571,7 @@ def visual_accept(cid):
 
 def _exec_flow(cid, item, ctx, progress):
     ctx["hooks"]["should_stop"] = lambda: bool((CTL.get(cid) or {}).get("stop"))
+    ctx["hooks"]["negative"] = (item.get("variant") or "positive") in ("negative", "edge")        # a scenario that is meant to be refused
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     if r.get("stopped"):
         return {"status": "skipped", "steps": r["steps"], "api_errors": [], "evidence": {}, "summary": "stopped by you before it finished"}

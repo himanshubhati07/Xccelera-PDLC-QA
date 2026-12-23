@@ -432,6 +432,14 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             who = " (Atlas pressed it after you said so)"
         elif WRITE.search(label) and not (hooks or {}).get("allow_write"):
             return "skipped", f"'{tgt}' writes data and test data is not allowed (read-only)"
+        try:
+            disabled = bool(loc.evaluate("e => !!e.disabled || e.getAttribute('aria-disabled') === 'true'"))
+        except Exception:                                              # noqa: BLE001
+            disabled = False
+        if disabled:                                                   # a disabled button cannot be pressed: for a scenario that expects a refusal that IS the refusal
+            if (hooks or {}).get("negative"):
+                return "passed", f"{how} is disabled: the product does not let an incomplete form be sent"
+            return "failed", f"{how} is disabled, so it cannot be pressed (a required field may still be empty)"
         in_dialog = False
         try:
             in_dialog = bool(loc.evaluate("e => !!e.closest('[role=dialog],[role=alertdialog],dialog,[aria-modal=true]')"))
