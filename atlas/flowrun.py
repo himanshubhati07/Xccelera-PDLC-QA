@@ -301,13 +301,18 @@ def _find(page, tgt, hooks, field=False):
     """locate(), then a name the tester taught earlier (hooks["learned"]), then the same element under a slightly changed label (hooks["healed_now"]),
     and last of all ask the tester what it is called (hooks["ask_target"]); the answer is kept for next time (hooks["learned_now"])."""
     learned = (hooks or {}).get("learned") or {}
-    if field:
-        loc, how = find_field(page, tgt)
+    deadline = time.time() + 4.0                                     # a dialog or list may still be drawing itself: look again for a few seconds before saying it is not there
+    while True:
+        if field:
+            loc, how = find_field(page, tgt)
+            if loc:
+                return loc, how
+        loc, how = locate(page, tgt)
         if loc:
             return loc, how
-    loc, how = locate(page, tgt)
-    if loc:
-        return loc, how
+        if time.time() >= deadline:
+            break
+        page.wait_for_timeout(500)
     if str(tgt) in learned:
         loc2, how2 = _try(page, learned[str(tgt)], field)
         if loc2:

@@ -85,3 +85,19 @@ def test_a_disabled_submit_button_is_the_refusal_in_a_negative_scenario_and_a_cl
     srv.shutdown()
     assert out["neg"][0] == "passed" and "disabled" in out["neg"][1]
     assert out["pos"][0] == "failed" and "disabled" in out["pos"][1]
+
+
+def test_a_button_that_appears_a_moment_after_the_click_is_found_not_asked_about():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    srv = _page_with("<body><button id=o onclick=\"setTimeout(()=>{document.body.insertAdjacentHTML('beforeend','<button>Create and open</button>')},1500)\">New tender</button></body>")
+    asked = []
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        pg = b.new_page()
+        pg.goto(f"http://127.0.0.1:{srv.server_port}/")
+        pg.click("#o")
+        loc, how = flowrun._find(pg, "Create and open", {"ask_target": lambda label, field: asked.append(label)})
+        b.close()
+    srv.shutdown()
+    assert loc is not None and not asked
