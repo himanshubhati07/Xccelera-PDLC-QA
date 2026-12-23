@@ -88,3 +88,27 @@ def make_role_items(discovery):
                     "writes": False, "steps": steps, "priority": "P1", "preconditions": "Logged in with the test account", "test_data": "none",
                     "expected": "The page tells the user they have no access; it does not crash or open the data.", "generated": "role"})
     return out
+
+
+OPENER = re.compile(r"^\+?\s*(new|add|create)\b", re.I)
+NOT_A_FORM = re.compile(r"chat|conversation|import|upload|logo|file|document|photo|image", re.I)
+
+
+def make_negative_items(discovery):
+    """For every button that opens a form (New..., Add..., Create...): open it and press its main button with nothing filled in. The product must refuse."""
+    out = []
+    for sc in (discovery or {}).get("screens", []):
+        if sc.get("error") or sc.get("denied"):
+            continue
+        seen = set()
+        for b in (sc.get("surfaces") or {}).get("btns", []):
+            t = (b.get("text") or "").strip()
+            if b.get("inNav") or b.get("inDialog") or b.get("disabled") or not OPENER.match(t) or NOT_A_FORM.search(t) or t in seen:
+                continue
+            seen.add(t)
+            steps = _open(sc) + [{"do": "click", "target": t}, {"do": "submit_form"}, {"do": "expect_refused"}]
+            out.append({"type": "flow", "variant": "negative", "title": f"{sc.get('name')}: “{t}” refuses an empty form", "area": sc.get("name") or "General",
+                        "promise": "A form that needs details must not be accepted when it is empty.", "writes": True, "steps": steps, "priority": "P1",
+                        "preconditions": "Logged in with the test account; test data allowed (an empty form that is wrongly accepted would create an empty record)",
+                        "test_data": "none: the form is left empty", "expected": "The main button is disabled, a field is marked invalid, or a message says what is missing.", "generated": "negative"})
+    return out[:EDGE_MAX]

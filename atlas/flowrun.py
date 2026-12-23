@@ -367,6 +367,7 @@ def page_hint(page):
         return {"url": page.url, "headings": [], "buttons": []}
 
 
+CANCELISH = re.compile(r"^(cancel|close|back|dismiss|no thanks|not now|discard|skip|later)\\b", re.I)
 CRASH_TEXT = re.compile(r"something went wrong|unexpected error|application error|internal server error|traceback \(most recent|cannot read propert|undefined is not|unhandled (runtime )?(error|exception)|\b50[0234] (error|bad gateway|service)", re.I)
 ERRORISH = re.compile(r"fail|error|invalid|incorrect|wrong|refus|denied|not allowed|unauthori[sz]ed|forbidden|required|cannot|can't|unable|try again", re.I)
 ERROR_TEXT = re.compile(r"wrong|invalid|incorrect|error|fail|denied|not allowed|unauthori[sz]ed|forbidden|required|cannot|can't|unable|try again|not found|expired", re.I)
@@ -513,6 +514,56 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
                 if page.get_by_text(_pat(val)).first.is_visible():
                     return "passed", f"'{val}' is on the page (it appeared after {wait_ms // 1000 + extra} s, the page was still loading)"
             return "failed", f"the text '{val}' did not appear within {wait_ms // 1000 + extra} s" + (" (the page was still loading)" if extra >= 12 else "")
+    if do == "submit_form":
+        if not (hooks or {}).get("allow_write"):
+            return "skipped", "sending a form writes data and test data is not allowed (read-only)"
+        box = page.locator("[role=dialog],[role=alertdialog],dialog,[aria-modal=true]")
+        scope = box.last if box.count() else page.locator("form").first
+        cands = scope.locator("button:visible,input[type=submit]:visible,[role=button]:visible")
+        pick, label = None, ""
+        for i in range(cands.count() - 1, -1, -1):                     # the main action sits last (to the right of Cancel)
+            el = cands.nth(i)
+            try:
+                txt = (el.inner_text() or el.get_attribute("value") or el.get_attribute("aria-label") or "").strip()
+            except Exception:                                          # noqa: BLE001
+                continue
+            if txt and not CANCELISH.search(txt):
+                pick, label = el, txt
+                break
+        if pick is None:
+            return "failed", "could not find the form's main button"
+        if DESTRUCTIVE.search(label) or GATE.search(label):
+            return "skipped", f"'{label}' could destroy or send data, or is a human decision, so Atlas never presses it"
+        hooks["refused"] = False
+        try:
+            if pick.evaluate("e => !!e.disabled || e.getAttribute('aria-disabled') === 'true'"):
+                hooks["refused"] = True
+                return "passed", f"the main button '{label}' is disabled while the form is empty: the product refuses it"
+        except Exception:                                              # noqa: BLE001
+            pass
+        pick.click(timeout=6000)
+        page.wait_for_timeout(1200)
+        return "passed", f"pressed '{label}' on the empty form"
+    if do == "expect_refused":
+        if (hooks or {}).get("refused"):
+            return "passed", "the product refused the empty form (its button was disabled)"
+        try:
+            ev = page.evaluate("""() => {
+              const vis = e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none'; };
+              const bad = [...document.querySelectorAll('input,textarea,select')].filter(vis).some(e => (e.validity && !e.validity.valid) || e.getAttribute('aria-invalid') === 'true');
+              const dlg = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog,[aria-modal=true]')].some(vis);
+              return {bad, dlg};
+            }""")
+        except Exception:                                              # noqa: BLE001
+            ev = {"bad": False, "dlg": False}
+        shown = visible_error(page)
+        if ev["bad"]:
+            return "passed", "a field is marked invalid: the product refused the empty form"
+        if shown:
+            return "passed", f"the page shows a message: “{shown}”"
+        if ev["dlg"]:
+            return "passed", "the form is still open and nothing was saved"
+        return "failed", "the empty form was accepted: no field was marked invalid, no message appeared and the form closed"
     if do == "expect_healthy":
         body = ""
         try:

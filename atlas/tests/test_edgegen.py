@@ -86,3 +86,38 @@ def test_a_closed_screen_gets_an_access_scenario_in_its_own_words():
                      {"name": "Home", "path": "/", "shows": ["Hello"]}]}
     items = edgegen.make_role_items(d)
     assert len(items) == 1 and items[0]["steps"][-1] == {"do": "expect_text", "value": "You do not have access to this page"} and items[0]["variant"] == "negative"
+
+
+def _form_page(kind):
+    """A button that opens a dialog. kind: disabled (button off until typed), message (button works, says what is missing), accepts (saves an empty form)."""
+    js = {"disabled": "b2.disabled = true;",
+          "message": "b2.onclick = () => { if (!n.value) m.textContent = 'Name is required'; };",
+          "accepts": "b2.onclick = () => { document.body.innerHTML = '<p>Saved</p>'; };"}[kind]
+    return """<body><button id=o>New tender</button><script>
+    o.onclick = () => { const d = document.createElement('div'); d.setAttribute('role', 'dialog');
+      d.innerHTML = '<input id=n aria-label=Name><span id=m></span><button>Cancel</button><button id=b2>Create</button>'; document.body.appendChild(d);
+      const b2 = d.querySelector('#b2'), n = d.querySelector('#n'), m = d.querySelector('#m'); """ + js + """ };
+    </script></body>"""
+
+
+def test_an_empty_form_is_refused_or_the_scenario_fails():
+    items = edgegen.make_negative_items({"screens": [{"name": "Home", "path": "/", "surfaces": {"btns": [{"text": "New tender"}, {"text": "Start a conversation"}]}}]})
+    assert len(items) == 1 and items[0]["steps"][-2:] == [{"do": "submit_form"}, {"do": "expect_refused"}] and items[0]["writes"] is True
+    out = {}
+    for kind in ("disabled", "message", "accepts"):
+        srv = _serve(_form_page(kind))
+        base = f"http://127.0.0.1:{srv.server_port}"
+        hooks = {"allow_write": True, "negative": True}
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            pg = b.new_page()
+            res = []
+            for st in items[0]["steps"]:
+                res.append(flowrun.do_step(pg, base, st, 3000, hooks)[0])
+                if res[-1] == "failed":
+                    break
+            out[kind] = res
+            b.close()
+        srv.shutdown()
+    assert out["disabled"][-1] == "passed" and out["message"][-1] == "passed" and out["accepts"][-1] == "failed", out
+    assert flowrun.do_step(None, "", {"do": "submit_form"}, 1000, {"allow_write": False})[0] == "skipped"

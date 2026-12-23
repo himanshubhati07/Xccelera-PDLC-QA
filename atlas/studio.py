@@ -697,7 +697,7 @@ def steps_text(steps):
     for x in steps:
         d, t, v = x.get("do"), x.get("target"), x.get("value")
         out.append({"goto": f"Open the page {v}", "click": f"Click “{t or v}”", "fill": f"Type “{v}” into {t}", "press": f"Press {v}", "expect_text": f"Check that “{v}” is shown",
-                    "expect_no_text": f"Check that “{v}” is NOT shown", "expect_url": f"Check that the address contains {v}", "expect_visible": f"Check that “{t or v}” is visible", "expect_healthy": "Check that the page still works (no crash message, not blank)", "expect_invalid": f"Check that “{t}” refuses the value (the browser marks it invalid)",
+                    "expect_no_text": f"Check that “{v}” is NOT shown", "expect_url": f"Check that the address contains {v}", "expect_visible": f"Check that “{t or v}” is visible", "expect_healthy": "Check that the page still works (no crash message, not blank)", "submit_form": "Press the form's main button without filling anything", "expect_refused": "Check that the product refused the empty form (disabled button, an invalid field or a message)", "expect_invalid": f"Check that “{t}” refuses the value (the browser marks it invalid)",
                     "upload": f"Add a {x.get('file') or ''} file to “{t}”", "wait": f"Wait {v} seconds"}.get(d, f"{d} {t or v or ''}".strip()))
     return out
 
@@ -766,7 +766,7 @@ def edge_items(cid, d, have):
     seen = {i.get("title") for i in have}
     n = sum(1 for i in have if str(i.get("id", "")).startswith("EDGE-"))
     out = []
-    for it in edgegen.make_items(d) + edgegen.make_role_items(d):
+    for it in edgegen.make_items(d) + edgegen.make_role_items(d) + edgegen.make_negative_items(d):
         if it["title"] in seen:
             continue
         n += 1
@@ -1069,6 +1069,28 @@ def build_gap_items(cid, progress):
 
 
 
+def build_negative_items(cid, progress):
+    """A second AI round only for NEGATIVE scenarios (bad, missing or oversized input, wrong order, wrong user) on the forms and pages the explorer found."""
+    s = state(cid)
+    c = API.conn(cid)
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    tabs = atlas_mod.build(d.get("endpoints", []), d.get("screens", []), load_json(API.cdir(cid) / "overrides.json", {}))
+    entries = agents.detect(d.get("screens", []), d.get("endpoints", []))
+    forms = forms_text(d) or "(no forms were seen: use the pages and their buttons)"
+    focus = ("Write ONLY negative scenarios (kind: negative), at least 12, about what should be REFUSED: a required field left empty, a value in the wrong format, a value that is too long or too short, "
+             "a duplicate name, an action in the wrong order, a page the user must not reach. Each scenario ends with a check of the refusal message the page REALLY shows. "
+             f"Forms and fields found on the site:\n{forms}")
+    progress("Writing negative scenarios")
+    brief = brain.ask_json(_brief_prompt(c, d, tabs, docs_of(cid), entries, focus), BRIEF_SYSTEM)
+    new_items = _items_from_brief(brief, "NEG-", d)
+    for i in new_items:
+        i["new"], i["variant"] = True, "negative"
+    s["suite"] = [i for i in s["suite"] if not str(i["id"]).startswith("NEG-")] + new_items
+    save(cid)
+    say(cid, f"I wrote {len(new_items)} negative scenarios (things the product must refuse).", "text")
+    return [i["id"] for i in new_items]
+
+
 # ------------------------------------------------------------------ running
 def ci_status(cid):
     """What a CI job needs: is a run going, and the result of the latest finished one. exit 0 = nothing failed and no open Critical/High bug; 1 = something to look at."""
@@ -1144,7 +1166,7 @@ def _issue(cid, item, title, lines, buttons=None):
         buttons=buttons or [btn("Continue", "continue", "pri")] + fix + [btn("Run this again", "retry"), btn("Skip it", "skip"), btn("Stop the run", "stop", "bad")])
 
 
-ALLOWED_DO = {"goto", "click", "fill", "press", "expect_text", "expect_no_text", "expect_url", "expect_visible", "expect_healthy", "expect_invalid", "wait", "upload"}
+ALLOWED_DO = {"goto", "click", "fill", "press", "expect_text", "expect_no_text", "expect_url", "expect_visible", "expect_healthy", "expect_invalid", "submit_form", "expect_refused", "wait", "upload"}
 
 
 def repair_item(cid, item, res):
@@ -3659,6 +3681,14 @@ def handle(cid, ev, quiet=False):
                     lines=[f"{ch.get('checked', 0)} checks looked at the page as it loads: {ch.get('kept', 0)} confirmed, {ch.get('converted', 0) + ch.get('fixed', 0)} corrected, {ch.get('dropped', 0)} removed because the page never shows those words",
                            f"{ch.get('after_action', 0)} more checks name text that only appears after an action (a new record, an error message): left as they were",
                            f"Words not on the real page: {r['before']['checks_on_invented_words']} before, {r['after']['checks_on_invented_words']} now"])
+        elif a == "negatives":
+            def go_neg(p):
+                ids = build_negative_items(cid, p)
+                det = [i for i in edge_items(cid, load_json(API.cdir(cid) / "discovery.json", {}) or {}, s["suite"])]
+                s["suite"] += det
+                save(cid)
+                return run_suite(cid, p, only=ids + [i["id"] for i in det if i.get("variant") == "negative"]) if (ids or det) else {}
+            _start(cid, "studio", go_neg, "Write and run negative scenarios", echo=not quiet)
         elif a == "edge_cases":
             def go_edge(p):
                 d = load_json(API.cdir(cid) / "discovery.json", None) or {}
