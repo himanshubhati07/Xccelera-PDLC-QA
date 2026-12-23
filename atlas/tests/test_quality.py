@@ -55,3 +55,20 @@ def test_metrics_count_invented_words():
     suite = [{"type": "flow", "id": "S1", "steps": [{"do": "goto", "value": "/fx"}, {"do": "expect_text", "value": "Exchange rates"}, {"do": "expect_text", "value": "USD"}]}]
     m = quality.metrics(suite, D)
     assert m["checks"] == 2 and m["checks_on_invented_words"] == 1 and m["invented_rate"] == 0.5 and m["screens_touched"] == 1
+
+
+def test_two_scenarios_that_do_the_same_things_are_one():
+    a = quality.signature([{"do": "goto", "value": "/fx"}, {"do": "click", "target": "Refresh"}, {"do": "expect_text", "value": "A"}])
+    b = quality.signature([{"do": "goto", "value": "/fx"}, {"do": "click", "target": "Refresh"}, {"do": "expect_text", "value": "B"}])
+    c = quality.signature([{"do": "goto", "value": "/fx"}, {"do": "click", "target": "Export"}, {"do": "fill", "target": "Name", "value": "x"}])
+    assert quality.similar(a, b) and not quality.similar(a, c)
+
+
+def test_a_bigger_site_gets_more_scenarios_and_duplicates_are_dropped():
+    import studio
+    sc = lambda i, extra: {"id": f"S{i}", "title": f"t{i}", "steps": [{"do": "goto", "value": f"/p{i}"}, {"do": "click", "target": "Go"}, {"do": "expect_text", "value": extra}]}   # noqa: E731
+    brief = {"scenarios": [sc(i, "x") for i in range(40)] + [sc(0, "other words")]}
+    big = {"screens": [{"name": f"P{i}", "path": f"/p{i}"} for i in range(30)]}
+    items = studio._items_from_brief(brief, "", big)
+    assert len(items) == 40 and brief["grounding"]["duplicates"] == 1
+    assert len(studio._items_from_brief(brief, "", {"screens": []})) == studio.FLOWS_MAX

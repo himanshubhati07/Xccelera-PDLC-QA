@@ -15,7 +15,8 @@ import uuid
 from pathlib import Path
 
 import aieval
-import agentrun, quality
+import agentrun, edgegen
+import quality as gen_quality
 import agents
 import apiagent
 import apidoc
@@ -638,7 +639,7 @@ DOCUMENTS (the user guide is the main source; the others add detail):
 
 Write the test plan as JSON:
 {{"summary": "2-3 plain sentences: what this product does and who uses it",
- "scenarios": [   // at most {FLOWS_MAX}; the user journeys and screens the documents promise, in the order a user meets them
+ "scenarios": [   // at most {max(FLOWS_MAX, min(60, 2 * len(d.get("screens", []))))}; the user journeys and screens the documents promise, in the order a user meets them
    {{"id": "S1", "title": "short plain title", "area": "tab or section name = the module", "promise": "the sentence or feature in the documents this checks (short)", "writes": false,
      "priority": "P0 (login, data loss, security) | P1 (core flow) | P2 (normal) | P3 (cosmetic)", "preconditions": "what must be true before (logged in as ..., a tender exists ...)",
      "test_data": "data used, or none", "expected": "the expected result in one plain sentence",
@@ -696,7 +697,7 @@ def steps_text(steps):
     for x in steps:
         d, t, v = x.get("do"), x.get("target"), x.get("value")
         out.append({"goto": f"Open the page {v}", "click": f"Click “{t or v}”", "fill": f"Type “{v}” into {t}", "press": f"Press {v}", "expect_text": f"Check that “{v}” is shown",
-                    "expect_no_text": f"Check that “{v}” is NOT shown", "expect_url": f"Check that the address contains {v}", "expect_visible": f"Check that “{t or v}” is visible",
+                    "expect_no_text": f"Check that “{v}” is NOT shown", "expect_url": f"Check that the address contains {v}", "expect_visible": f"Check that “{t or v}” is visible", "expect_healthy": "Check that the page still works (no crash message, not blank)", "expect_invalid": f"Check that “{t}” refuses the value (the browser marks it invalid)",
                     "upload": f"Add a {x.get('file') or ''} file to “{t}”", "wait": f"Wait {v} seconds"}.get(d, f"{d} {t or v or ''}".strip()))
     return out
 
@@ -707,12 +708,18 @@ def _module_code(name):
 
 
 def _items_from_brief(brief, prefix="", discovery=None):
-    out, counters, g_total = [], {}, {}
-    for i, sc in enumerate((brief or {}).get("scenarios", [])[:FLOWS_MAX]):
+    out, counters, g_total, sigs = [], {}, {}, []
+    cap = max(FLOWS_MAX, min(60, 2 * len((discovery or {}).get("screens", []))))          # a bigger site gets more scenarios
+    for i, sc in enumerate((brief or {}).get("scenarios", [])[:cap]):
         steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do") and not (x.get("do") == "goto" and str(x.get("value", "")).startswith("/api/"))]      # an API address is not a page a person can open
+        sig = gen_quality.signature(steps)
+        if any(gen_quality.similar(sig, old) for old in sigs):             # the AI often writes the same journey twice with new words
+            g_total["duplicates"] = g_total.get("duplicates", 0) + 1
+            continue
+        sigs.append(sig)
         if discovery:
-            steps, g = quality.ground(steps, discovery)                  # a check may only name words the real page shows (the AI writes some from memory)
-            steps = quality.with_a_check(steps, discovery)
+            steps, g = gen_quality.ground(steps, discovery)                  # a check may only name words the real page shows (the AI writes some from memory)
+            steps = gen_quality.with_a_check(steps, discovery)
             for k, v in g.items():
                 if isinstance(v, int):
                     g_total[k] = g_total.get(k, 0) + v
@@ -730,6 +737,40 @@ def _items_from_brief(brief, prefix="", discovery=None):
                     "variant": variant_of(f"{sc.get('title', '')} {sc.get('promise', '')}", sc.get("kind"))})
     if isinstance(brief, dict) and g_total:
         brief["grounding"] = g_total
+    return out
+
+
+def reground_suite(cid):
+    """Clean the scenarios already in the suite: every expected word is compared with the real pages (no AI, nothing is run). Returns the counts."""
+    d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+    s = state(cid)
+    before = gen_quality.metrics(s["suite"], d)
+    total = {}
+    for it in s["suite"]:
+        if it.get("type") != "flow" or not it.get("steps"):
+            continue
+        steps, g = gen_quality.ground(it["steps"], d)
+        steps = gen_quality.with_a_check(steps, d)
+        for k, v in g.items():
+            if isinstance(v, int):
+                total[k] = total.get(k, 0) + v
+        if steps != it["steps"]:
+            it["steps"], it["steps_text"] = steps, steps_text(steps)
+            it["regrounded"] = int(time.time())
+    save(cid)
+    return {"before": before, "after": gen_quality.metrics(s["suite"], d), "changes": total, "no_ground_truth": not gen_quality.has_ground_truth(d)}
+
+
+def edge_items(cid, d, have):
+    """Edge and boundary scenarios from the fields the explorer saw (no AI). `have` = items already in the suite, so nothing is added twice."""
+    seen = {i.get("title") for i in have}
+    n = sum(1 for i in have if str(i.get("id", "")).startswith("EDGE-"))
+    out = []
+    for it in edgegen.make_items(d) + edgegen.make_role_items(d):
+        if it["title"] in seen:
+            continue
+        n += 1
+        out.append({"id": f"EDGE-{n}", "tc": f"TC-EDG-{n:03d}", **it, "steps_text": steps_text(it["steps"]), "new": False})
     return out
 
 
@@ -801,6 +842,7 @@ def build_suite(cid, progress):
         suite.append({"id": "VIS-compare", "type": "visual", "title": "Visual comparison: pages look the same as last time", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES),
                       "promise": "an unplanned change in how a page looks is caught"})
     suite += _items_from_brief(brief, "", d)
+    suite += edge_items(cid, d, suite)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
     if chat:
         pl = agents.plan(chat)
@@ -1102,7 +1144,7 @@ def _issue(cid, item, title, lines, buttons=None):
         buttons=buttons or [btn("Continue", "continue", "pri")] + fix + [btn("Run this again", "retry"), btn("Skip it", "skip"), btn("Stop the run", "stop", "bad")])
 
 
-ALLOWED_DO = {"goto", "click", "fill", "press", "expect_text", "expect_no_text", "expect_url", "expect_visible", "wait", "upload"}
+ALLOWED_DO = {"goto", "click", "fill", "press", "expect_text", "expect_no_text", "expect_url", "expect_visible", "expect_healthy", "expect_invalid", "wait", "upload"}
 
 
 def repair_item(cid, item, res):
@@ -2347,6 +2389,8 @@ def run_suite(cid, progress, only=None):
                 skip_reason = "this test case is not approved yet (the project runs approved cases only)"
             elif item.get("writes") and not s.get("allow_write"):
                 skip_reason = "it creates test data and you chose read-only"
+            elif item.get("form_typing") and not s.get("allow_write"):
+                skip_reason = "it types awkward values into a form (some forms save by themselves when you leave a field) and you chose read-only"
             elif item["type"] in ("agent", "workflow", "golden", "aisec"):
                 if agents_ok is None:
                     agents_ok = _ok_agents(cid)
@@ -3604,6 +3648,28 @@ def handle(cid, ev, quiet=False):
             ids = ev.get("ids") or []
             names = [i["title"] for i in s["suite"] if i["id"] in ids]
             _start(cid, "studio", lambda p: run_suite(cid, p, only=ids), "Test only: " + "; ".join(names)[:140], echo=not quiet)
+        elif a == "reground":
+            r = reground_suite(cid)
+            ch = r["changes"]
+            if r["no_ground_truth"]:
+                say(cid, "I do not have the real words of the pages yet. Press “Is anything new on the site?” first: it explores the site again and keeps them.", "text", buttons=[btn("Is anything new on the site?", "check_changes")])
+            else:
+                say(cid, "Checked every expected word in the scenarios against the real pages.", "card", title="Test cases cleaned",
+                    lines=[f"{ch.get('checked', 0)} checks looked at the page as it loads: {ch.get('kept', 0)} confirmed, {ch.get('converted', 0) + ch.get('fixed', 0)} corrected, {ch.get('dropped', 0)} removed because the page never shows those words",
+                           f"{ch.get('after_action', 0)} more checks name text that only appears after an action (a new record, an error message): left as they were",
+                           f"Words not on the real page: {r['before']['checks_on_invented_words']} before, {r['after']['checks_on_invented_words']} now"])
+        elif a == "edge_cases":
+            def go_edge(p):
+                d = load_json(API.cdir(cid) / "discovery.json", None) or {}
+                new = edge_items(cid, d, s["suite"])
+                if not new:
+                    say(cid, "There are no fields to try awkward values on, or the edge cases are already in the suite.", "text")
+                    return {}
+                s["suite"] += new
+                save(cid)
+                say(cid, f"Added {len(new)} edge-case scenarios (awkward values typed into the fields, never saved).", "text", buttons=[btn("Run them now", "run_items", ids=[i["id"] for i in new])])
+                return run_suite(cid, p, only=[i["id"] for i in new])
+            _start(cid, "studio", go_edge, "Add and run edge cases", echo=not quiet)
         elif a == "check_changes":
             _start(cid, "studio", lambda p: check_changes(cid, p), "Is anything new on the site?", echo=not quiet)
         elif a == "test_new":

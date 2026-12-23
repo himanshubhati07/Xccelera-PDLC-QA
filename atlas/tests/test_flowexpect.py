@@ -30,3 +30,41 @@ def test_a_check_with_no_text_is_skipped_not_run():
     for do in ("expect_text", "expect_no_text", "expect_url"):
         for empty in (None, "", "undefined"):
             assert flowrun.do_step(None, "http://x", {"do": do, "value": empty})[0] == "skipped"
+
+
+def _page_with(html):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(html.encode())
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+SLOW = "<body><div class='spinner' style='width:20px;height:20px'>loading</div><script>setTimeout(()=>{document.body.innerHTML='<p>Report ready</p>'},5500)</script></body>"
+SLOW_NO_SPINNER = "<body><p>wait</p><script>setTimeout(()=>{document.body.innerHTML='<p>Report ready</p>'},5500)</script></body>"
+
+
+def test_a_slow_page_with_a_spinner_is_given_more_time_but_one_without_is_not():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    res = {}
+    for name, html in (("spinner", SLOW), ("plain", SLOW_NO_SPINNER)):
+        srv = _page_with(html)
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            pg = b.new_page()
+            pg.goto(f"http://127.0.0.1:{srv.server_port}/")
+            res[name] = flowrun.do_step(pg, "", {"do": "expect_text", "value": "Report ready"}, 2000)[0]
+            b.close()
+        srv.shutdown()
+    assert res == {"spinner": "passed", "plain": "failed"}, res

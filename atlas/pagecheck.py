@@ -91,15 +91,16 @@ def run(page, base, screens, progress=lambda m: None):
     """Check up to MAX_PAGES pages. Returns (cards, per_page_rows)."""
     todo, seen_paths = [], set()
     for s in screens:                       # a menu-driven site shows many screens on one address: open each address once
-        if not s.get("error") and s.get("path") and s["path"] not in seen_paths:
-            seen_paths.add(s["path"])
+        key = (s.get("path") or "") + (s.get("route") or "")
+        if not s.get("error") and s.get("path") and key not in seen_paths:
+            seen_paths.add(key)
             todo.append(s)
     todo = todo[:MAX_PAGES]
     cards, rows = [], []
     for i, s in enumerate(todo):
         progress(f"{i + 1}/{len(todo)} {s['path']}")
         try:
-            c, ms = check_page(page, base, s["path"], s.get("name", ""))
+            c, ms = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""))
             rows.append({"path": s["path"], "ms": ms, "findings": len(c)})
             cards += c
         except RuntimeError as exc:

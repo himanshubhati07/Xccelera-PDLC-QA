@@ -44,3 +44,12 @@ def test_the_same_page_problem_on_many_pages_is_one_bug(tmp_path):
     bugs = studio.bugs_of(cid)
     assert len(bugs) == 1 and bugs[0]["evidence"]["pages"] == ["/a", "/b", "/c"] and "3 pages" in bugs[0]["actual"]
     assert [new for _b, new in got] == [True, False, False]
+
+
+def test_screens_on_one_address_with_different_routes_are_each_checked_once():
+    import pagecheck
+    seen = []
+    pagecheck.check_page = lambda page, base, path, name="": (seen.append(path) or ([], 10))
+    screens = [{"name": "A", "path": "/", "route": "#/a"}, {"name": "B", "path": "/", "route": "#/b"}, {"name": "C", "path": "/", "route": "#/a"}, {"name": "Home", "path": "/"}]
+    pagecheck.run(None, "http://x", screens)
+    assert seen == ["/#/a", "/#/b", "/"]

@@ -172,3 +172,15 @@ def metrics(suite, discovery):
     return {"scenarios": len(flows), "checks": n_checks, "checks_on_real_words": ok, "checks_on_field_names_only": placeholder, "checks_on_invented_words": unknown,
             "invented_rate": round(unknown / n_checks, 3) if n_checks else None, "duplicates": len(sigs) - len(set(sigs)), "variants": var,
             "screens_touched": touched_screens, "screens": len(names)}
+
+
+def signature(steps):
+    """What a scenario does, without the words it types or expects: the pages it opens, the things it presses and the fields it fills."""
+    return frozenset((st.get("do"), norm(st.get("target") or st.get("value"))) for st in steps if st.get("do") in ("goto", "click", "fill", "upload") and (st.get("target") or st.get("value")))
+
+
+def similar(a, b, limit=0.85):
+    """Two scenarios that do almost the same things (more than 85% of their steps are the same)."""
+    if not a or not b:
+        return False
+    return len(a & b) / len(a | b) >= limit

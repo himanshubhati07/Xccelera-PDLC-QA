@@ -61,7 +61,7 @@ def _same(a, b):
 
 def run_cross(pw, base, email, password, screens, progress=lambda m: None):
     """(cards, rows). One Chromium pass as the baseline, then each other browser."""
-    todo = [s for s in screens if not s.get("error") and s.get("path")][:MAX_PAGES]
+    todo = distinct(screens)[:MAX_PAGES]
     sigs, cards, rows = {}, [], []
     for name in ("chromium",) + BROWSERS:
         try:
@@ -124,6 +124,19 @@ def compare(old_png, new_png):
     return frac, buf.getvalue()
 
 
+def distinct(screens):
+    """One entry per real address: a menu-driven site shows many screens on one address, told apart by their #route (the path then carries it)."""
+    out, seen = [], set()
+    for s in screens:
+        if s.get("error") or not s.get("path"):
+            continue
+        full = s["path"] + (s.get("route") or "")
+        if full not in seen:
+            seen.add(full)
+            out.append({**s, "path": full})
+    return out
+
+
 def _slug(path):
     return re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-") or "home"
 
@@ -133,7 +146,7 @@ def run_visual(page, base, screens, folder, progress=lambda m: None):
     folder.mkdir(parents=True, exist_ok=True)
     cards, rows, diffs = [], [], {}
     page.set_viewport_size({"width": SIZE[0], "height": SIZE[1]})
-    for i, s in enumerate([x for x in screens if not x.get("error") and x.get("path")][:MAX_PAGES]):
+    for i, s in enumerate(distinct(screens)[:MAX_PAGES]):
         progress(f"{i + 1} {s['path']}")
         try:
             page.goto(base + s["path"], wait_until="load", timeout=30000)

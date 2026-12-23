@@ -362,6 +362,7 @@ def page_hint(page):
         return {"url": page.url, "headings": [], "buttons": []}
 
 
+CRASH_TEXT = re.compile(r"something went wrong|unexpected error|application error|internal server error|traceback \(most recent|cannot read propert|undefined is not|unhandled (runtime )?(error|exception)|\b50[0234] (error|bad gateway|service)", re.I)
 ERRORISH = re.compile(r"fail|error|invalid|incorrect|wrong|refus|denied|not allowed|unauthori[sz]ed|forbidden|required|cannot|can't|unable|try again", re.I)
 ERROR_TEXT = re.compile(r"wrong|invalid|incorrect|error|fail|denied|not allowed|unauthori[sz]ed|forbidden|required|cannot|can't|unable|try again|not found|expired", re.I)
 
@@ -385,6 +386,17 @@ def visible_error(page):
 
 
 SECRET_FIELD = re.compile(r"pass(word)?|otp|one.?time|\bpin\b|api.?key|secret|token|verification code", re.I)
+
+
+BUSY_JS = """() => [...document.querySelectorAll('[aria-busy=true],[role=progressbar],[class*=spinner i],[class*=skeleton i],[class*=loading i],[class*=loader i]')]
+  .some(e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none'; })"""
+
+
+def _busy(page):
+    try:
+        return bool(page.evaluate(BUSY_JS))
+    except Exception:                                                  # noqa: BLE001
+        return False
 
 
 def do_step(page, base, st, wait_ms=8000, hooks=None):
@@ -446,7 +458,16 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
             return "failed", f"could not find {how}"
-        return "passed", fill_smart(page, loc, str(val or ""), how)
+        try:
+            return "passed", fill_smart(page, loc, str(val or ""), how)
+        except Exception:                                              # noqa: BLE001
+            try:
+                crash = CRASH_TEXT.search(page.inner_text("body"))
+            except Exception:                                          # noqa: BLE001
+                crash = None
+            if crash:                                                  # the page broke while the value was typed: that is the finding, not a test fault
+                return "failed", f"the page broke while this value was typed into {how}: “{crash.group(0)}”"
+            raise
     if do == "upload":
         if not (hooks or {}).get("allow_write"):
             return "skipped", "uploading a file writes data and test data is not allowed (read-only)"
@@ -472,7 +493,33 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
                 shown = visible_error(page)
                 if shown:
                     return "passed", f"the page shows an error message: “{shown}” (the test said “{val}”; the wording differs, which is fine)"
-            return "failed", f"the text '{val}' did not appear within {wait_ms // 1000} s"
+            extra = 0
+            while extra < 12 and _busy(page):                                           # the page is still loading (a spinner is showing): a slow answer is not a missing one
+                page.wait_for_timeout(1000)
+                extra += 1
+                if page.get_by_text(_pat(val)).first.is_visible():
+                    return "passed", f"'{val}' is on the page (it appeared after {wait_ms // 1000 + extra} s, the page was still loading)"
+            return "failed", f"the text '{val}' did not appear within {wait_ms // 1000 + extra} s" + (" (the page was still loading)" if extra >= 12 else "")
+    if do == "expect_healthy":
+        body = ""
+        try:
+            body = page.inner_text("body")
+        except Exception:                                              # noqa: BLE001
+            pass
+        crash = CRASH_TEXT.search(body)
+        if crash:
+            return "failed", f"the page shows a crash message after this input: “{crash.group(0)}”"
+        return ("passed", "the page still works after this input") if len(body.strip()) > 20 else ("failed", "the page went blank after this input")
+    if do == "expect_invalid":
+        loc, how = _find(page, tgt, hooks, field=True)
+        if not loc:
+            return "failed", f"could not find {how}"
+        try:
+            bad = loc.evaluate("e => !!e.validity && !e.validity.valid || e.getAttribute('aria-invalid') === 'true'")
+            why = loc.evaluate("e => e.validationMessage || ''")
+        except Exception as exc:                                       # noqa: BLE001
+            return "failed", f"could not read the field: {str(exc).splitlines()[0][:80]}"
+        return ("passed", f"the field refuses it ({why or 'marked invalid'})") if bad else ("failed", f"{how} accepted this value without complaint")
     if do == "expect_no_text":
         if page.get_by_text(_pat(val)).count() and page.get_by_text(_pat(val)).first.is_visible():
             return "failed", f"the page shows '{val}' but it should not"

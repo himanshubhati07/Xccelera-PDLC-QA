@@ -110,6 +110,10 @@ def step_line(st):
         return f"expect(page).to_have_url(re.compile(re.escape({py(val)})))"
     if do == "expect_visible":
         return f"expect(page.get_by_text({py(tgt)}).first).to_be_visible()"
+    if do == "expect_healthy":
+        return 'expect(page.get_by_text(re.compile("something went wrong|internal server error|unexpected error", re.I))).to_have_count(0)'
+    if do == "expect_invalid":
+        return f"assert not page.get_by_label({py(tgt)}).first.evaluate('e => e.validity.valid')   # the browser marks the value invalid"
     if do == "upload":
         ext = str(st.get("file") or "pdf").lstrip(".")
         return f"page.get_by_label({py(tgt)}).set_input_files('path/to/sample.{ext}')   # give a real .{ext} file"

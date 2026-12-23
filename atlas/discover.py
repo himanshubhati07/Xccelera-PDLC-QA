@@ -214,10 +214,10 @@ SURFACE_JS = """() => {
     return clean(t || el.name || el.placeholder || '').slice(0, 80);
   };
   const files = [...document.querySelectorAll('input[type=file]')].map(e => ({accept: e.accept || '', multiple: e.multiple, label: labelFor(e), name: e.name || e.id || ''}));
-  const boxes = [...document.querySelectorAll('textarea,[contenteditable=""],[contenteditable="true"],[role=textbox],input[type=text],input[type=number],input[type=url],input:not([type]),select')].filter(vis).map(e => ({
+  const boxes = [...document.querySelectorAll('textarea,[contenteditable=""],[contenteditable="true"],[role=textbox],input[type=text],input[type=number],input[type=url],input[type=email],input[type=tel],input[type=search],input[type=date],input:not([type]),select')].filter(vis).map(e => ({
     tag: e.tagName.toLowerCase(), type: e.type || '', placeholder: clean(e.placeholder || e.getAttribute('aria-label') || e.getAttribute('data-placeholder') || '').slice(0, 80),
     name: e.name || e.id || '', label: labelFor(e), inForm: !!e.closest('form'), inDialog: !!e.closest('[role=dialog],dialog,.modal'), rows: e.rows || 0, required: !!e.required || e.getAttribute('aria-required') === 'true',
-    options: e.tagName === 'SELECT' ? [...e.options].slice(0, 8).map(o => clean(o.text)) : []}));
+    readonly: !!e.readOnly || !!e.disabled, maxlength: e.maxLength > 0 ? e.maxLength : 0, pattern: e.pattern || '', min: e.min || '', max: e.max || '', options: e.tagName === 'SELECT' ? [...e.options].slice(0, 8).map(o => clean(o.text)) : []}));
   const btns = [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(vis).map(b => ({
     text: clean(b.innerText || b.value || b.getAttribute('aria-label') || b.title).slice(0, 60), disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true',
     inNav: !!b.closest('nav,aside,header,[role=navigation]'), inDialog: !!b.closest('[role=dialog],dialog,.modal')}));
