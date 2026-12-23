@@ -603,7 +603,9 @@ def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_l
         except Exception:
             pass
         denied = bool(DENIED.search(body[:1500])) and len(body) < 900
-        screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "title": page.title()[:80], "surfaces": inspect_surfaces(page), **({"denied": True} if denied else {})})
+        shows = [ln.strip() for ln in body.splitlines() if 2 < len(ln.strip()) < 70][:40]                   # the real words on the page, so the AI never has to guess what it says
+        route = urlparse(page.url).fragment
+        screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "title": page.title()[:80], "shows": shows, **({"route": "#" + route} if route else {}), "surfaces": inspect_surfaces(page), **({"denied": True} if denied else {})})
         snap(f"{label}  ·  {len(calls)} APIs so far")
         if hasattr(progress, "emit"):
             progress.emit({"kind": "page", "label": label, "path": urlparse(page.url).path or "/", "apis": len(calls)})

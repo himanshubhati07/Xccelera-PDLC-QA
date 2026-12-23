@@ -40,5 +40,6 @@ def test_a_menu_made_of_buttons_is_walked_and_sign_out_is_never_pressed():
         names = [s["name"] for s in screens]
         assert n == 3 and names == ["Dashboard", "Reports", "Users and roles"], names
         assert all(s.get("via") == s["name"] for s in screens) and len(calls) == 3
+        assert all(s.get("shows") for s in screens), "each screen keeps the words the page really shows"
     finally:
         srv.shutdown()
