@@ -580,7 +580,7 @@ MENU_JS = """() => {
   }
   return out.slice(0, 60);
 }"""
-DENIED = re.compile(r"not allowed|no access|don.t have (access|permission)|permission|locked|restricted|forbidden|unauthori[sz]ed|upgrade", re.I)
+DENIED = re.compile(r"not allowed|no access|(do not|don.t|does not|doesn.t|cannot|can.t) (have|get) (access|permission)|not authori[sz]ed|access (is )?(denied|required)|permission|locked|restricted|forbidden|unauthori[sz]ed|upgrade", re.I)
 
 
 def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press):
