@@ -398,6 +398,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/studio/evidence":
             f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
             return self.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg") if f.exists() else self.send(404, {"error": "no screenshot"})
+        if p == "/api/studio/ailog":
+            return self.send(200, studio.ai_log(q.get("id", "")))
         if p == "/api/studio/runs":
             f = cdir(q.get("id", "x")) / "studio_runs"
             return self.send(200, sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: -r.get("started", 0)) if f.exists() else [])

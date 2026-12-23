@@ -170,7 +170,41 @@ def _ai_record(cid, usage):
         for k in ("cost_usd", "tokens_in", "tokens_out"):
             u[k] = u.get(k, 0) + usage.get(k, 0)
         u["calls"] += 1
+        u["last_model"] = usage.get("model") or u.get("last_model", "")
         save_json(_usage_file(cid), u)
+        try:
+            with open(API.cdir(cid) / "ai_log.jsonl", "a", encoding="utf-8") as f:                 # one line per AI call: what it was for, which model, how many tokens, what it cost
+                f.write(json.dumps({"at": int(time.time()), "what": str(usage.get("what", ""))[:90], "model": usage.get("model", ""), "ms": usage.get("ms", 0),
+                                    "tokens_in": usage.get("tokens_in", 0), "tokens_out": usage.get("tokens_out", 0), "cost_usd": round(usage.get("cost_usd", 0), 5)}) + "\n")
+        except OSError:
+            pass
+        o = state(cid).get("op")
+        if o and o.get("ended") is None:                                                     # what the job on screen has used so far
+            t = o.setdefault("ai", {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0})
+            t["calls"] += 1
+            t["tokens_in"] += usage.get("tokens_in", 0)
+            t["tokens_out"] += usage.get("tokens_out", 0)
+            t["cost_usd"] = round(t["cost_usd"] + usage.get("cost_usd", 0), 5)
+
+
+def ai_log(cid, limit=120):
+    """The latest AI calls of a project (newest first) and the totals per model."""
+    f = API.cdir(cid) / "ai_log.jsonl"
+    rows = []
+    if f.exists():
+        for ln in f.read_text(encoding="utf-8").splitlines()[-1500:]:
+            try:
+                rows.append(json.loads(ln))
+            except ValueError:
+                continue
+    by = {}
+    for r in rows:
+        m = by.setdefault(r.get("model") or "unknown", {"model": r.get("model") or "unknown", "calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0})
+        m["calls"] += 1
+        m["tokens_in"] += r.get("tokens_in", 0)
+        m["tokens_out"] += r.get("tokens_out", 0)
+        m["cost_usd"] = round(m["cost_usd"] + r.get("cost_usd", 0), 5)
+    return {"calls": list(reversed(rows))[:limit], "models": sorted(by.values(), key=lambda m: -m["cost_usd"]), "usage": ai_usage(cid)}
 
 
 def audit(cid, action, detail="", who="atlas"):

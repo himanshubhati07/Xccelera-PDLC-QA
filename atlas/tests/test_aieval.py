@@ -125,3 +125,15 @@ def test_golden_questions_can_come_from_the_site_when_there_are_no_documents():
             return {"facts": [{"question": "What does the FX page list?", "expected": "Exchange rates", "source": "FX rates", "excerpt": "Exchange rates"}], "unanswerable": []}
     out = ev.golden_generate(B(), "SCREEN: FX rates\nExchange rates", 5, True)
     assert "no documents" in seen["p"] and out[0]["source"].startswith("site: ")
+
+
+def test_every_ai_call_is_logged_with_model_tokens_and_cost(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio, "API", types.SimpleNamespace(cdir=lambda c: tmp_path))
+    studio.state("ailog-t")["op"] = {"title": "t", "ended": None}
+    studio._ai_record("ailog-t", {"model": "claude-sonnet-5-5", "what": "Write scenarios for the site", "ms": 900, "tokens_in": 1200, "tokens_out": 300, "cost_usd": 0.012})
+    studio._ai_record("ailog-t", {"model": "claude-haiku-5-5", "what": "Judge one answer", "ms": 400, "tokens_in": 500, "tokens_out": 50, "cost_usd": 0.001})
+    log = studio.ai_log("ailog-t")
+    assert [c["what"] for c in log["calls"]] == ["Judge one answer", "Write scenarios for the site"]
+    assert {m["model"] for m in log["models"]} == {"claude-sonnet-5-5", "claude-haiku-5-5"}
+    assert log["usage"]["calls"] == 2 and log["usage"]["tokens_in"] == 1700 and log["usage"]["last_model"] == "claude-haiku-5-5"
+    assert studio.state("ailog-t")["op"]["ai"]["calls"] == 2

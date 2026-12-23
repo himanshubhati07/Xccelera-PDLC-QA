@@ -1417,3 +1417,5 @@ def test_stop_wakes_a_job_that_waits_for_an_answer():
     studio.CMDS[cid].put({"cmd": "stop"})
     t.join(3)
     assert got.get("cmd") == "stop" and cid not in studio.WAITING
+
+

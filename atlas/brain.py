@@ -69,8 +69,10 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
         USAGE["cost_usd"] += float(d.get("total_cost_usd") or 0)
         USAGE["tokens_in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
         USAGE["tokens_out"] += int(u.get("output_tokens") or 0)
+    model = next(iter(d.get("modelUsage") or {}), "") or str(d.get("model") or "")
+    what = getattr(_LOCAL, "what", None) or " ".join(prompt.strip().split())[:80]
     if RECORD and cid:
-        RECORD(cid, {"cost_usd": float(d.get("total_cost_usd") or 0), "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
+        RECORD(cid, {"model": model, "what": what, "ms": int(d.get("duration_ms") or 0), "cost_usd": float(d.get("total_cost_usd") or 0), "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
                      "tokens_out": int(u.get("output_tokens") or 0)})
     return str(d.get("result") or "")
 
