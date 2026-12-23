@@ -201,11 +201,17 @@ def ai_log(cid, limit=120):
                 continue
     by = {}
     for r in rows:
-        m = by.setdefault(r.get("model") or "unknown", {"model": r.get("model") or "unknown", "calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0})
-        m["calls"] += 1
-        m["tokens_in"] += r.get("tokens_in", 0)
-        m["tokens_out"] += r.get("tokens_out", 0)
-        m["cost_usd"] = round(m["cost_usd"] + r.get("cost_usd", 0), 5)
+        parts = r.get("models") or [{"model": r.get("model") or "unknown", "in": r.get("tokens_in", 0), "out": r.get("tokens_out", 0), "cost_usd": r.get("cost_usd", 0)}]
+        main = max(parts, key=lambda x: x.get("cost_usd", 0))["model"]
+        r["main_model"], r["helpers"] = main, [x["model"] for x in parts if x["model"] != main]       # the model that did most of the work, and the ones that only helped
+        for x in parts:
+            m = by.setdefault(x["model"], {"model": x["model"], "calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0, "role": "helper"})
+            m["calls"] += 1
+            m["tokens_in"] += x.get("in", 0) + x.get("cache_read", 0) + x.get("cache_write", 0)
+            m["tokens_out"] += x.get("out", 0)
+            m["cost_usd"] = round(m["cost_usd"] + x.get("cost_usd", 0), 5)
+            if x["model"] == main:
+                m["role"] = "main"
     return {"calls": list(reversed(rows))[:limit], "models": sorted(by.values(), key=lambda m: -m["cost_usd"]), "usage": ai_usage(cid)}
 
 

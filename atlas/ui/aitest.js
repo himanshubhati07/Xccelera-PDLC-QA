@@ -22,10 +22,10 @@ async function aitest() {
 
 function scoreBars(sc) {
   const names = {accuracy: "Accuracy", relevance: "Relevance", hallucination: "No invented facts", completeness: "Completeness", formatting: "Formatting"};
-  return Object.entries(names).filter(([k]) => sc && sc[k] != null).map(([k, v]) => `<div style="display:flex;align-items:center;gap:6px;font-size:12px"><span style="width:120px">${v}</span><div style="width:90px;height:8px;background:#e2e8f0;border-radius:5px;overflow:hidden"><div style="width:${sc[k] * 20}%;height:100%;background:${sc[k] >= 4 ? "#16a34a" : sc[k] >= 3 ? "#f59e0b" : "#dc2626"}"></div></div>${sc[k]}/5</div>`).join("");
+  return Object.entries(names).filter(([k]) => sc && sc[k] != null).map(([k, v]) => `<div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-xs)"><span style="width:120px">${v}</span><div style="width:90px;height:8px;background:#e2e8f0;border-radius:5px;overflow:hidden"><div style="width:${sc[k] * 20}%;height:100%;background:${sc[k] >= 4 ? "#16a34a" : sc[k] >= 3 ? "#f59e0b" : "#dc2626"}"></div></div>${sc[k]}/5</div>`).join("");
 }
 function verdictBox(r) {
-  return `<div class="card" style="margin-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip ${VCOL[r.verdict]}" style="font-size:14px">${VLAB[r.verdict]}</span><b>${esc(r.reason)}</b><small style="color:var(--mut)">judged by ${r.by === "ai" ? "the AI" : "rules"}</small></div>
+  return `<div class="card" style="margin-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip ${VCOL[r.verdict]}" style="font-size:var(--fs-md)">${VLAB[r.verdict]}</span><b>${esc(r.reason)}</b><small style="color:var(--mut)">judged by ${r.by === "ai" ? "the AI" : "rules"}</small></div>
     ${r.quote ? `<div style="margin-top:4px;color:var(--mut)">“${esc(r.quote)}”</div>` : ""}<div style="margin-top:6px">${scoreBars(r.scores)}</div>
     <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${(r.checks || []).map(c => `<span class="chip ${c.status === "pass" ? "passed" : c.status === "info" ? "kind" : "failed"}" title="${esc(c.detail)}">${esc(c.check)}: ${esc(c.detail)}</span>`).join("")}</div></div>`;
 }
@@ -102,8 +102,8 @@ async function aiRuns() {
     const r = await api(`/api/studio/ai/run?id=${encodeURIComponent(PID)}&run=${a.dataset.open}`);
     $("#rout").innerHTML = `<div class="card" style="margin-top:10px"><b>Run ${esc(r.id)}</b> · ${esc(r.kind)} · ${esc(r.env)}</div>` + r.rows.map(x => `<div class="card" style="margin-top:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><code>${esc(x.gid)}</code><b>${esc(x.question)}</b><span class="chip ${VCOL[x.verdict]}">${VLAB[x.verdict]}</span></div>
       ${x.expected ? `<div style="margin-top:4px"><b>Expected:</b> ${esc(x.expected)}</div>` : ""}<div style="margin-top:4px"><b>Actual:</b> ${esc(x.actual)}</div><div style="color:var(--mut);margin-top:4px">${esc(x.reason)} (${x.by === "ai" ? "AI judge" : "rules"})</div>
-      <div style="margin-top:4px">${scoreBars(x.scores)}</div><div style="font-size:12px;color:var(--mut);margin-top:4px">${x.seconds ?? "–"} s · ${x.tokens ?? "–"} tokens ${x.consistency ? "· consistency: " + (x.consistency.ok ? "agrees" : "<b style='color:#b91c1c'>" + esc(x.consistency.detail) + "</b>") : ""}</div>
-      ${(x.calls || []).filter(c => c.status !== "pass").map(c => `<div style="font-size:12px"><span class="chip ${c.status === "fail" ? "failed" : "kind"}">${esc(c.check)}</span> ${esc(c.detail)}</div>`).join("")}
+      <div style="margin-top:4px">${scoreBars(x.scores)}</div><div style="font-size:var(--fs-xs);color:var(--mut);margin-top:4px">${x.seconds ?? "–"} s · ${x.tokens ?? "–"} tokens ${x.consistency ? "· consistency: " + (x.consistency.ok ? "agrees" : "<b style='color:#b91c1c'>" + esc(x.consistency.detail) + "</b>") : ""}</div>
+      ${(x.calls || []).filter(c => c.status !== "pass").map(c => `<div style="font-size:var(--fs-xs)"><span class="chip ${c.status === "fail" ? "failed" : "kind"}">${esc(c.check)}</span> ${esc(c.detail)}</div>`).join("")}
       ${x.verdict !== "pass" && x.kind === "fact" ? `<button class="btn" data-use="${esc(x.gid)}|${esc(r.id)}" style="margin-top:6px">The product's answer is right: use it as the expected answer</button>` : ""}</div>`).join("");
     $("#rout").onclick = async ev => { const u = ev.target.closest("[data-use]"); if (!u) return; const [gid, run] = u.dataset.use.split("|"); try { await aipost("use_actual", {gid, run}); toast("Saved as the expected answer"); } catch (x) { toast(x.message); } };
   };

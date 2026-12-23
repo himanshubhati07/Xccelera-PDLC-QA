@@ -204,7 +204,7 @@
           <textarea id="cin" rows="1" placeholder="${PID === HOME ? "Name your project to start, for example: My web shop" : "Ask or tell Atlas what to test…"}" autocomplete="off"></textarea>
           <button class="gsend" id="csend" disabled title="Send (Enter)">↑</button></div>
         <div class="ghint">Enter to send · Shift+Enter for a new line · <kbd>/</kbd> for commands · drop files here to add them as documents</div></div></div></section>
-      <div class="glive" id="glive"><header><span class="livedot" id="ldot"></span><b>Watch live</b><span id="liveage" class="liveage"></span><span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:12px;color:var(--mut);margin-right:8px"></span>
+      <div class="glive" id="glive"><header><span class="livedot" id="ldot"></span><b>Watch live</b><span id="liveage" class="liveage"></span><span style="flex:1"></span><span id="liveprog" style="font-weight:400;font-size:var(--fs-xs);color:var(--mut);margin-right:8px"></span>
         <span id="runctl" style="display:none;gap:6px"><button class="gbtn" data-ctl="pause" id="cpause">⏸ Pause</button><button class="gbtn pri" data-ctl="resume" id="cresume" style="display:none">▶ Resume</button><button class="gbtn bad" data-ctl="stop">■ Stop</button></span></header>
         <div class="livebox" id="livebox">The browser picture appears here while Atlas works</div><div style="height:4px;background:#e2e8f0"><div id="livebar" style="height:4px;width:0;background:var(--acc2);transition:width .4s"></div></div>
         <div id="livemsg" style="padding:8px 12px;font-weight:600;border-bottom:1px solid var(--line)"></div><div class="feed" id="feed"></div></div></div>
