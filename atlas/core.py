@@ -111,6 +111,9 @@ def save_json(path: Path, obj):
         pass
 
 
+READ_MAX = 25_000_000          # replies are read up to 25 MB: a big but valid JSON answer must still parse
+
+
 class Http:
     """One cookie session. call() never raises on HTTP errors; it returns a dict with status, ms, text and json."""
 
@@ -124,19 +127,22 @@ class Http:
         data = json.dumps(body).encode() if body is not None else None
         h = {**self.headers, **(headers or {}), **({"Content-Type": "application/json"} if data else {})}
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
-        t0, status, text, ctype = time.time(), 0, "", ""
+        t0, status, text, ctype, cut = time.time(), 0, "", "", False
         try:
             with self.opener.open(req, timeout=self.timeout) as r:
-                status, text, ctype = r.status, r.read(2_000_000).decode("utf-8", "replace"), r.headers.get("Content-Type", "")
+                raw = r.read(READ_MAX + 1)
+                status, text, ctype = r.status, raw[:READ_MAX].decode("utf-8", "replace"), r.headers.get("Content-Type", "")
+                cut = len(raw) > READ_MAX
         except urllib.error.HTTPError as e:
-            status, text, ctype = e.code, e.read(2_000_000).decode("utf-8", "replace"), e.headers.get("Content-Type", "")
+            raw = e.read(READ_MAX + 1)
+            status, text, ctype, cut = e.code, raw[:READ_MAX].decode("utf-8", "replace"), e.headers.get("Content-Type", ""), len(raw) > READ_MAX
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             status, text = 0, f"connection error: {e}"
         try:
             parsed = json.loads(text)
         except ValueError:
             parsed = None
-        return {"status": status, "ms": int((time.time() - t0) * 1000), "text": text, "json": parsed, "ctype": ctype}
+        return {"status": status, "ms": int((time.time() - t0) * 1000), "text": text, "json": parsed, "ctype": ctype, "truncated": cut}
 
     def login(self, spec, email, password):
         """Replay the login call seen during discovery. Returns (ok, result)."""

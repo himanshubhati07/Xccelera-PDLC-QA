@@ -84,3 +84,23 @@ def test_new_checks_never_move_an_old_case_id():
     ids = [(c["id"], c["check"]) for c in testgen.make_cases(tabs)]
     old = [x for x in ids if x[1] in ("AUTH", "OPEN", "JSON", "FAST", "LEAK", "BAD")]
     assert [x[0] for x in old] == [f"TC-TXX-{i:03d}" for i in range(1, len(old) + 1)]
+
+
+def test_a_big_valid_json_reply_is_not_called_broken():
+    import core
+    big = json.dumps({"rows": ["x" * 100] * 30000}).encode()                      # about 3 MB: more than the old 2 MB read limit
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(big)
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    r = core.Http(f"http://127.0.0.1:{srv.server_port}").call("GET", "/x")
+    srv.shutdown()
+    assert len(big) > 2_000_000 and r["json"] is not None and not r["truncated"]

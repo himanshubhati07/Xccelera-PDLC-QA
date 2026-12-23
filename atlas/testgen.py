@@ -213,6 +213,8 @@ def _check(c, anon, auth, cache, shapes):
     if r["status"] == 0 or r["status"] >= 400:
         return {**_res(r, False, f"cannot check - the call itself answered HTTP {r['status']}"), "status": "skipped"}
     if kind == "JSON":
+        if r.get("truncated"):
+            return {**_res(r, True, "the reply is bigger than 25 MB, so only its start was read and it cannot be judged"), "status": "skipped"}
         good = r["json"] is not None and "json" in r["ctype"].lower()
         return _res(r, good, "valid JSON" if good else f"not JSON (content type '{r['ctype'] or 'none'}')")
     if kind == "FAST":
