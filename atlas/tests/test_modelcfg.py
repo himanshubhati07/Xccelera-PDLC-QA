@@ -75,6 +75,10 @@ def test_the_limit_is_kept_and_bad_values_are_refused(cfg):
     assert modelcfg.calls_limit() == 1200
     with pytest.raises(ValueError, match="whole number"):
         modelcfg.save_settings({"limits": {"calls": "many"}})
+    for bad in (-200, 0, 9, 100001):
+        with pytest.raises(ValueError, match="between 10 and 100000"):
+            modelcfg.save_settings({"limits": {"calls": bad}})
+    assert modelcfg.calls_limit() == 1200  # a refused value changes nothing
     with pytest.raises(ValueError, match="character"):
         modelcfg.save_settings({"jobs": {"judge": {"provider": "openai", "model": "bad model!"}}})
 

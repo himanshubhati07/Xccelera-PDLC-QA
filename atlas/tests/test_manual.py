@@ -46,7 +46,10 @@ def test_own_case_execution_edit_and_approval(tmp_path):
     assert r["expected"] == "Every member with a role is shown" and r["priority"] == "P0" and r["edited"] and r["steps"] == ["bad"]
     studio.manual_do(cid, "approve", {"ids": ["TC-TEAM-001", "MT-001"], "state": "approved", "note": "ok", "by": "Ravi"})
     assert studio.manual_view(cid)["summary"]["approved"] == 2
-    assert "manual pass" in studio.export_csv(cid) and "approved" not in studio.export_csv(cid).split("\n")[0]
+    csv_text = studio.export_csv(cid)
+    head = csv_text.lstrip("\ufeff").split("\n")[0]
+    assert head.startswith("Test Case ID,Module,Test Scenario,Test Type,Category,Priority,Preconditions,Test Data,Test Steps,Expected Result,Actual Result,Status,Executed By")
+    assert "Passed" in csv_text and "Approved" in csv_text and "approved" not in head.lower()
 
 
 def test_unapproved_flow_cases_are_skipped_when_approval_is_required(tmp_path):

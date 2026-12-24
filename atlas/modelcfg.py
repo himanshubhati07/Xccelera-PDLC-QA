@@ -286,9 +286,12 @@ def save_settings(raw):
     lim = raw.get("limits") or {}
     if "calls" in lim:
         try:
-            c["limits"]["calls"] = max(10, min(100000, int(lim["calls"])))
+            n = int(lim["calls"])
         except (TypeError, ValueError):
             raise ValueError("The number of AI calls must be a whole number.")
+        if not 10 <= n <= 100000:
+            raise ValueError("The number of AI calls must be between 10 and 100000. Nothing was saved.")
+        c["limits"]["calls"] = n
     _save(c)
     return public()
 

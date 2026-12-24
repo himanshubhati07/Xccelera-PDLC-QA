@@ -4215,16 +4215,41 @@ def _structured_raw(cid, with_api=True):
     return rows
 
 
+CASE_HEAD = ["Test Case ID", "Module", "Test Scenario", "Test Type", "Category", "Priority", "Preconditions", "Test Data", "Test Steps", "Expected Result", "Actual Result", "Status",
+             "Executed By", "Executed On", "Defect ID", "Requirement", "Approval", "Reviewed By", "Automation"]
+CASE_WIDTH = [14, 18, 44, 11, 18, 9, 28, 26, 62, 44, 44, 12, 18, 17, 14, 18, 11, 14, 13]
+
+
+def case_table(cid):
+    """The test cases as one professional table: every field a QA team expects, the same columns in the CSV and the Excel file."""
+    ls = last_status(cid)
+    bugs = bugs_of(cid)
+    rows = []
+    for r in structured(cid):
+        auto, man = ls.get(r.get("item") or "-"), r.get("manual")
+        if auto:
+            status, actual, by, at = auto["status"].replace("_", " ").capitalize(), auto.get("summary", ""), "Atlas (automated)", auto.get("at")
+        elif man:
+            status, actual, by, at = {"pass": "Passed", "fail": "Failed", "blocked": "Blocked", "na": "Not applicable"}.get(man["status"], str(man["status"]).title()), man.get("comment", ""), man.get("by", ""), man.get("at")
+        else:
+            status, actual, by, at = "Not run", "", "", None
+        keys = {r["id"], r.get("item") or "-"}
+        defects = ", ".join(b["id"] for b in bugs if keys & set(b.get("affected") or []) and b.get("status") not in ("closed", "invalid", "verified"))
+        rows.append([r["id"], r["module"], r["scenario"], str(r.get("variant") or "positive").title(), r["kind"], r["priority"], r["preconditions"], r["test_data"],
+                     "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], actual, status, by,
+                     time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at else "", defects, ", ".join(r.get("req") or []), str(r.get("approval") or "draft").title(),
+                     r.get("reviewer", ""), "Manual" if r["kind"] == "Manual" or not r.get("item") else "Automated"])
+    return rows
+
+
 def export_csv(cid):
     import csv
     import io
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Test Case ID", "Module", "Test Scenario", "Preconditions", "Test Steps", "Expected Result", "Priority", "Test Data", "Type", "Last result"])
-    ls = last_status(cid)
-    for r in structured(cid):
-        w.writerow([r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"],
-                    result_of(r, ls)])
+    w.writerow(CASE_HEAD)
+    for r in case_table(cid):
+        w.writerow(r)
     return "\ufeff" + out.getvalue()
 
 
@@ -4288,44 +4313,128 @@ def bugs_jira_csv(cid):
 
 
 def export_xlsx(cid):
-    """One workbook: Summary, Test cases (with last result colours), Bugs, Latest run."""
+    """One professional workbook: Overview (cover + counts), Test Cases (every field), Bugs, Manual results, Latest run. Filters, frozen header, colours, print-ready."""
     import io
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.worksheet.datavalidation import DataValidation
     wb = Workbook()
-    head = PatternFill("solid", fgColor="1E293B")
-    col = {"passed": "BBF7D0", "failed": "FECACA", "waiting": "FDE68A", "skipped": "E2E8F0", "blocked": "CBD5E1", "unverified": "FDE68A", "not run": "F1F5F9",
-           "manual pass": "BBF7D0", "manual fail": "FECACA", "manual blocked": "CBD5E1", "manual na": "E2E8F0"}
+    ink, accent, pale = "1F2937", "C2410C", "FFF4EC"
+    head = PatternFill("solid", fgColor=ink)
+    thin = Side(style="thin", color="D9D4CC")
+    box = Border(left=thin, right=thin, top=thin, bottom=thin)
+    fills = {"passed": "BBF7D0", "failed": "FECACA", "blocked": "CBD5E1", "waiting": "FDE68A", "unverified": "FDE68A", "skipped": "E2E8F0", "not run": "F1F5F9", "test problem": "FDE68A",
+             "not applicable": "E2E8F0", "manual pass": "BBF7D0", "manual fail": "FECACA", "manual blocked": "CBD5E1", "manual na": "E2E8F0"}
 
-    def sheet(ws, header, rows, widths, status_col=None):
+    def sheet(ws, header, rows, widths, status_col=None, freeze="A2"):
         ws.append(header)
         for c in ws[1]:
-            c.font, c.fill = Font(bold=True, color="FFFFFF"), head
+            c.font, c.fill, c.border = Font(bold=True, color="FFFFFF", name="Calibri", size=11), head, box
+            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.row_dimensions[1].height = 30
         for r in rows:
             ws.append(r)
         for i, wd in enumerate(widths, 1):
             ws.column_dimensions[ws.cell(1, i).column_letter].width = wd
-        for row in ws.iter_rows(min_row=2):
+        for n, row in enumerate(ws.iter_rows(min_row=2), 2):
             for c in row:
-                c.alignment = Alignment(wrap_text=True, vertical="top")
-            if status_col is not None and str(row[status_col].value) in col:
-                row[status_col].fill = PatternFill("solid", fgColor=col[str(row[status_col].value)])
-        ws.freeze_panes = "A2"
+                c.alignment, c.border, c.font = Alignment(wrap_text=True, vertical="top"), box, Font(name="Calibri", size=10)
+                if n % 2 == 1:
+                    c.fill = PatternFill("solid", fgColor="FAF8F5")
+            if status_col is not None and str(row[status_col].value).lower() in fills:
+                row[status_col].fill = PatternFill("solid", fgColor=fills[str(row[status_col].value).lower()])
+                row[status_col].font = Font(name="Calibri", size=10, bold=True)
+                row[status_col].alignment = Alignment(horizontal="center", vertical="top")
+        ws.freeze_panes = freeze
+        ws.auto_filter.ref = f"A1:{ws.cell(1, len(header)).column_letter}{max(ws.max_row, 2)}"
+        ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = "landscape", 1, 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.print_title_rows = "1:1"
+        ws.oddFooter.center.text = "&A  -  page &P of &N"
+        ws.sheet_view.zoomScale = 90
+
     q, c = quality(cid), API.conn(cid)
+    table = case_table(cid)
+    n_cases = len(table)
+
+    def count(col):
+        out = {}
+        for r in table:
+            out[r[col]] = out.get(r[col], 0) + 1
+        return out
+
     ws = wb.active
-    ws.title = "Summary"
-    for k, v in [("Project", c["name"]), ("Site", c["url"]), ("Quality score", q["score"]), ("Passing %", q["pass_rate"]), ("Open bugs", q["open_bugs"]), ("Blocked", q["blocked"]), ("Unverified", q["unverified"]), ("Test cases", q["cases"])]:
-        ws.append([k, v])
-    ws.append([])
-    ws.append(["Module", "Pass rate %", "Passed", "Failed", "Not run"])
+    ws.title = "Overview"
+    ws.sheet_view.showGridLines = False
+    ws.column_dimensions["A"].width = 30
+    for col_ in "BCDEF":
+        ws.column_dimensions[col_].width = 16
+    ws["A1"] = "TEST CASE DOCUMENT"
+    ws["A1"].font = Font(name="Calibri", size=22, bold=True, color=accent)
+    ws["A2"] = c["name"]
+    ws["A2"].font = Font(name="Calibri", size=14, bold=True, color=ink)
+    ws.merge_cells("A1:F1")
+    ws.merge_cells("A2:F2")
+    info = [("Project", c["name"]), ("Application under test", c["url"]), ("Document generated", time.strftime("%Y-%m-%d %H:%M")), ("Prepared by", "QA Atlas (automated test design and execution)"),
+            ("Total test cases", n_cases), ("Quality score", q["score"]), ("Passing %", q["pass_rate"]), ("Open bugs", q["open_bugs"]), ("Blocked", q["blocked"]), ("Unverified", q["unverified"])]
+    r0 = 4
+    for i, (k, v) in enumerate(info):
+        ws.cell(r0 + i, 1, k).font = Font(name="Calibri", bold=True, color=ink)
+        ws.cell(r0 + i, 1).fill = PatternFill("solid", fgColor=pale)
+        ws.cell(r0 + i, 2, v).alignment = Alignment(horizontal="left")
+        ws.merge_cells(start_row=r0 + i, start_column=2, end_row=r0 + i, end_column=6)
+        for k2 in range(1, 7):
+            ws.cell(r0 + i, k2).border = box
+    r = r0 + len(info) + 2
+
+    def block(title, data, order=None):
+        nonlocal r
+        ws.cell(r, 1, title)
+        ws.cell(r, 2, "Cases")
+        for k2 in (1, 2):
+            ws.cell(r, k2).font, ws.cell(r, k2).fill, ws.cell(r, k2).border = Font(name="Calibri", bold=True, color="FFFFFF"), head, box
+        r += 1
+        for k in (order or sorted(data)):
+            if k in data:
+                ws.cell(r, 1, k or "-").border = box
+                ws.cell(r, 2, data[k]).border = box
+                r += 1
+        r += 1
+    block("By status", count(11), ["Passed", "Failed", "Test problem", "Blocked", "Waiting", "Unverified", "Skipped", "Not run", "Not applicable"])
+    block("By test type", count(3), ["Positive", "Negative", "Edge"])
+    block("By priority", count(5), ["P0", "P1", "P2", "P3"])
+    block("By category", count(4))
+    ws.cell(r, 1, "Module")
+    for k2, t in enumerate(["Pass rate %", "Passed", "Failed", "Not run"], 2):
+        ws.cell(r, k2, t)
+    for k2 in range(1, 6):
+        ws.cell(r, k2).font, ws.cell(r, k2).fill, ws.cell(r, k2).border = Font(name="Calibri", bold=True, color="FFFFFF"), head, box
+    r += 1
     for m in q["modules"]:
-        ws.append([m["name"], m["rate"], m["passed"], m["failed"], m["not_run"]])
-    ws.column_dimensions["A"].width = 34
-    ws.column_dimensions["B"].width = 40
-    ls = last_status(cid)
-    sheet(wb.create_sheet("Test cases"), ["Test Case ID", "Module", "Test Scenario", "Preconditions", "Test Steps", "Expected Result", "Priority", "Test Data", "Type", "Last result", "Approval"],
-          [[r["id"], r["module"], r["scenario"], r["preconditions"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], r["priority"], r["test_data"], r["kind"], result_of(r, ls), r.get("approval", "draft")] for r in structured(cid)],
-          [14, 18, 42, 24, 60, 40, 9, 22, 16, 12], 9)
+        for k2, v in enumerate([m["name"], m["rate"], m["passed"], m["failed"], m["not_run"]], 1):
+            ws.cell(r, k2, v).border = box
+        r += 1
+    r += 1
+    ws.cell(r, 1, "How to read: the Test Cases sheet holds one row per test case. Status shows the latest result (automated or manual). Defect ID lists the open bugs found by that case.").font = Font(name="Calibri", italic=True, color="6B7280")
+    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
+    ws.cell(r, 1).alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[r].height = 32
+
+    tc = wb.create_sheet("Test Cases")
+    sheet(tc, CASE_HEAD, table, CASE_WIDTH, 11, freeze="C2")
+    for row in tc.iter_rows(min_row=2):
+        row[5].alignment = Alignment(horizontal="center", vertical="top")
+        row[3].alignment = Alignment(horizontal="center", vertical="top")
+        row[0].font = Font(name="Calibri", size=10, bold=True)
+    last = max(tc.max_row, 2)
+    dv = DataValidation(type="list", formula1='"Passed,Failed,Test problem,Blocked,Waiting,Unverified,Skipped,Not run,Not applicable"', allow_blank=True)
+    tc.add_data_validation(dv)
+    dv.add(f"L2:L{last}")
+    for word, colour in (("Passed", "BBF7D0"), ("Failed", "FECACA"), ("Blocked", "CBD5E1"), ("Not run", "F1F5F9")):
+        tc.conditional_formatting.add(f"L2:L{last}", CellIsRule(operator="equal", formula=[f'"{word}"'], fill=PatternFill("solid", bgColor=colour, fgColor=colour)))
+    for word, colour in (("P0", "FECACA"), ("P1", "FED7AA"), ("P2", "FEF3C7"), ("P3", "E2E8F0")):
+        tc.conditional_formatting.add(f"F2:F{last}", CellIsRule(operator="equal", formula=[f'"{word}"'], fill=PatternFill("solid", bgColor=colour, fgColor=colour)))
     sheet(wb.create_sheet("Bugs"), ["Bug ID", "Title", "Module", "Severity", "Status", "Steps to reproduce", "Expected", "Actual", "Suspected cause", "Owner", "Affected tests"],
           [[b["id"], b["title"], b["module"], b["severity"], b["status"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(b["steps"])), b["expected"], b["actual"], b["suspected_cause"], b["owner"], ", ".join(b["affected"])] for b in bugs_of(cid)],
           [10, 50, 18, 10, 9, 60, 36, 36, 40, 14, 22])

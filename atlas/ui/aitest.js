@@ -171,7 +171,7 @@ async function modelView() {
     <h3 style="margin-top:26px">Which model each job uses</h3><p class="msub">Automatic takes the first provider above that works, and moves to the next one by itself if its credit runs out. Pick a provider and a model to decide per job.</p>
     <div class="mtable">${jobs}</div>
     <h3 style="margin-top:26px">Limits</h3>
-    <div class="mtable"><div class="mrow"><div class="mname">AI calls per project</div><input id="mcalls" type="number" min="10" value="${c.limits.calls}" style="max-width:160px"><div class="msub" style="grid-column:3 / -1;margin:0">A safety cap: a project stops asking the AI after this many calls in total.</div></div></div>
+    <div class="mtable"><div class="mrow"><div class="mname">AI calls per project</div><input id="mcalls" type="number" min="10" max="100000" step="1" value="${c.limits.calls}" style="max-width:160px"><div class="msub" style="grid-column:3 / -1;margin:0">A safety cap: a project stops asking the AI after this many calls in total.</div></div></div>
     <div style="margin-top:16px"><button class="btn pri" id="msets">Save choices and limits</button> <span id="mres" class="msub"></span></div></div>`;
   document.querySelectorAll("[data-key]").forEach(i => i.oninput = () => { document.querySelector(`[data-save="${i.dataset.key}"]`).disabled = !i.value.trim(); });
   document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
@@ -187,5 +187,5 @@ async function modelView() {
     const j = c.jobs.find(x => x.id === s.dataset.jp); j.provider = s.value; j.model = ""; document.querySelector(`[data-jbox="${j.id}"]`).innerHTML = modelBox(j); });
   $("#msets").onclick = async () => {
     const jobs = {}; c.jobs.forEach(j => { const m = document.querySelector(`[data-jm="${j.id}"]`); jobs[j.id] = {provider: document.querySelector(`[data-jp="${j.id}"]`).value, model: m.tagName === "SELECT" ? m.value : ""}; });
-    try { await api("/api/model/settings", {jobs, limits: {calls: +$("#mcalls").value}}); toast("Saved"); $("#mres").textContent = ""; } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
+    try { const n = Number($("#mcalls").value); if (!Number.isInteger(n) || n < 10 || n > 100000) throw new Error("AI calls per project must be a whole number between 10 and 100000. Nothing was saved."); const r = await api("/api/model/settings", {jobs, limits: {calls: n}}); $("#mcalls").value = r.limits.calls; toast("Saved"); $("#mres").textContent = ""; } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
 }

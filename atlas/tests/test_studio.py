@@ -512,8 +512,11 @@ def test_excel_and_jira_exports(tmp_path):
     studio.state(cid)["suite"] = [item]
     studio._record(cid, item, "r1", "k1", "Save button does nothing", "Team", "members", "High", ["Open Team", "Press Save"], "It saves", "Nothing happens", "JS error", None, None, "Frontend")
     wb = load_workbook(io.BytesIO(studio.export_xlsx(cid)))
-    assert wb.sheetnames == ["Summary", "Test cases", "Bugs", "Manual results", "Latest run"]
-    assert wb["Bugs"]["B2"].value == "Save button does nothing" and wb["Test cases"]["J2"].value == "not run"
+    assert wb.sheetnames == ["Overview", "Test Cases", "Bugs", "Manual results", "Latest run"]
+    tc = wb["Test Cases"]
+    assert [c.value for c in tc[1]] == studio.CASE_HEAD and tc["L2"].value == "Not run" and tc["S2"].value == "Automated" and tc["D2"].value == "Positive"
+    assert tc.freeze_panes == "C2" and tc.auto_filter.ref.startswith("A1:S") and tc.page_setup.orientation == "landscape" and tc["O2"].value == "BUG-001"
+    assert wb["Overview"]["A1"].value == "TEST CASE DOCUMENT" and wb["Bugs"]["B2"].value == "Save button does nothing"
     rows = studio.bugs_jira_csv(cid).splitlines()
     assert rows[0].lstrip("\ufeff").startswith("Summary,Issue Type,Priority") and "[BUG-001] Save button does nothing" in rows[1] and ",Bug,High," in rows[1]
 
