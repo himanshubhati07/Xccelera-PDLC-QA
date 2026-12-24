@@ -148,32 +148,33 @@ function aiHealth() {
 }
 
 
-/* ---- Model: which key and model the AI part of Atlas uses ---- */
+/* ---- Model configuration: provider keys, which model each job uses, limits ---- */
 async function modelView() {
-  const c = await api("/api/model/config"), key = c.mode === "key";
-  $("#main").innerHTML = `<div class="pwrap"><div class="ptitle"><h2>Model</h2><span>The AI that writes test cases, judges answers and explains problems</span></div>
-    <div class="card" style="max-width:720px;margin-top:12px">
-      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px">
-        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mm" value="key" ${key ? "checked" : ""}> Use my API key</label>
-        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mm" value="subscription" ${key ? "" : "checked"}> Use the Claude login on this computer</label></div>
-      <div id="keybox" style="${key ? "" : "opacity:.55"}">
-        <label style="display:block;font-weight:600">API key</label>
-        <input id="mkey" type="password" autocomplete="off" placeholder="${c.has_key ? "saved " + esc(c.key_hint) + " (leave empty to keep it)" : "sk-…"}" style="width:100%">
-        <label style="display:block;font-weight:600;margin-top:10px">Model</label>
-        <select id="mmod" style="width:100%">${c.models.map(m => `<option value="${esc(m)}" ${c.model === m ? "selected" : ""}>${m ? esc(m) : "Default of the account"}</option>`).join("")}</select>
-        <label style="display:block;font-weight:600;margin-top:10px">Custom address <span style="font-weight:400;color:var(--mut)">(optional: only if your key is used through a company gateway)</span></label>
-        <input id="murl" value="${esc(c.base_url)}" placeholder="https://" style="width:100%"></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn pri" id="msave">Save</button><button class="btn" id="mtest">Test it</button>
-        ${c.has_key ? `<button class="btn" id="mforget" title="Forget the saved key">Remove the key</button>` : ""}<span id="mres" style="margin-left:6px"></span></div>
-      <p style="color:var(--mut);margin-top:12px;font-size:var(--fs-xs)">Now using: <b>${key ? "your API key " + esc(c.key_hint) : "the Claude login on this computer"}</b>${c.model ? " · model " + esc(c.model) : ""}.
-        The key is kept in the git-ignored <code>.env</code> file on this computer, never in the project files, and it is never shown again. With a key saved, the computer's Claude login is not used at all, so the cost goes to your key's account.</p></div></div>`;
-  const mode = () => document.querySelector("input[name=mm]:checked").value;
-  document.querySelectorAll("input[name=mm]").forEach(r => r.onchange = () => { $("#keybox").style.opacity = mode() === "key" ? 1 : .55; });
-  const save = async () => api("/api/model/config", {mode: mode(), key: $("#mkey").value, model: $("#mmod").value, base_url: $("#murl").value});
-  $("#msave").onclick = async () => { try { await save(); toast("Saved"); modelView(); } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
-  $("#mtest").onclick = async () => {
-    $("#mres").style.color = ""; $("#mres").textContent = "testing…";
-    try { await save(); const r = await api("/api/model/test", {}); $("#mres").innerHTML = `✓ Works. Answered “${esc(r.answer)}” in ${r.seconds} s · ${r.tokens} tokens · $${r.cost_usd} · model ${esc(r.model)} · ${r.mode === "key" ? "your API key" : "Claude login"}`; $("#mres").style.color = "#15803d"; }
-    catch (e) { $("#mres").textContent = "✗ " + e.message; $("#mres").style.color = "var(--bad)"; } };
-  if ($("#mforget")) $("#mforget").onclick = async () => { if (confirm("Forget the saved key? Atlas goes back to the Claude login on this computer.")) { await api("/api/model/remove_key", {}); modelView(); } };
+  const c = await api("/api/model/config");
+  const rows = c.providers.map(p => `<div class="mrow"><div class="mname">${esc(p.label)}</div>
+      <input type="password" autocomplete="off" data-key="${p.id}" placeholder="${p.has_key ? "Saved " + esc(p.key_hint) + " · type a new key to replace it" : esc(p.hint)}">
+      <button class="btn pri" data-save="${p.id}" disabled>Save</button>${p.has_key ? `<button class="btn ibtn" data-rm="${p.id}" title="Remove this key" aria-label="Remove this key">${IC("trash")}</button>` : ""}
+      <div class="mstat ${p.has_key ? (p.ok ? "ok" : "bad") : ""}" data-stat="${p.id}">${esc(p.status || "No key yet")}</div></div>`).join("");
+  const jobs = c.jobs.map(j => `<div class="mrow"><div class="mname">${esc(j.label)}</div>
+      <select data-jp="${j.id}">${c.choices.map(([v, l]) => `<option value="${v}" ${j.provider === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+      <input data-jm="${j.id}" list="ml-${j.id}" value="${esc(j.model)}" placeholder="Model (empty = the provider's default)"><datalist id="ml-${j.id}">${[...new Set(c.providers.flatMap(p => p.models))].map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>`).join("");
+  $("#main").innerHTML = `<div class="pwrap mcfg"><div class="ptitle"><h2>Model configuration</h2></div>
+    <p class="msub">The keys of the model providers, which model each job uses, and the limits.</p>
+    <h3>Providers</h3><p class="msub">Paste a key and press Save: it is tried first and kept only if the provider accepts it. The label says whether it works and has credit.</p>
+    <div class="mtable">${rows}<div class="mrow"><div class="mname">ChatGPT Subscription</div><div class="msub" style="grid-column:2 / -1;margin:0">${esc(c.chatgpt)}</div></div></div>
+    <h3 style="margin-top:26px">Which model each job uses</h3><p class="msub">Automatic takes the first provider above that works. Pick another provider or type a model name to decide per job.</p>
+    <div class="mtable">${jobs}</div>
+    <h3 style="margin-top:26px">Limits</h3>
+    <div class="mtable"><div class="mrow"><div class="mname">AI calls per project</div><input id="mcalls" type="number" min="10" value="${c.limits.calls}" style="max-width:160px"><div class="msub" style="grid-column:3 / -1;margin:0">A safety cap: a project stops asking the AI after this many calls in total.</div></div></div>
+    <div style="margin-top:16px"><button class="btn pri" id="msets">Save choices and limits</button> <span id="mres" class="msub"></span></div></div>`;
+  document.querySelectorAll("[data-key]").forEach(i => i.oninput = () => { document.querySelector(`[data-save="${i.dataset.key}"]`).disabled = !i.value.trim(); });
+  document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.save, st = document.querySelector(`[data-stat="${id}"]`), inp = document.querySelector(`[data-key="${id}"]`);
+    b.disabled = true; st.className = "mstat"; st.textContent = "Trying the key…";
+    try { await api("/api/model/key", {provider: id, key: inp.value}); toast("Key saved"); modelView(); }
+    catch (e) { st.className = "mstat bad"; st.textContent = e.message; b.disabled = false; } });
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { if (confirm("Remove this key?")) { await api("/api/model/remove", {provider: b.dataset.rm}); modelView(); } });
+  $("#msets").onclick = async () => {
+    const jobs = {}; c.jobs.forEach(j => { jobs[j.id] = {provider: document.querySelector(`[data-jp="${j.id}"]`).value, model: document.querySelector(`[data-jm="${j.id}"]`).value}; });
+    try { await api("/api/model/settings", {jobs, limits: {calls: +$("#mcalls").value}}); toast("Saved"); $("#mres").textContent = ""; } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
 }

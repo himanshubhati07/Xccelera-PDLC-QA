@@ -582,12 +582,12 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/api/model/"):
             try:
                 what = p.rsplit("/", 1)[1]
-                if what == "config":
-                    return self.send(200, modelcfg.save(b))
-                if what == "remove_key":
-                    return self.send(200, modelcfg.remove_key())
-                if what == "test":
-                    return self.send(200, brain.test_connection())
+                if what == "key":
+                    return self.send(200, modelcfg.save_key(str(b.get("provider", "")), b.get("key")))
+                if what == "remove":
+                    return self.send(200, modelcfg.remove_key(str(b.get("provider", ""))))
+                if what == "settings":
+                    return self.send(200, modelcfg.save_settings(b))
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
             except Exception as e:                                           # noqa: BLE001

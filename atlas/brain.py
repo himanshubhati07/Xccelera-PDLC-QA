@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -43,22 +44,32 @@ def available():
     return IMPL is not None or bool(shutil.which("claude"))
 
 
-def ask(prompt, system="You are a careful senior QA engineer. Be concrete and brief.", timeout=300):
-    cid = getattr(_LOCAL, "cid", None)
-    if LIMIT_CHECK and cid:
-        LIMIT_CHECK(cid)
-    system = system.rstrip() + " " + ENGLISH
-    if IMPL:
-        return IMPL(prompt, system)
+JOB_OF = {"aieval.ai_judge": "judge", "aieval.golden_generate": "golden", "driver": "navigate", "pageread": "navigate", "apidoc": "write",
+          "studio.repair_item": "fix", "studio._diagnose": "fix", "studio.session_summary": "report", "studio.bug_draft": "report", "studio._route": "chat"}
+
+
+def _job():
+    """What kind of work is being asked, from the function that asked (so no call site has to say it)."""
+    f = sys._getframe(1)
+    while f:
+        mod = f.f_globals.get("__name__", "")
+        if mod not in ("brain", "modelcfg"):
+            return JOB_OF.get(f"{mod}.{f.f_code.co_name}") or JOB_OF.get(mod) or "write"
+        f = f.f_back
+    return "write"
+
+
+def _cli(prov, key, model, prompt, system, timeout):
+    """Claude Code headless. For a key or token it runs with its own empty Claude home, so the login of this computer is never used."""
     cmd = [CLAUDE, "-p", "--output-format", "json", "--no-session-persistence", "--system-prompt", system, "--tools="]
-    if modelcfg.model():
-        cmd += ["--model", modelcfg.model()]
+    if model:
+        cmd += ["--model", model]
     try:
-        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=modelcfg.call_env())
+        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=modelcfg.cli_env(prov, key))
     except subprocess.TimeoutExpired:
         raise BrainError("the AI took too long to answer")
     except FileNotFoundError:
-        raise BrainError("Claude Code is not installed on this computer, so the AI part is unavailable")
+        raise BrainError("Claude Code is not installed on this computer, so this choice is unavailable")
     try:
         d = json.loads(p.stdout)
     except Exception:
@@ -66,32 +77,55 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
     if d.get("is_error"):
         raise BrainError(modelcfg.explain(d.get("result")))
     u = d.get("usage") or {}
-    with LOCK:
-        USAGE["calls"] += 1
-        USAGE["cost_usd"] += float(d.get("total_cost_usd") or 0)
-        USAGE["tokens_in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0)
-        USAGE["tokens_out"] += int(u.get("output_tokens") or 0)
     mu = d.get("modelUsage") or {}
     models = [{"model": m, "in": int(v.get("inputTokens") or 0), "out": int(v.get("outputTokens") or 0), "cache_read": int(v.get("cacheReadInputTokens") or 0),
                "cache_write": int(v.get("cacheCreationInputTokens") or 0), "thinking": int(v.get("thinkingTokens") or 0), "cost_usd": float(v.get("costUSD") or 0)} for m, v in mu.items()]
-    model = ", ".join(x["model"] for x in models) or str(d.get("model") or "") or (modelcfg.model())
+    meta = {"models": models, "ms": int(d.get("duration_ms") or 0), "api_ms": int(d.get("duration_api_ms") or 0), "turns": int(d.get("num_turns") or 0), "stop": str(d.get("stop_reason") or ""),
+            "session": str(d.get("session_id") or ""), "cost_usd": float(d.get("total_cost_usd") or 0),
+            "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0), "tokens_out": int(u.get("output_tokens") or 0)}
+    return str(d.get("result") or ""), meta
+
+
+def _http(prov, key, model, prompt, system, timeout):
+    t0 = time.time()
+    try:
+        text, u, cost, used = modelcfg.http_chat(prov, key, model, system, prompt, timeout)
+    except RuntimeError as e:
+        raise BrainError(modelcfg.explain(e))
+    ms = int((time.time() - t0) * 1000)
+    return text, {"models": [{"model": used, "in": u["in"], "out": u["out"], "cache_read": 0, "cache_write": 0, "thinking": 0, "cost_usd": float(cost or 0)}], "ms": ms, "api_ms": ms, "turns": 1,
+                  "stop": "", "session": "", "cost_usd": float(cost or 0), "tokens_in": u["in"], "tokens_out": u["out"]}
+
+
+def ask_with(prov, key, model, prompt, system, timeout=300):
+    """One call to a chosen provider (used to try a key). Returns the answer text."""
+    return (_http if prov in ("openai", "openrouter") else _cli)(prov, key, model, prompt, system, timeout)[0]
+
+
+def ask(prompt, system="You are a careful senior QA engineer. Be concrete and brief.", timeout=300):
+    cid = getattr(_LOCAL, "cid", None)
+    if LIMIT_CHECK and cid:
+        LIMIT_CHECK(cid)
+    system = system.rstrip() + " " + ENGLISH
+    if IMPL:
+        return IMPL(prompt, system)
+    job = _job()
+    try:
+        prov, model, key = modelcfg.route(job)
+    except RuntimeError as e:
+        raise BrainError(str(e))
+    text, meta = (_http if prov in ("openai", "openrouter") else _cli)(prov, key, model, prompt, system, timeout)
+    with LOCK:
+        USAGE["calls"] += 1
+        USAGE["cost_usd"] += meta["cost_usd"]
+        USAGE["tokens_in"] += meta["tokens_in"]
+        USAGE["tokens_out"] += meta["tokens_out"]
+    used = ", ".join(x["model"] for x in meta["models"]) or model
     what = getattr(_LOCAL, "what", None) or " ".join(prompt.strip().split())[:80]
     if RECORD and cid:
-        RECORD(cid, {"model": model, "models": models, "what": what, "prompt": prompt.strip()[:600], "ms": int(d.get("duration_ms") or 0), "api_ms": int(d.get("duration_api_ms") or 0),
-                     "turns": int(d.get("num_turns") or 0), "stop": str(d.get("stop_reason") or ""), "session": str(d.get("session_id") or ""), "asked_model": os.environ.get("ATLAS_MODEL") or "default",
-                     "cost_usd": float(d.get("total_cost_usd") or 0),
-                     "tokens_in": int(u.get("input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0),
-                     "tokens_out": int(u.get("output_tokens") or 0)})
-    return str(d.get("result") or "")
-
-
-def test_connection():
-    """One tiny question with the saved settings. Returns what was used, so the tester can see the key and model really work."""
-    t0 = time.time()
-    before = dict(USAGE)
-    out = ask("Reply with the single word OK.", "You answer with one word.", timeout=90)
-    return {"ok": True, "answer": out.strip()[:40], "mode": modelcfg.mode(), "model": modelcfg.model() or "(default of the account)", "seconds": round(time.time() - t0, 1),
-            "tokens": (USAGE["tokens_in"] - before["tokens_in"]) + (USAGE["tokens_out"] - before["tokens_out"]), "cost_usd": round(USAGE["cost_usd"] - before["cost_usd"], 5)}
+        RECORD(cid, {"model": used, "models": meta["models"], "what": what, "prompt": prompt.strip()[:600], "ms": meta["ms"], "api_ms": meta["api_ms"], "turns": meta["turns"], "stop": meta["stop"],
+                     "session": meta["session"], "asked_model": model, "job": job, "provider": prov, "cost_usd": meta["cost_usd"], "tokens_in": meta["tokens_in"], "tokens_out": meta["tokens_out"]})
+    return text
 
 
 def _json_in(text):

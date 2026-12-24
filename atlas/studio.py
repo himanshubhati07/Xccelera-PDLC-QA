@@ -129,7 +129,12 @@ def _nap(cid, seconds):
 
 
 # ------------------------------------------------------------------ guardrails: AI budget, time limit, live-site care, audit log
-MAX_AI_CALLS = int(os.environ.get("ATLAS_MAX_AI_CALLS", "400"))           # per project, all time
+import modelcfg
+MAX_AI_CALLS = int(os.environ.get("ATLAS_MAX_AI_CALLS", "400"))           # per project, all time (the tester can change it in Model configuration)
+
+
+def max_ai_calls():
+    return modelcfg.calls_limit() if modelcfg.CFG.exists() else MAX_AI_CALLS
 WORKFLOW_WAIT_S = int(os.environ.get("ATLAS_WORKFLOW_WAIT", "300"))      # how long one workflow stage may take (real AI stages are slow)
 MAX_RUN_MINUTES = int(os.environ.get("ATLAS_MAX_RUN_MINUTES", "240"))     # one run (a whole suite on a real site takes well over an hour)
 SAFE_HOST = re.compile(r"(localhost|127\.|\.local\b|staging|stage|test|dev|qa|uat|demo|preview|sandbox)", re.I)
@@ -153,15 +158,15 @@ def _usage_file(cid):
 
 def ai_usage(cid):
     u = load_json(_usage_file(cid), {"calls": 0, "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0})
-    return {**u, "limit": MAX_AI_CALLS}
+    return {**u, "limit": max_ai_calls()}
 
 
 def _ai_check(cid):
     if cid == HOME:
         return
-    if ai_usage(cid)["calls"] >= MAX_AI_CALLS:
-        audit(cid, "ai_limit", f"stopped at {MAX_AI_CALLS} AI calls")
-        raise brain.BrainError(f"this project used its limit of {MAX_AI_CALLS} AI calls. Raise ATLAS_MAX_AI_CALLS to allow more")
+    if ai_usage(cid)["calls"] >= max_ai_calls():
+        audit(cid, "ai_limit", f"stopped at {max_ai_calls()} AI calls")
+        raise brain.BrainError(f"this project used its limit of {max_ai_calls()} AI calls. Raise it in Model configuration to allow more")
 
 
 def _ai_record(cid, usage):
@@ -178,7 +183,7 @@ def _ai_record(cid, usage):
         try:
             with open(API.cdir(cid) / "ai_log.jsonl", "a", encoding="utf-8") as f:                 # one line per AI call: what it was for, which model, how many tokens, what it cost
                 f.write(json.dumps({"at": int(time.time()), "what": str(usage.get("what", ""))[:90], "model": usage.get("model", ""), "models": usage.get("models", []), "ms": usage.get("ms", 0),
-                                    "api_ms": usage.get("api_ms", 0), "turns": usage.get("turns", 0), "stop": usage.get("stop", ""), "session": usage.get("session", ""), "asked_model": usage.get("asked_model", ""),
+                                    "api_ms": usage.get("api_ms", 0), "turns": usage.get("turns", 0), "stop": usage.get("stop", ""), "session": usage.get("session", ""), "asked_model": usage.get("asked_model", ""), "job": usage.get("job", ""), "provider": usage.get("provider", ""),
                                     "prompt": redact(str(usage.get("prompt", "")), 600), "tokens_in": usage.get("tokens_in", 0), "tokens_out": usage.get("tokens_out", 0),
                                     "cost_usd": round(usage.get("cost_usd", 0), 5)}) + "\n")
         except OSError:
