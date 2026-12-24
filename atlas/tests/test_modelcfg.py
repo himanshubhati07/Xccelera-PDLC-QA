@@ -29,11 +29,11 @@ def cfg(tmp_path, monkeypatch):
 
 
 def test_a_key_is_tried_first_and_kept_only_if_it_works(cfg, monkeypatch):
-    monkeypatch.setattr(modelcfg, "check", lambda prov, key: (False, "The key was refused. Check that it is correct and still active."))
+    monkeypatch.setattr(modelcfg, "verify", lambda prov, key: {"ok": False, "label": "The key was refused. Check that it is correct and still active.", "kind": "auth", "models": []})
     with pytest.raises(ValueError, match="refused. Check.*Nothing was saved"):
         modelcfg.save_key("anthropic", KEY)
     assert not cfg and not modelcfg.public()["providers"][1]["has_key"]
-    monkeypatch.setattr(modelcfg, "check", lambda prov, key: (True, "Key works · has credit"))
+    monkeypatch.setattr(modelcfg, "verify", lambda prov, key: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["m-1", "m-2"]})
     out = modelcfg.save_key("anthropic", KEY)
     row = next(p for p in out["providers"] if p["id"] == "anthropic")
     assert row["ok"] and row["status"] == "Key works · has credit" and cfg["ATLAS_API_KEY"] == KEY
@@ -41,7 +41,7 @@ def test_a_key_is_tried_first_and_kept_only_if_it_works(cfg, monkeypatch):
 
 
 def test_a_key_that_does_not_look_like_the_provider_is_refused_without_a_call(cfg, monkeypatch):
-    monkeypatch.setattr(modelcfg, "check", lambda *a: pytest.fail("no call may be made for a key of the wrong shape"))
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: pytest.fail("no call may be made for a key of the wrong shape"))
     with pytest.raises(ValueError, match="does not look like a OpenAI key"):
         modelcfg.save_key("openai", "hello world")
     with pytest.raises(ValueError, match="does not look like a OpenRouter key"):
@@ -49,7 +49,7 @@ def test_a_key_that_does_not_look_like_the_provider_is_refused_without_a_call(cf
 
 
 def test_removing_a_key_forgets_it(cfg, monkeypatch):
-    monkeypatch.setattr(modelcfg, "check", lambda *a: (True, "Key works · has credit"))
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["gpt-4o-mini", "gpt-4o"]})
     modelcfg.save_key("openai", OAI)
     out = modelcfg.remove_key("openai")
     assert not next(p for p in out["providers"] if p["id"] == "openai")["has_key"] and cfg["ATLAS_KEY_OPENAI"] == ""
@@ -57,16 +57,16 @@ def test_removing_a_key_forgets_it(cfg, monkeypatch):
 
 def test_automatic_takes_the_first_working_key_else_the_login_and_a_job_can_choose(cfg, monkeypatch):
     assert modelcfg.route("judge")[0] == "login"
-    monkeypatch.setattr(modelcfg, "check", lambda *a: (True, "Key works · has credit"))
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["gpt-4o-mini", "gpt-4o"]})
     modelcfg.save_key("openai", OAI)
     assert modelcfg.route("judge")[:2] == ("openai", "gpt-4o-mini")
     modelcfg.save_key("anthropic", KEY)
     assert modelcfg.route("judge")[0] == "anthropic"                                       # anthropic comes first in the order
     modelcfg.save_settings({"jobs": {"judge": {"provider": "openai", "model": "gpt-4o"}, "write": {"provider": "login", "model": ""}}})
-    assert modelcfg.route("judge")[:2] == ("openai", "gpt-4o") and modelcfg.route("write")[0] == "login" and modelcfg.route("fix")[0] == "anthropic"
-    modelcfg.save_settings({"jobs": {"fix": {"provider": "openrouter", "model": ""}}})
+    assert modelcfg.route("judge")[:2] == ("openai", "gpt-4o") and modelcfg.route("write")[0] == "login" and modelcfg.route("pages")[0] == "anthropic"
+    modelcfg.save_settings({"jobs": {"pages": {"provider": "openrouter", "model": ""}}})
     with pytest.raises(RuntimeError, match="No key is saved for OpenRouter"):
-        modelcfg.route("fix")
+        modelcfg.route("pages")
 
 
 def test_the_limit_is_kept_and_bad_values_are_refused(cfg):
@@ -93,15 +93,25 @@ def test_the_job_is_known_from_the_function_that_asked():
         ns = {"__name__": mod}
         exec(f"import brain\ndef {fn}(): return brain._job()", ns)
         return ns[fn]()
-    assert asked_from("aieval", "ai_judge") == "judge" and asked_from("aieval", "golden_generate") == "golden"
-    assert asked_from("driver", "step") == "navigate" and asked_from("studio", "bug_draft") == "report" and asked_from("studio", "build_suite") == "write"
-    assert asked_from("studio", "_diagnose") == "fix" and asked_from("studio", "_route") == "chat"
+    assert asked_from("aieval", "ai_judge") == "judge" and asked_from("aieval", "golden_generate") == "write"
+    assert asked_from("driver", "step") == "pages" and asked_from("studio", "build_suite") == "write" and asked_from("studio", "bug_draft") == "write"
+    assert asked_from("studio", "_diagnose") == "pages" and asked_from("studio", "repair_item") == "pages"
 
 
 def test_an_openai_style_call_works_and_a_refused_key_is_explained(cfg, monkeypatch):
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
+
+        def do_GET(self):
+            if self.headers.get("Authorization") != "Bearer " + OAI:
+                self.send_response(401)
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": {"message": "Incorrect API key provided"}}).encode())
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"data": [{"id": i} for i in ("gpt-4o", "gpt-4o-mini", "text-embedding-3-small", "whisper-1", "gpt-4o-audio-preview", "dall-e-3")]}).encode())
 
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
@@ -117,17 +127,18 @@ def test_an_openai_style_call_works_and_a_refused_key_is_explained(cfg, monkeypa
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setitem(modelcfg.PROVIDERS["openai"], "url", f"http://127.0.0.1:{srv.server_port}/v1/chat/completions")
+    monkeypatch.setitem(modelcfg.PROVIDERS["openai"], "list", f"http://127.0.0.1:{srv.server_port}/v1/models")
     text, usage, cost, model = modelcfg.http_chat("openai", OAI, "gpt-4o", "sys", "hi")
     assert (text, usage, model) == ("OK", {"in": 7, "out": 2}, "gpt-4o")
-    ok, label = modelcfg.check("openai", OAI)
-    assert ok and label == "Key works · has credit"
-    ok, label = modelcfg.check("openai", "sk-proj-wrongwrongwrongwrongwrong")
+    v = modelcfg.verify("openai", OAI)
+    assert v["ok"] and v["label"] == "Key works · has credit" and v["models"] == ["gpt-4o", "gpt-4o-mini"]       # embeddings and audio models are not offered
+    v = modelcfg.verify("openai", "sk-proj-wrongwrongwrongwrongwrong")
     srv.shutdown()
-    assert not ok and "refused" in label
+    assert not v["ok"] and v["kind"] == "auth" and "refused" in v["label"] and not v["models"]
 
 
 def test_brain_sends_each_job_to_its_provider_and_records_which(cfg, monkeypatch):
-    monkeypatch.setattr(modelcfg, "check", lambda *a: (True, "Key works · has credit"))
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["gpt-4o-mini", "gpt-4o"]})
     modelcfg.save_key("openai", OAI)
     modelcfg.save_settings({"jobs": {"write": {"provider": "openai", "model": "gpt-4o"}}})
     seen, recorded = {}, []
@@ -139,3 +150,60 @@ def test_brain_sends_each_job_to_its_provider_and_records_which(cfg, monkeypatch
         assert brain.ask("hello") == "fine"
     assert seen == {"prov": "openai", "key": OAI, "model": "gpt-4o"}
     assert recorded[0]["provider"] == "openai" and recorded[0]["job"] == "write" and recorded[0]["tokens_in"] == 10
+
+
+def test_no_credit_pauses_the_job_and_the_same_call_is_tried_again_after_the_tester_acts(cfg, monkeypatch):
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["gpt-4o-mini"]})
+    modelcfg.save_key("openai", OAI)
+    calls, asked = [], []
+
+    def flaky(prov, key, model, system, prompt, timeout=300, max_tokens=None):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise RuntimeError("HTTP 429 You exceeded your current quota, please check your plan and billing details")
+        return "done after credit", {"in": 3, "out": 1}, None, model
+    monkeypatch.setattr(modelcfg, "http_chat", flaky)
+    monkeypatch.setattr(brain, "IMPL", None)
+    monkeypatch.setattr(brain, "RECORD", None)
+    monkeypatch.setattr(brain, "LIMIT_CHECK", None)
+    monkeypatch.setattr(brain, "BLOCK_HOOK", lambda cid, prov, job, kind, msg: asked.append((prov, kind)) or "retry")
+    with brain.project("p1"):
+        assert brain.ask("the long job") == "done after credit"
+    assert asked == [("openai", "credit")] and calls == ["the long job", "the long job"]                  # the same call, not a restart
+    assert modelcfg.public()["providers"][0]["ok"]                                                         # the label is good again once it worked
+    monkeypatch.setattr(brain, "BLOCK_HOOK", lambda *a: "stop")
+    calls.clear()
+    monkeypatch.setattr(modelcfg, "http_chat", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 402 insufficient credit")))
+    with brain.project("p1"), pytest.raises(brain.BrainBlocked, match="no credit"):
+        brain.ask("again")
+
+
+def test_the_chat_asks_and_waits_then_switches_provider_when_a_job_was_pinned(cfg, monkeypatch):
+    import studio
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["m"]})
+    modelcfg.save_key("openai", OAI)
+    modelcfg.save_key("anthropic", KEY)
+    modelcfg.save_settings({"jobs": {"write": {"provider": "anthropic", "model": ""}}})
+    modelcfg.mark_bad("anthropic", "credit", "The account behind this key has no credit left.")
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid, text, kind="text", **kw: said.append((kind, text, kw)))
+    monkeypatch.setattr(studio, "audit", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "unattended", lambda cid: False)
+    monkeypatch.setattr(studio, "_wait", lambda cid, hours=6: {"cmd": "opt_1"})                          # option 1 = continue with OpenAI
+    assert studio._ai_blocked("p1", "anthropic", "write", "credit", "The account behind this key has no credit left.") == "retry"
+    card = next(x for x in said if x[0] == "card")
+    assert "nothing has to start from the beginning" in card[1] and [b["label"] for b in card[2]["buttons"]] == ["I fixed it, try again", "Continue with OpenAI", "Stop here"]
+    assert modelcfg.route("write")[0] == "openai"
+
+
+def test_an_unpinned_job_moves_to_the_next_provider_without_asking(cfg, monkeypatch):
+    import studio
+    monkeypatch.setattr(modelcfg, "verify", lambda *a: {"ok": True, "label": "Key works · has credit", "kind": "", "models": ["m"]})
+    modelcfg.save_key("openai", OAI)
+    modelcfg.save_key("anthropic", KEY)
+    modelcfg.mark_bad("anthropic", "credit", "no credit")
+    said = []
+    monkeypatch.setattr(studio, "say", lambda cid, text, kind="text", **kw: said.append(kind))
+    monkeypatch.setattr(studio, "audit", lambda *a, **k: None)
+    monkeypatch.setattr(studio, "_wait", lambda *a, **k: pytest.fail("nothing should be asked: another provider works"))
+    assert studio._ai_blocked("p1", "anthropic", "judge", "credit", "no credit") == "retry" and said == ["text"] and modelcfg.route("judge")[0] == "openai"

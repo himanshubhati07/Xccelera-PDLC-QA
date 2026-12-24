@@ -40,12 +40,21 @@ class BrainError(RuntimeError):
     pass
 
 
+class BrainBlocked(BrainError):
+    """The provider cannot be used right now: no credit left, or the key was refused. The job should pause, not fail."""
+    def __init__(self, msg, kind, prov=""):
+        super().__init__(msg)
+        self.kind, self.prov = kind, prov
+
+
+BLOCK_HOOK = None                             # fn(project_id, provider, job, kind, message) -> "retry" | "stop": asks the tester what to do and waits
+
+
 def available():
     return IMPL is not None or bool(shutil.which("claude"))
 
 
-JOB_OF = {"aieval.ai_judge": "judge", "aieval.golden_generate": "golden", "driver": "navigate", "pageread": "navigate", "apidoc": "write",
-          "studio.repair_item": "fix", "studio._diagnose": "fix", "studio.session_summary": "report", "studio.bug_draft": "report", "studio._route": "chat"}
+JOB_OF = {"aieval.ai_judge": "judge", "driver": "pages", "pageread": "pages", "studio.repair_item": "pages", "studio._diagnose": "pages"}
 
 
 def _job():
@@ -57,6 +66,12 @@ def _job():
             return JOB_OF.get(f"{mod}.{f.f_code.co_name}") or JOB_OF.get(mod) or "write"
         f = f.f_back
     return "write"
+
+
+def _fail(prov, raw):
+    kind = modelcfg.classify(raw)
+    msg = modelcfg.explain(raw)
+    return BrainBlocked(msg, kind, prov) if kind in ("credit", "auth") and prov != "login" else BrainError(msg)
 
 
 def _cli(prov, key, model, prompt, system, timeout):
@@ -73,9 +88,9 @@ def _cli(prov, key, model, prompt, system, timeout):
     try:
         d = json.loads(p.stdout)
     except Exception:
-        raise BrainError(modelcfg.explain((p.stderr or p.stdout or "no answer").strip()))
+        raise _fail(prov, (p.stderr or p.stdout or "no answer").strip())
     if d.get("is_error"):
-        raise BrainError(modelcfg.explain(d.get("result")))
+        raise _fail(prov, d.get("result"))
     u = d.get("usage") or {}
     mu = d.get("modelUsage") or {}
     models = [{"model": m, "in": int(v.get("inputTokens") or 0), "out": int(v.get("outputTokens") or 0), "cache_read": int(v.get("cacheReadInputTokens") or 0),
@@ -91,7 +106,7 @@ def _http(prov, key, model, prompt, system, timeout):
     try:
         text, u, cost, used = modelcfg.http_chat(prov, key, model, system, prompt, timeout)
     except RuntimeError as e:
-        raise BrainError(modelcfg.explain(e))
+        raise _fail(prov, e)
     ms = int((time.time() - t0) * 1000)
     return text, {"models": [{"model": used, "in": u["in"], "out": u["out"], "cache_read": 0, "cache_write": 0, "thinking": 0, "cost_usd": float(cost or 0)}], "ms": ms, "api_ms": ms, "turns": 1,
                   "stop": "", "session": "", "cost_usd": float(cost or 0), "tokens_in": u["in"], "tokens_out": u["out"]}
@@ -110,11 +125,22 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
     if IMPL:
         return IMPL(prompt, system)
     job = _job()
-    try:
-        prov, model, key = modelcfg.route(job)
-    except RuntimeError as e:
-        raise BrainError(str(e))
-    text, meta = (_http if prov in ("openai", "openrouter") else _cli)(prov, key, model, prompt, system, timeout)
+    for _round in range(20):                                          # a blocked provider pauses the job here; after the tester's answer the SAME call is tried again
+        try:
+            prov, model, key = modelcfg.route(job)
+        except RuntimeError as e:
+            raise BrainError(str(e))
+        try:
+            text, meta = (_http if prov in ("openai", "openrouter") else _cli)(prov, key, model, prompt, system, timeout)
+            if prov != "login":
+                modelcfg.mark_ok(prov)
+            break
+        except BrainBlocked as e:
+            modelcfg.mark_bad(e.prov, e.kind, str(e))
+            if not (BLOCK_HOOK and cid and BLOCK_HOOK(cid, e.prov, job, e.kind, str(e)) == "retry"):
+                raise
+    else:
+        raise BrainError("the AI provider stayed unavailable")
     with LOCK:
         USAGE["calls"] += 1
         USAGE["cost_usd"] += meta["cost_usd"]

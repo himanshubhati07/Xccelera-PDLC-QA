@@ -242,6 +242,50 @@ def audit_of(cid, limit=60):
 
 brain.LIMIT_CHECK, brain.RECORD = _ai_check, _ai_record
 
+def _ai_blocked(cid, prov, job, kind, msg):
+    """The AI provider cannot be used right now (no credit left, or the key was refused). The job does NOT fail and does NOT start over: it waits here, the tester fixes it
+    (adds credit, or picks another provider), and the very same AI call is tried again. Returns 'retry' or 'stop'."""
+    label = modelcfg.PROVIDERS[prov]["label"]
+    alts = modelcfg.alternatives(job, prov)
+    want = (modelcfg._load()["jobs"].get(job) or {}).get("provider", "auto")
+    if want == "auto" and alts:                                               # nobody picked this provider for the job: carry on with the next one that works
+        say(cid, f"{label}: {msg} I carry on with {alts[0][1]}. Nothing is lost.", "text")
+        audit(cid, "ai_provider_switched", f"{prov} -> {alts[0][0]} ({kind})", "atlas")
+        return "retry"
+    if unattended(cid):
+        return "stop"
+    for _try in range(4):
+        opts = [("again", "I fixed it, try again")] + [(a_id, f"Continue with {a_lab}") for a_id, a_lab in alts] + [("stop", "Stop here")]
+        why = "has no credit left" if kind == "credit" else "was refused"
+        say(cid, f"The AI provider {label} {why}. The work is paused right here and nothing is lost: nothing has to start from the beginning.", "card", title="The AI provider needs attention",
+            lines=[msg, "Add credit to the key (or fix the key in Model configuration), then press “try again”." if kind == "credit" else "Fix the key in Model configuration, then press “try again”.",
+                   *( [f"Or continue with {alts[0][1]} for now."] if alts else ["Or add the key of another provider in Model configuration and press “try again”."] )],
+            buttons=[btn(lab, f"opt_{i}", "pri" if i == 0 else "") for i, (_k, lab) in enumerate(opts)])
+        ans = _wait(cid).get("cmd", "stop")
+        choice = opts[int(ans[4:])][0] if re.fullmatch(r"opt_\d+", ans) and int(ans[4:]) < len(opts) else "stop"
+        if choice == "stop":
+            audit(cid, "ai_provider_stop", prov, "tester")
+            return "stop"
+        if choice == "again":
+            try:
+                modelcfg.recheck(prov)
+            except ValueError:
+                pass
+            if (modelcfg._load()["status"].get(prov) or {}).get("ok"):
+                say(cid, f"{label} works again. Carrying on.", "text")
+                return "retry"
+            say(cid, f"{label} still does not work: {(modelcfg._load()['status'].get(prov) or {}).get('label', msg)}", "text")
+            continue
+        modelcfg.save_settings({"jobs": {job: {"provider": choice, "model": ""}}})
+        say(cid, f"Carrying on with {modelcfg.PROVIDERS[choice]['label']} for this kind of work. You can change it in Model configuration.", "text")
+        audit(cid, "ai_provider_switched", f"{prov} -> {choice} (chosen by the tester)", "tester")
+        return "retry"
+    return "stop"
+
+
+brain.BLOCK_HOOK = _ai_blocked
+
+
 
 # ------------------------------------------------------------------ what is happening right now (the status banner)
 def op_start(cid, title, steps=None, detail=""):

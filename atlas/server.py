@@ -584,6 +584,8 @@ class H(BaseHTTPRequestHandler):
                 what = p.rsplit("/", 1)[1]
                 if what == "key":
                     return self.send(200, modelcfg.save_key(str(b.get("provider", "")), b.get("key")))
+                if what == "recheck":
+                    return self.send(200, modelcfg.recheck(str(b.get("provider", ""))))
                 if what == "remove":
                     return self.send(200, modelcfg.remove_key(str(b.get("provider", ""))))
                 if what == "settings":

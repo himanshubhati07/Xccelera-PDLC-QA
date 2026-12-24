@@ -150,19 +150,25 @@ function aiHealth() {
 
 /* ---- Model configuration: provider keys, which model each job uses, limits ---- */
 async function modelView() {
-  const c = await api("/api/model/config");
+  const c = await api("/api/model/config"), byId = Object.fromEntries(c.providers.map(p => [p.id, p]));
   const rows = c.providers.map(p => `<div class="mrow"><div class="mname">${esc(p.label)}</div>
       <input type="password" autocomplete="off" data-key="${p.id}" placeholder="${p.has_key ? "Saved " + esc(p.key_hint) + " · type a new key to replace it" : esc(p.hint)}">
-      <button class="btn pri" data-save="${p.id}" disabled>Save</button>${p.has_key ? `<button class="btn ibtn" data-rm="${p.id}" title="Remove this key" aria-label="Remove this key">${IC("trash")}</button>` : ""}
-      <div class="mstat ${p.has_key ? (p.ok ? "ok" : "bad") : ""}" data-stat="${p.id}">${esc(p.status || "No key yet")}</div></div>`).join("");
+      <button class="btn pri" data-save="${p.id}" disabled>Save</button>
+      <span class="mact">${p.has_key ? `<button class="btn ibtn" data-chk="${p.id}" title="Check the key and credit again, and refresh the model list" aria-label="Check again">${IC("refresh")}</button><button class="btn ibtn" data-rm="${p.id}" title="Remove this key" aria-label="Remove this key">${IC("trash")}</button>` : ""}</span>
+      <div class="mstat ${p.has_key ? (p.ok ? "ok" : "bad") : ""}" data-stat="${p.id}">${esc(p.status || "No key yet")}${p.has_key && p.models.length ? ` <span class="msub" style="margin:0">· ${p.models.length} models</span>` : ""}</div></div>`).join("");
+  const modelBox = (j) => {
+    if (j.provider === "auto" || j.provider === "login") return `<div class="msub" style="margin:0" data-jm="${j.id}" data-v="">${j.provider === "auto" ? "Uses the default model of whichever provider is used" : "Uses the model Claude Code chooses"}</div>`;
+    const ms = (byId[j.provider] || {models: []}).models, cur = j.model && !ms.includes(j.model) ? [j.model, ...ms] : ms;
+    return `<select data-jm="${j.id}"><option value="">Default model of the provider</option>${cur.map(m => `<option value="${esc(m)}" ${j.model === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`;
+  };
   const jobs = c.jobs.map(j => `<div class="mrow"><div class="mname">${esc(j.label)}</div>
       <select data-jp="${j.id}">${c.choices.map(([v, l]) => `<option value="${v}" ${j.provider === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-      <input data-jm="${j.id}" list="ml-${j.id}" value="${esc(j.model)}" placeholder="Model (empty = the provider's default)"><datalist id="ml-${j.id}">${[...new Set(c.providers.flatMap(p => p.models))].map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>`).join("");
+      <div data-jbox="${j.id}">${modelBox(j)}</div></div>`).join("");
   $("#main").innerHTML = `<div class="pwrap mcfg"><div class="ptitle"><h2>Model configuration</h2></div>
     <p class="msub">The keys of the model providers, which model each job uses, and the limits.</p>
-    <h3>Providers</h3><p class="msub">Paste a key and press Save: it is tried first and kept only if the provider accepts it. The label says whether it works and has credit.</p>
+    <h3>Providers</h3><p class="msub">Paste a key and press Save: it is tried first and kept only if the provider accepts it. The label says whether it works and has credit, and the model list comes from the provider itself.</p>
     <div class="mtable">${rows}<div class="mrow"><div class="mname">ChatGPT Subscription</div><div class="msub" style="grid-column:2 / -1;margin:0">${esc(c.chatgpt)}</div></div></div>
-    <h3 style="margin-top:26px">Which model each job uses</h3><p class="msub">Automatic takes the first provider above that works. Pick another provider or type a model name to decide per job.</p>
+    <h3 style="margin-top:26px">Which model each job uses</h3><p class="msub">Automatic takes the first provider above that works, and moves to the next one by itself if its credit runs out. Pick a provider and a model to decide per job.</p>
     <div class="mtable">${jobs}</div>
     <h3 style="margin-top:26px">Limits</h3>
     <div class="mtable"><div class="mrow"><div class="mname">AI calls per project</div><input id="mcalls" type="number" min="10" value="${c.limits.calls}" style="max-width:160px"><div class="msub" style="grid-column:3 / -1;margin:0">A safety cap: a project stops asking the AI after this many calls in total.</div></div></div>
@@ -170,11 +176,16 @@ async function modelView() {
   document.querySelectorAll("[data-key]").forEach(i => i.oninput = () => { document.querySelector(`[data-save="${i.dataset.key}"]`).disabled = !i.value.trim(); });
   document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
     const id = b.dataset.save, st = document.querySelector(`[data-stat="${id}"]`), inp = document.querySelector(`[data-key="${id}"]`);
-    b.disabled = true; st.className = "mstat"; st.textContent = "Trying the key…";
+    b.disabled = true; st.className = "mstat"; st.textContent = "Checking the key, the credit and the models…";
     try { await api("/api/model/key", {provider: id, key: inp.value}); toast("Key saved"); modelView(); }
     catch (e) { st.className = "mstat bad"; st.textContent = e.message; b.disabled = false; } });
+  document.querySelectorAll("[data-chk]").forEach(b => b.onclick = async () => {
+    const st = document.querySelector(`[data-stat="${b.dataset.chk}"]`); st.className = "mstat"; st.textContent = "Checking…";
+    try { await api("/api/model/recheck", {provider: b.dataset.chk}); modelView(); } catch (e) { st.className = "mstat bad"; st.textContent = e.message; } });
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { if (confirm("Remove this key?")) { await api("/api/model/remove", {provider: b.dataset.rm}); modelView(); } });
+  document.querySelectorAll("[data-jp]").forEach(s => s.onchange = () => {                       // another provider: the model list is that provider's own
+    const j = c.jobs.find(x => x.id === s.dataset.jp); j.provider = s.value; j.model = ""; document.querySelector(`[data-jbox="${j.id}"]`).innerHTML = modelBox(j); });
   $("#msets").onclick = async () => {
-    const jobs = {}; c.jobs.forEach(j => { jobs[j.id] = {provider: document.querySelector(`[data-jp="${j.id}"]`).value, model: document.querySelector(`[data-jm="${j.id}"]`).value}; });
+    const jobs = {}; c.jobs.forEach(j => { const m = document.querySelector(`[data-jm="${j.id}"]`); jobs[j.id] = {provider: document.querySelector(`[data-jp="${j.id}"]`).value, model: m.tagName === "SELECT" ? m.value : ""}; });
     try { await api("/api/model/settings", {jobs, limits: {calls: +$("#mcalls").value}}); toast("Saved"); $("#mres").textContent = ""; } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
 }
