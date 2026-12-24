@@ -78,11 +78,11 @@ def test_unknown_button_is_asked_then_remembered(monkeypatch):
             time.sleep(ms / 1000)
     loc, how = flowrun._find(Page(), "Begin", hooks)
     assert loc and asked == ["Begin"] and hooks["learned_now"] == {"was": "Begin", "now": "Start review"}
-    loc, _ = flowrun._find(None, "Begin", {"learned": {"Begin": "Start review"}})       # next run: no question
+    loc, _ = flowrun._find(Page(), "Begin", {"learned": {"Begin": "Start review"}})       # next run: no question
     assert loc
     hooks2 = {"ask_target": lambda label, field: None}
-    loc, _ = flowrun._find(None, "Nothing", hooks2)
-    assert loc is None and flowrun._find(None, "Nothing", hooks2)[0] is None                       # asked once per run, then it just fails
+    loc, _ = flowrun._find(Page(), "Nothing", hooks2)
+    assert loc is None and flowrun._find(Page(), "Nothing", hooks2)[0] is None                       # asked once per run, then it just fails
 
 
 def test_stop_skips_the_remaining_steps_instead_of_failing_or_passing(monkeypatch):
