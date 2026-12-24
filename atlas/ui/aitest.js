@@ -146,3 +146,34 @@ function aiHealth() {
     $("#jchk").disabled = false; };
   $("#ssave").onclick = async () => { try { await aipost("ai_schedule", {enabled: $("#sen").checked, every: $("#sev").value, time: $("#stime").value}); toast("Saved"); aitest(); } catch (e) { toast(e.message); } };
 }
+
+
+/* ---- Model: which key and model the AI part of Atlas uses ---- */
+async function modelView() {
+  const c = await api("/api/model/config"), key = c.mode === "key";
+  $("#main").innerHTML = `<div class="pwrap"><div class="ptitle"><h2>Model</h2><span>The AI that writes test cases, judges answers and explains problems</span></div>
+    <div class="card" style="max-width:720px;margin-top:12px">
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mm" value="key" ${key ? "checked" : ""}> Use my API key</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="mm" value="subscription" ${key ? "" : "checked"}> Use the Claude login on this computer</label></div>
+      <div id="keybox" style="${key ? "" : "opacity:.55"}">
+        <label style="display:block;font-weight:600">API key</label>
+        <input id="mkey" type="password" autocomplete="off" placeholder="${c.has_key ? "saved " + esc(c.key_hint) + " (leave empty to keep it)" : "sk-…"}" style="width:100%">
+        <label style="display:block;font-weight:600;margin-top:10px">Model</label>
+        <select id="mmod" style="width:100%">${c.models.map(m => `<option value="${esc(m)}" ${c.model === m ? "selected" : ""}>${m ? esc(m) : "Default of the account"}</option>`).join("")}</select>
+        <label style="display:block;font-weight:600;margin-top:10px">Custom address <span style="font-weight:400;color:var(--mut)">(optional: only if your key is used through a company gateway)</span></label>
+        <input id="murl" value="${esc(c.base_url)}" placeholder="https://" style="width:100%"></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap"><button class="btn pri" id="msave">Save</button><button class="btn" id="mtest">Test it</button>
+        ${c.has_key ? `<button class="btn" id="mforget" title="Forget the saved key">Remove the key</button>` : ""}<span id="mres" style="margin-left:6px"></span></div>
+      <p style="color:var(--mut);margin-top:12px;font-size:var(--fs-xs)">Now using: <b>${key ? "your API key " + esc(c.key_hint) : "the Claude login on this computer"}</b>${c.model ? " · model " + esc(c.model) : ""}.
+        The key is kept in the git-ignored <code>.env</code> file on this computer, never in the project files, and it is never shown again. With a key saved, the computer's Claude login is not used at all, so the cost goes to your key's account.</p></div></div>`;
+  const mode = () => document.querySelector("input[name=mm]:checked").value;
+  document.querySelectorAll("input[name=mm]").forEach(r => r.onchange = () => { $("#keybox").style.opacity = mode() === "key" ? 1 : .55; });
+  const save = async () => api("/api/model/config", {mode: mode(), key: $("#mkey").value, model: $("#mmod").value, base_url: $("#murl").value});
+  $("#msave").onclick = async () => { try { await save(); toast("Saved"); modelView(); } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
+  $("#mtest").onclick = async () => {
+    $("#mres").style.color = ""; $("#mres").textContent = "testing…";
+    try { await save(); const r = await api("/api/model/test", {}); $("#mres").innerHTML = `✓ Works. Answered “${esc(r.answer)}” in ${r.seconds} s · ${r.tokens} tokens · $${r.cost_usd} · model ${esc(r.model)} · ${r.mode === "key" ? "your API key" : "Claude login"}`; $("#mres").style.color = "#15803d"; }
+    catch (e) { $("#mres").textContent = "✗ " + e.message; $("#mres").style.color = "var(--bad)"; } };
+  if ($("#mforget")) $("#mforget").onclick = async () => { if (confirm("Forget the saved key? Atlas goes back to the Claude login on this computer.")) { await api("/api/model/remove_key", {}); modelView(); } };
+}

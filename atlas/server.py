@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
+import modelcfg, brain
 import agentrun, agents, aieval, discover, explain, judge, schedule, studio, testgen   # noqa: E402,E401
 from core import DATA, ROOT, Progress, creds_from_env, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
@@ -249,6 +250,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, f.read_bytes(), "text/javascript; charset=utf-8" if p.endswith(".js") else "text/css") if f.exists() else self.send(404, {"error": "not found"})
         if p in ("/", "/index.html"):
             return self.send(200, (ROOT / "ui" / "index.html").read_bytes(), "text/html")
+        if p == "/api/model/config":
+            return self.send(200, modelcfg.public())
         if p == "/api/health":
             return self.send(200, {"ok": True, "judge_available": judge.available()})
         if p == "/api/connections":
@@ -576,6 +579,20 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "confirm and a project are required"})
             ok, msg = studio.remove_doc(b["id"], str(b.get("name", "")))
             return self.send(200 if ok else 409, {"ok": True, "message": msg} if ok else {"error": msg})
+        if p.startswith("/api/model/"):
+            try:
+                what = p.rsplit("/", 1)[1]
+                if what == "config":
+                    return self.send(200, modelcfg.save(b))
+                if what == "remove_key":
+                    return self.send(200, modelcfg.remove_key())
+                if what == "test":
+                    return self.send(200, brain.test_connection())
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
+            except Exception as e:                                           # noqa: BLE001
+                return self.send(400, {"error": modelcfg.explain(redact(str(e).splitlines()[0], 300))})
+            return self.send(404, {"error": "unknown"})
         if p == "/api/studio/schedule":
             if not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})

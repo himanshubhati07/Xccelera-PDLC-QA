@@ -268,7 +268,7 @@ button,.btn,.chip,.ibtn,.gaib,.srow,.bub,tr.ar td,a,input,select,textarea{transi
 <body>
 <aside id="gside">
   <div class="brand"><i>✓</i><span class="lbl">QA Atlas</span></div>
-  <nav class="gnav"><button class="on" data-g="projects" data-tip="Projects"><span class="ic" id="gico"></span><span class="lbl">Projects</span></button></nav>
+  <nav class="gnav"><button class="on" data-g="projects" data-tip="Projects"><span class="ic" id="gico"></span><span class="lbl">Projects</span></button><button data-g="model" data-tip="Model"><span class="ic" id="mico"></span><span class="lbl">Model</span></button></nav>
   <span class="sp"></span><div class="aiuse" id="aiuse"></div>
 </aside>
 <div id="stage">
@@ -291,7 +291,7 @@ const HOME="_home";let PROJ=[],VIEW="projects",PID=HOME,T=null;
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3500)}
 async function api(p,body){const r=await fetch(p,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
 function ago(t){if(!t)return"never";const s=Date.now()/1000-t;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<129600?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"}
-const ICON={projects:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
+const ICON={model:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',projects:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',back:'<path d="M19 12H5M12 19l-7-7 7-7"/>',
  overview:'<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',cases:'<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
  bugs:'<rect x="8" y="8" width="8" height="12" rx="4"/><path d="M9 8a3 3 0 0 1 6 0M3 12h5M16 12h5M4 19l4-2M20 19l-4-2M4 5l4 3M20 5l-4 3"/>',reports:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  manual:'<path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',ai:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
@@ -306,7 +306,7 @@ async function loadProjects(){PROJ=await api("/api/studio/projects")}
 const SBKEY="atlas_sbc";
 function setSb(c){document.body.classList.toggle("sbc",c);try{localStorage.setItem(SBKEY,c?"1":"0")}catch(e){}$("#psbtoggle").setAttribute("aria-label",c?"Open the menu":"Collapse the menu")}
 function drawHeader(){const c=PROJ.find(p=>p.id===PID),inp=!!c&&PID!==HOME;document.body.classList.toggle("inproj",inp);$("#psb").hidden=!inp;
-  document.querySelectorAll(".gnav button").forEach(b=>b.classList.toggle("on",!inp));
+  document.querySelectorAll(".gnav button").forEach(b=>b.classList.toggle("on",!inp&&b.dataset.g===(VIEW==="model"?"model":"projects")));
   if(inp){$("#pname").textContent=c.name;$("#purl").textContent=(c.url||"no address yet").replace(/^https?:\/\//,"");$("#pav").textContent=(c.name||"?").trim().charAt(0).toUpperCase();
     $("#ptabs").innerHTML=TABS.map(([k,l])=>`<button class="tab ${TAB===k?"on":""}" data-tab="${k}" data-tip="${esc(l)}"><span class="ic">${svg(k)}</span><span class="lbl">${esc(l)}</span>${k==="cases"&&c.cases?`<span class="cnt">${c.cases}</span>`:""}${k==="bugs"&&c.bugs_open?`<span class="cnt bad">${c.bugs_open}</span>`:""}</button>`).join("");
     $("#pfoot").textContent=c.last_run?`Last test ${ago(c.last_run.at)}`:"Not tested yet";
@@ -333,8 +333,8 @@ function askName(){const bg=document.createElement("div");bg.className="modalbg"
   document.body.appendChild(bg);const inp=$("#nm",bg);inp.focus();const close=()=>{bg.remove();drawHeader()};
   const make=async()=>{const v=inp.value.trim();if(!v)return;try{const r=await api("/api/studio/send",{id:HOME,event:{type:"text",text:v}});bg.remove();if(r.id&&r.id!==HOME){localStorage.setItem("atlas_pid",r.id);go("chat",r.id)}else{go("chat",HOME)}}catch(e){toast(e.message)}};
   $("#nc",bg).onclick=close;$("#nk",bg).onclick=make;inp.onkeydown=e=>{if(e.key==="Enter")make();if(e.key==="Escape")close()};bg.onclick=e=>{if(e.target===bg)close()}}
-$("#gico").innerHTML=svg("projects");$("#bico").innerHTML=svg("back");
-document.querySelectorAll(".gnav button").forEach(b=>b.onclick=()=>go("projects",HOME));
+$("#gico").innerHTML=svg("projects");$("#mico").innerHTML=svg("model");$("#bico").innerHTML=svg("back");
+document.querySelectorAll(".gnav button").forEach(b=>b.onclick=()=>go(b.dataset.g==="model"?"model":"projects",HOME));
 $("#pback").onclick=()=>go("projects",HOME);$("#psbtoggle").onclick=()=>setSb(!document.body.classList.contains("sbc"));
 $("#ptabs").onclick=e=>{const t=e.target.closest("[data-tab]");if(t)go(t.dataset.tab,PID)};
 try{setSb(localStorage.getItem(SBKEY)==="1")}catch(e){}
@@ -343,8 +343,8 @@ async function route(){document.getElementById("codepanel")?.classList.remove("o
   const want=v==="projects"?(pid&&pid!==HOME?"overview":"list"):v;
   if(PAGETABS.includes(want)&&pid===PID&&VIEW==="projects"&&$("#pwrap")){TAB=want;$("#pwrap").dataset.tab=want;drawHeader();$("#main").scrollTop=0;return}     // another tab of the same project: no reload
   clearInterval(T);await loadProjects();PID=pid;if(PID!==HOME&&!PROJ.some(p=>p.id===PID))PID=HOME;localStorage.setItem("atlas_pid",PID);
-  if(PID===HOME){VIEW="projects";TAB="list"}else if(["chat","manual","ai"].includes(want)){VIEW=want;TAB=want}else{VIEW="projects";TAB=PAGETABS.includes(want)?want:"overview"}
-  drawHeader();$("#main").scrollTop=0;VIEW==="chat"?chat():VIEW==="projects"?projects():VIEW==="manual"?manual():aitest()}
+  if(v==="model"){PID=HOME;VIEW="model";TAB="model"}else if(PID===HOME){VIEW="projects";TAB="list"}else if(["chat","manual","ai"].includes(want)){VIEW=want;TAB=want}else{VIEW="projects";TAB=PAGETABS.includes(want)?want:"overview"}
+  drawHeader();$("#main").scrollTop=0;VIEW==="model"?modelView():VIEW==="chat"?chat():VIEW==="projects"?projects():VIEW==="manual"?manual():aitest()}
 
 // ------------------------------------------------------------------ chat
 const S={since:0,jobSince:0,shot:0,msgs:[],feed:[],run:{}};
