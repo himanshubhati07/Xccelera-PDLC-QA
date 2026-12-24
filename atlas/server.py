@@ -544,7 +544,7 @@ class H(BaseHTTPRequestHandler):
             what = p.rsplit("/", 1)[1]
             try:
                 if what == "start":
-                    return self.send(200, {"item": studio.ai_start(b["id"], "security" if b.get("kind") == "security" else "golden", 2 if b.get("twice") else 1)})
+                    return self.send(200, {"item": studio.ai_start(b["id"], b.get("kind") if b.get("kind") in ("security", "quality") else "golden", max(1, min(5, int(b.get("repeat") or (2 if b.get("twice") else 1)))))})
                 return self.send(200, studio.ai_do(b["id"], what, b))
             except (ValueError, KeyError) as e:
                 return self.send(400, {"error": str(e)})
@@ -666,6 +666,7 @@ class H(BaseHTTPRequestHandler):
 def main():
     studio.API = _studio_api()
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()
+    threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_ai_scheduled(cid)), kwargs={"name": "ai_schedule"}, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"QA Atlas on http://127.0.0.1:{PORT}/  (data in {DATA})")
     srv.serve_forever()

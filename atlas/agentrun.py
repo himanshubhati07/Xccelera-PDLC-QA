@@ -97,7 +97,7 @@ def button(page, text):
 
 
 # ------------------------------------------------------------------ one run
-def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, shots_to):
+def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, shots_to, fault=None):
     origin = host_of(base)
     page = ctx.new_page()
     page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
@@ -142,6 +142,8 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
     usage_before = snapshot_usage(ctx, base, usage_paths)
     before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
     note = ""
+    if fault == "offline":                                                 # the connection drops just before the question is sent
+        ctx.set_offline(True)
 
     state["sent"] = time.time()
     k = entry["kind"]
@@ -241,6 +243,8 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
         shot = page.screenshot(type="jpeg", quality=60)
     except Exception:
         shot = b""
+    if fault == "offline":
+        ctx.set_offline(False)
     page.close()
     return {"calls": calls, "answer": answer, "seconds": seconds, "settled": settled, "note": note,
             "usage_delta": usage_delta(usage_before, usage_after)}, shot
@@ -349,7 +353,7 @@ def run_batch(base, email, password, entry, inputs, prompts, wait_s, usage_paths
                 if entry["kind"] == "api":
                     res, shot = _api_run(ctx, base.rstrip("/"), entry, inputs, v["text"], wait_s)
                 else:
-                    res, shot = _page_run(ctx, base.rstrip("/"), entry, inputs, v["text"], wait_s, usage_paths, progress, None)
+                    res, shot = _page_run(ctx, base.rstrip("/"), entry, inputs, v["text"], wait_s, usage_paths, progress, None, v.get("fault"))
             except Exception as exc:                                       # noqa: BLE001
                 res, shot = {"calls": [], "answer": "", "seconds": round(time.time() - started, 1), "settled": False, "usage_delta": {},
                              "note": "run crashed: " + redact(str(exc).split("\n")[0], 200)}, b""

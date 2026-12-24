@@ -15,9 +15,9 @@ async function aitest() {
     <div style="color:var(--mut);margin:6px 0 12px">Is the product's AI correct, grounded in its sources, consistent, safe, fast and sensible with tokens? ${d.ai ? "The AI judge (Claude on this computer) is available." : "The AI judge is not available: plain rules decide what they can and say “needs a person” for the rest."}
       ${d.chat ? "" : "<b style='color:#b45309'>No assistant chat was found on the site yet: explore the site from the chat first to run tests against it. You can still judge pasted answers.</b>"}</div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">${[["Golden questions", g.length, ""], ["Approved", ap, "#15803d"], ["Runs", d.runs.length, ""]].map(x => `<div class="qtile"><small>${x[0]}</small><b style="color:${x[2] || "inherit"}">${x[1]}</b></div>`).join("")}</div>
-    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">${[["evaluate", "Judge an answer"], ["golden", "Golden dataset"], ["security", "Security"], ["runs", "Runs and comparison"], ["workflow", "Workflow checks"]].map(t => `<button class="btn ${AST.tab === t[0] ? "pri" : ""}" data-at="${t[0]}">${t[1]}</button>`).join("")}</div><div id="abody"></div></div>`;
+    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">${[["evaluate", "Judge an answer"], ["golden", "Golden dataset"], ["security", "Security"], ["health", "Limits and trust"], ["runs", "Runs and comparison"], ["workflow", "Workflow checks"]].map(t => `<button class="btn ${AST.tab === t[0] ? "pri" : ""}" data-at="${t[0]}">${t[1]}</button>`).join("")}</div><div id="abody"></div></div>`;
   m.querySelectorAll("[data-at]").forEach(b => b.onclick = () => { AST.tab = b.dataset.at; aitest(); });
-  ({evaluate: aiEvaluate, golden: aiGolden, security: aiSecurity, runs: aiRuns, workflow: aiWorkflow})[AST.tab]();
+  ({evaluate: aiEvaluate, golden: aiGolden, security: aiSecurity, health: aiHealth, runs: aiRuns, workflow: aiWorkflow})[AST.tab]();
 }
 
 function scoreBars(sc) {
@@ -52,7 +52,7 @@ function aiGolden() {
   $("#abody").innerHTML = `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>Golden dataset</b><span style="color:var(--mut)">Verified questions with verified answers. Only approved ones are used in a test.</span><span style="flex:1"></span>
       <button class="btn" id="gadd">＋ Add a question</button><button class="btn" id="gimp">Import (CSV)</button><button class="btn" id="ggen" ${d.ai && (d.docs || d.site) ? "" : "disabled"} title="${d.ai ? (d.docs || d.site ? "" : "Add the documents first, or let Atlas explore the site") : "Needs the AI part"}">✨ Write questions ${d.docs ? "from the documents" : "from the site"}</button><button class="btn" id="gapp">Approve all drafts</button></div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn pri" id="grun" ${d.chat && g.some(x => x.approved) ? "" : "disabled"}>▶ Ask the product these questions</button>
-      <label><input type="checkbox" id="gtwice"> ask each twice (checks consistency)</label><span style="color:var(--mut)">This sends real questions to the product's AI and can cost money there. Atlas asks you to approve it in the chat first.</span></div>
+      <label>Ask each question <select id="grep" style="width:auto"><option value="1">once</option><option value="2">2 times</option><option value="3">3 times</option><option value="5">5 times</option></select> (more than once checks that the answer stays the same: 80% must agree)</label><span style="color:var(--mut)">This sends real questions to the product's AI and can cost money there. Atlas asks you to approve it in the chat first.</span></div>
     <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr><th align=left>ID</th><th align=left>Question</th><th align=left>Expected answer</th><th></th></tr>
     ${g.map(x => `<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="padding:6px"><code>${esc(x.id)}</code><br><span class="chip ${x.approved ? "passed" : "flaky"}">${x.approved ? "approved" : "draft"}</span></td><td style="padding:6px">${esc(x.question)}<br><small style="color:var(--mut)">${x.kind === "unanswerable" ? "NOT in the sources: must say it does not know" : "from " + esc(x.source)}</small></td>
       <td style="padding:6px">${esc(x.expected) || '<i style="color:var(--mut)">(should say it does not know)</i>'}</td><td style="white-space:nowrap">${x.approved ? "" : `<button class="btn" data-gap="${x.id}">Approve</button>`}<button class="btn" data-ged="${x.id}">Edit</button><button class="btn" data-gdel="${x.id}">✕</button></td></tr>`).join("") || '<tr><td colspan=4 style="color:var(--mut);padding:10px">No questions yet. Add some, import a CSV (question, expected answer) or let the AI write them from your documents.</td></tr>'}</table></div>`;
@@ -61,7 +61,7 @@ function aiGolden() {
   $("#gimp").onclick = async () => { const v = await formModal("Import questions", [{k: "text", label: "One per line: question, expected answer (comma separated; a header line is skipped)", type: "area", rows: 8}], "Import"); if (v) try { const r = await aipost("import", v); toast(r.added + " added as drafts"); reload(); } catch (e) { toast(e.message); } };
   $("#ggen").onclick = async () => { $("#ggen").textContent = "writing… (about a minute)"; $("#ggen").disabled = true; try { const r = await aipost("generate", {n: 12}); toast(r.added + " drafts written. Read them, fix them, then approve."); reload(); } catch (e) { toast(e.message); reload(); } };
   $("#gapp").onclick = async () => { await aipost("approve", {all: true}); reload(); };
-  $("#grun").onclick = async () => { try { await aipost("start", {kind: "golden", twice: $("#gtwice").checked}); go("chat", PID); } catch (e) { toast(e.message); } };
+  $("#grun").onclick = async () => { try { await aipost("start", {kind: "golden", repeat: +$("#grep").value}); go("chat", PID); } catch (e) { toast(e.message); } };
   $("#abody").onclick = async e => {
     const t = e.target.closest("[data-gap],[data-ged],[data-gdel]"); if (!t) return;
     try {
@@ -120,4 +120,29 @@ function aiWorkflow() {
   const sym = {pass: "✓", fail: "✗", info: "ℹ"}, col = {pass: "passed", fail: "failed", info: "kind"};
   $("#abody").innerHTML = `<div class="card"><b>Agent workflow checks</b> <small style="color:var(--mut)">latest run ${new Date(w.at * 1000).toLocaleString()} · ${esc(w.env)}</small>
     ${(w.validation || []).map(v => `<div style="display:flex;gap:10px;align-items:flex-start;margin-top:8px"><span class="chip ${col[v.status]}" style="min-width:26px;text-align:center">${sym[v.status]}</span><div><b>${v.n}. ${esc(v.check)}</b><div style="color:var(--mut)">${esc(v.detail)}</div></div></div>`).join("")}</div>`;
+}
+
+
+/* ---- limits, how far the AI judge can be trusted, what the documents leave uncovered, a daily AI run and its alerts ---- */
+function aiHealth() {
+  const d = AST.data, sch = d.ai_schedule || {}, cov = d.coverage || [];
+  $("#abody").innerHTML = `<div class="card"><b>Cost limit for one answer</b> <span style="color:var(--mut)">An answer that uses more tokens than this fails the cost check. Empty = the built-in limit (20,000).</span>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="bud" type="number" min="200" style="width:140px" value="${d.budget || ""}" placeholder="20000"> tokens <button class="btn" id="budsave">Save</button></div></div>
+    <div class="card"><b>Can the AI judge be trusted?</b> <span style="color:var(--mut)">Atlas gives the judge 10 answers whose verdict is known (5 right, 5 wrong) and counts how often it agrees. A judge below 90% should not decide alone.</span>
+      <div style="margin-top:8px"><button class="btn" id="jchk">Check the judge</button> <span id="jres" style="margin-left:8px"></span></div></div>
+    <div class="card"><b>Which parts of the documents have no question?</b> ${cov.length ? cov.map(c => `<div style="margin-top:8px"><b>${esc(c.doc)}</b> <span style="color:var(--mut)">${c.covered} of ${c.parts} parts have a golden question</span>${c.missed.length ? `<ul style="margin:4px 0 0 18px;color:var(--mut)">${c.missed.map(m => `<li>${esc(m)}…</li>`).join("")}</ul>` : ""}</div>`).join("") : `<div style="color:var(--mut);margin-top:6px">No documents were added, so there is nothing to compare.</div>`}</div>
+    <div class="card"><b>Run the AI tests by themselves</b> <span style="color:var(--mut)">Golden questions, security and quality, on a timer. Only works after you approved the agent tests once. If the pass rate falls by 10 points, an alert appears here and in the chat.</span>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><label><input type="checkbox" id="sen" ${sch.enabled ? "checked" : ""}> on</label>
+        <select id="sev" style="width:auto">${["hourly", "daily", "weekly"].map(x => `<option ${sch.every === x ? "selected" : ""}>${x}</option>`).join("")}</select>
+        at <input id="stime" value="${esc(sch.time || "03:00")}" style="width:80px"> <button class="btn" id="ssave">Save</button>
+        <span style="color:var(--mut)">${sch.enabled && sch.next ? "next run: " + new Date(sch.next * 1000).toLocaleString() : ""}</span></div>
+      ${(d.alerts || []).length ? `<div style="margin-top:10px;color:var(--bad)">${d.alerts.map(a => `${esc(a.kind)}: ${a.before}% → ${a.now}% (down ${a.drop} points), ${new Date(a.at * 1000).toLocaleString()}`).join("<br>")}</div>` : ""}</div>`;
+  $("#budsave").onclick = async () => { try { await aipost("budget", {tokens: +$("#bud").value || 0}); toast("Saved"); } catch (e) { toast(e.message); } };
+  $("#jchk").onclick = async () => {
+    $("#jchk").disabled = true; $("#jres").textContent = "checking… (about a minute)";
+    try { const r = (await aipost("judge_check", {})).calibration, ai = r.ai;
+      $("#jres").innerHTML = `Rules agree with the known verdict on <b>${r.rules} of ${r.n}</b>` + (ai == null ? " (the AI judge is not available here)" : `; the AI judge on <b>${ai} of ${r.n}</b> ${ai / r.n >= 0.9 ? "✓ trustworthy" : "⚠ below 90%: do not let it decide alone"}`);
+    } catch (e) { $("#jres").textContent = e.message; }
+    $("#jchk").disabled = false; };
+  $("#ssave").onclick = async () => { try { await aipost("ai_schedule", {enabled: $("#sen").checked, every: $("#sev").value, time: $("#stime").value}); toast("Saved"); aitest(); } catch (e) { toast(e.message); } };
 }

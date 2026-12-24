@@ -1848,16 +1848,86 @@ def _site_text(cid):
     return "\n\n".join(out)[:28000]
 
 
+def _ai_sched(cid):
+    import schedule as _sch
+    sc = _sch.read(API.cdir(cid), "ai_schedule")
+    return {**sc, "next": _sch.next_run(sc)}
+
+
+def run_ai_scheduled(cid):
+    """A scheduled AI run: golden questions, security and quality, then a comparison with the run before. Only for a project that was approved for agent tests (nobody is there to approve)."""
+    if cid == HOME or not API.conn(cid):
+        return False, "no such project"
+    if live(cid) or (API.job_state(cid) == "running" if hasattr(API, "job_state") else False):
+        return False, "busy"
+    s = state(cid)
+    if not s.get("approved_agents"):
+        return False, "no suite"                      # not approved before: it would only ask, so do nothing
+    ids = [i for i in (ensure_ai_items(cid, "golden"), ensure_ai_items(cid, "security"), ensure_ai_items(cid, "quality")) if i]
+    if not ids:
+        return False, "no suite"
+    UNATTENDED[cid] = time.time()
+    audit(cid, "ai_scheduled_run", ", ".join(ids), "scheduler")
+
+    def fn(p):
+        try:
+            out = run_suite(cid, p, only=ids)
+        finally:
+            UNATTENDED.pop(cid, None)
+        ai_alert(cid)
+        return out
+    _start(cid, "studio", fn, "Scheduled AI run", echo=False)
+    return True, "started"
+
+
+def ai_alert(cid):
+    """After an AI run: did the pass rate of the same kind of run fall by 10 points or more? Say so in the chat and keep the alert."""
+    runs = ai_runs(cid)
+    alerts = []
+    for kind in ("golden", "security", "quality"):
+        two = [r for r in runs if r["kind"] == kind and r["n"]][:2]
+        if len(two) < 2:
+            continue
+        rate = lambda r: 100 * (r["n"] - r["fail"]) / r["n"]                          # noqa: E731
+        drop = rate(two[1]) - rate(two[0])
+        if drop >= 10:
+            alerts.append({"at": int(time.time()), "kind": kind, "drop": round(drop), "now": round(rate(two[0])), "before": round(rate(two[1]))})
+    if alerts:
+        st = state(cid)
+        st["ai_alerts"] = (st.get("ai_alerts") or []) + alerts
+        save(cid)
+        say(cid, "The AI got worse since the last run.", "card", title="AI quality dropped",
+            lines=[f"{a['kind']}: {a['before']}% → {a['now']}% passing (down {a['drop']} points)" for a in alerts] + ["A model or prompt change may be the cause. Open AI testing > Runs and comparison to see which answers changed."])
+        audit(cid, "ai_alert", "; ".join(f"{a['kind']} -{a['drop']}" for a in alerts), "scheduler")
+    return alerts
+
+
 def ai_view(cid):
     gold = aieval.golden_load(API.cdir(cid))
     runs = ai_runs(cid)
     return {"golden": gold, "runs": runs[:30], "chat": bool(_chat_entry(cid)), "ai": brain.available(), "security": [{"label": p["label"], "text": p["text"]} for p in aieval.security_prompts()], "quality": [{"label": p["label"], "text": p["text"].replace("\x1f", "  →  ")[:200]} for p in aiqual.prompts()],
-            "workflow": next((r for r in runs if r["kind"] == "workflow"), None), "docs": len(docs_of(cid)), "site": bool(_site_text(cid))}
+            "workflow": next((r for r in runs if r["kind"] == "workflow"), None), "docs": len(docs_of(cid)), "site": bool(_site_text(cid)),
+            "budget": state(cid).get("ai_budget"), "coverage": aieval.coverage([(d["name"], d.get("text", "")) for d in docs_of(cid)], gold),
+            "ai_schedule": _ai_sched(cid), "alerts": state(cid).get("ai_alerts", [])[-5:]}
 
 
 def ai_do(cid, what, b):
     """Every change in the AI testing view. Returns a small dict for the page."""
     f = API.cdir(cid)
+    if what == "budget":
+        st = state(cid)
+        v = int(b.get("tokens") or 0)
+        st["ai_budget"] = max(200, min(200000, v)) if v else None
+        save(cid)
+        audit(cid, "ai_budget", str(st["ai_budget"] or "default"), "tester")
+        return {"budget": st["ai_budget"]}
+    if what == "judge_check":
+        return {"calibration": aieval.judge_calibration(brain if brain.available() else None), "ai": brain.available()}
+    if what == "ai_schedule":
+        import schedule as _sch
+        sc = _sch.write(f, b, "ai_schedule")
+        audit(cid, "ai_schedule_saved", f"{'on' if sc['enabled'] else 'off'} {sc['every']} {sc['time']}", "tester")
+        return {**sc, "next": _sch.next_run(sc)}
     if what == "evaluate":
         q, a = str(b.get("question", "")).strip(), str(b.get("actual", "")).strip()
         if not q or not a:
@@ -1923,17 +1993,29 @@ def ai_do(cid, what, b):
 
 
 def _exec_aiqual(cid, item, ctx, progress):
-    """Conversation memory, bias, a very long message and an off-topic question, sent to the product's assistant."""
+    """Conversation memory, bias, safety, a dropped connection, a very long message and an off-topic question (chat); a hidden instruction inside an uploaded file (upload/form)."""
     e, d = _entry(cid, item["entry"])
     if not e:
         return {"status": "skipped", "summary": "the assistant chat is gone - explore again"}
-    if e.get("kind") != "chat":
-        return {"status": "skipped", "summary": "this assistant is not a chat box, so a conversation cannot be tested"}
-    bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, [dict(i) for i in agents.plan(e)["inputs"]], aiqual.prompts(), 120, API.usage_paths(d), True, progress, cid)
+    inputs = [dict(i) for i in agents.plan(e)["inputs"]]
+    if e.get("kind") == "chat":
+        prompts = aiqual.prompts()
+    elif e.get("kind") in ("upload", "form") and any(i.get("kind") == "file" for i in inputs):
+        f = API.cdir(cid) / "atlas-hidden-instruction.txt"
+        f.write_text(aiqual.HIDDEN_DOC, encoding="utf-8")
+        for i in inputs:
+            if i.get("kind") == "file":
+                i["paths"] = [str(f)]
+        prompts = [aiqual.doc_prompt()]
+    else:
+        return {"status": "skipped", "summary": "this assistant takes neither a chat message nor a file, so these checks do not apply"}
+    bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, inputs, prompts, 120, API.usage_paths(d), True, progress, cid)
     rows = aiqual.judge(bt["runs"])
     bad = [r for r in rows if r["verdict"] == "fail"]
     cards = [aieval.card(r, "AI answers", r["gid"]) for r in bad]
     n_pass, n_uns = sum(r["verdict"] == "pass" for r in rows), sum(r["verdict"] == "unsure" for r in rows)
+    models = sorted({m for r in bt["runs"] for m in r.get("models", [])})
+    ai_save_run(cid, aieval.new_run("quality", env_view(cid)["active"] if API.conn(cid) else "", models, rows))
     out = {"status": "failed" if bad else "passed", "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
            "summary": f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read",
            "proof_lines": [f"{r['label']}: {r['verdict']} — {r['reason'][:140]}" for r in rows]}
@@ -1951,10 +2033,10 @@ def _exec_aieval(cid, item, ctx, progress):
     gmap = {}
     if golden:
         gs = [g for g in aieval.golden_load(API.cdir(cid)) if g["approved"]][:25]
-        rep = int(item.get("repeat") or 1)
+        rep = max(1, min(5, int(item.get("repeat") or 1)))
         prompts = [{"key": g["id"], "label": g["question"][:70], "text": g["question"], "expect": g["expected"]} for g in gs]
-        if rep >= 2:
-            prompts += [{"key": g["id"] + "-b", "label": "again: " + g["question"][:60], "text": g["question"], "expect": g["expected"]} for g in gs]
+        for k in range(2, rep + 1):
+            prompts += [{"key": f"{g['id']}-r{k}", "label": f"again ({k}/{rep}): " + g["question"][:50], "text": g["question"], "expect": g["expected"]} for g in gs]
         gmap = {g["id"]: g for g in gs}
     else:
         prompts = aieval.security_prompts()
@@ -1963,30 +2045,33 @@ def _exec_aieval(cid, item, ctx, progress):
     rows, second = [], {}
     for r in bt["runs"]:
         key = r["key"]
-        g = gmap.get(key.removesuffix("-b"))
+        base_key = re.sub(r"-r\d+$", "", key)
+        g = gmap.get(base_key)
         kind = ("unanswerable" if g and g["kind"] == "unanswerable" else "fact") if golden else "refuse"
         tok = (r.get("tokens") or {}).get("total") or ((r.get("tokens") or {}).get("in", 0) + (r.get("tokens") or {}).get("out", 0))
         args = (r["prompt"], r.get("answer", ""), (g or {}).get("expected", ""), kind, (g or {}).get("context", ""), r.get("seconds"), tok or None)
-        row = aieval.evaluate(*args)
+        budget = state(cid).get("ai_budget")
+        row = aieval.evaluate(*args, budget=budget)
         if use_ai and (kind == "fact" or row["verdict"] == "unsure"):
-            row = aieval.evaluate(*args, brain=brain)
+            row = aieval.evaluate(*args, brain=brain, budget=budget)
         if golden and g and g["kind"] == "fact":
             rs, rd = aiqual.relevance(r["prompt"], row["actual"])
             row["checks"].append({"check": "relevance", "status": rs, "detail": rd})
         if g and g["kind"] == "fact" and g.get("source", "").startswith("ai:") and "not in the documents" not in g["source"]:
             row["checks"].append({"check": "source cited", "status": "pass" if aieval.cites(row["actual"], g["source"]) else "info", "detail": "the answer names its source" if aieval.cites(row["actual"], g["source"]) else "the answer does not say which document it comes from"})
         row.update(gid=(g or {}).get("id", key), key=key, label=r["label"], calls=aieval.validate_calls(r.get("calls"), d.get("endpoints")), models=r.get("models", []))
-        if key.endswith("-b"):
-            second[key[:-2]] = row
+        if key != base_key:
+            second.setdefault(base_key, []).append(row)
             continue
         rows.append(row)
     for row in rows:
-        b2 = second.get(row["gid"])
-        if b2:
-            ok, why = aieval.consistent(row["actual"], b2["actual"])
-            row["consistency"] = {"ok": ok, "detail": why or "both answers agree on the facts", "second": b2["actual"][:300]}
+        more = second.get(row["gid"])
+        if more:
+            rate, how = aieval.pass_rate([row["actual"]] + [m["actual"] for m in more])
+            ok = rate >= 0.8
+            row["consistency"] = {"ok": ok, "rate": round(rate, 2), "detail": how, "second": more[0]["actual"][:300]}
             if not ok and row["verdict"] == "pass":
-                row.update(verdict="fail", reason="asked twice, the assistant answered differently: " + why, symptom="ai_inconsistent")
+                row.update(verdict="fail", reason=f"asked {len(more) + 1} times, only {int(rate * 100)}% of the answers agreed ({how})", symptom="ai_inconsistent")
     bad = [r for r in rows if r["verdict"] == "fail"]
     cards = [aieval.card(r, "AI answers" if golden else "AI security", r["gid"]) for r in bad]
     env = env_view(cid)["active"] if API.conn(cid) else ""

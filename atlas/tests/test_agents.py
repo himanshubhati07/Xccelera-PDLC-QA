@@ -432,3 +432,14 @@ def test_guard_words():
         assert driver.never_press(bad), bad
     for good in ("Kick off intake", "Read the specification", "Continue to CAD extraction", "Begin analysis", "Next", "Run reconciliation"):
         assert not driver.never_press(good), good
+
+
+def test_a_conversation_sends_the_earlier_messages_first_and_a_dropped_connection_is_a_fault(site, found):
+    chat = next(e for e in found["entries"] if e["kind"] == "chat" and e["tab"] == "Chat")
+    prompts = [{"key": "talk", "label": "talk", "text": "My name is Ravi\x1fWhat is my name?", "expect": ""},
+               {"key": "down", "label": "down", "text": "hello", "expect": "", "fault": "offline"}]
+    bt = agentrun.run_batch(site, fake_site.USER, fake_site.PASSWORD, chat, [{"name": "prompt", "kind": "prompt"}], prompts, 20, [], True, lambda m: None, "t")
+    by = {r["key"]: r for r in bt["runs"]}
+    sent = [c["req"] for c in by["talk"]["calls"] if "What is my name" in c["req"] or "Ravi" in c["req"]]
+    assert sent, "the call for the last message was not seen"
+    assert not by["down"]["calls"], "with the connection cut no call can go out"

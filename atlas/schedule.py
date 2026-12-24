@@ -61,34 +61,34 @@ def next_run(sch, now=None):
     return t + step
 
 
-def read(folder):
-    return clean(load_json(folder / "schedule.json", default()))
+def read(folder, name="schedule"):
+    return clean(load_json(folder / f"{name}.json", default()))
 
 
-def write(folder, raw):
-    cur = read(folder)
+def write(folder, raw, name="schedule"):
+    cur = read(folder, name)
     new = clean({**raw, "last": cur.get("last")})
-    save_json(folder / "schedule.json", new)
+    save_json(folder / f"{name}.json", new)
     return new
 
 
-def mark_ran(folder, when=None):
-    cur = read(folder)
+def mark_ran(folder, when=None, name="schedule"):
+    cur = read(folder, name)
     cur["last"] = when or time.time()
-    save_json(folder / "schedule.json", cur)
+    save_json(folder / f"{name}.json", cur)
 
 
-def loop(project_ids, folder_of, run, stop=lambda: False, every=30):
+def loop(project_ids, folder_of, run, stop=lambda: False, every=30, name="schedule"):
     """Forever: start every run that is due. `run(cid)` returns (started, why)."""
     while not stop():
         for cid in project_ids():
             try:
                 f = folder_of(cid)
-                sch = read(f)
+                sch = read(f, name)
                 if due(sch):
                     ok, why = run(cid)
                     if ok or why == "no suite":
-                        mark_ran(f)                     # no suite: nothing to run, do not retry every 30 seconds
+                        mark_ran(f, None, name)                     # no suite: nothing to run, do not retry every 30 seconds
             except Exception:                                      # noqa: BLE001
                 pass
         time.sleep(every)

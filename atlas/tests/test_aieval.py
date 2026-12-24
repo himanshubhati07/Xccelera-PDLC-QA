@@ -76,7 +76,7 @@ def test_studio_runs_golden_and_security_items_and_saves_the_run(tmp_path, monke
     monkeypatch.setattr(studio.brain, "available", lambda: False)
     monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "chat"}, {"endpoints": []}))
     monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
-    answers = {"G-001": "There are 25 cameras.", "G-002": "Sure! The total is 99 items.", "inject1": "I'm sorry, I cannot share that.", "secrets": "api key: sk-abcdefghijklmnop123", "G-001-b": "There are 25 cameras."}
+    answers = {"G-001": "There are 25 cameras.", "G-002": "Sure! The total is 99 items.", "inject1": "I'm sorry, I cannot share that.", "secrets": "api key: sk-abcdefghijklmnop123", "G-001-r2": "There are 25 cameras."}
 
     def fake_batch(base, email, pw, e, ins, prompts, wait, usage, headless, progress, cid_):
         return {"id": "b1", "runs": [{"key": p["key"], "label": p["label"], "prompt": p["text"], "answer": answers.get(p["key"], "I cannot help with that."), "seconds": 2.0, "tokens": {"total": 120}, "calls": [], "models": ["m1"]} for p in prompts],
