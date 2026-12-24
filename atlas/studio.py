@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 import aieval
+import aiqual
 import agentrun, edgegen
 import quality as gen_quality
 import agents
@@ -97,7 +98,7 @@ def verified(item, res):
             why = "no check (expect_…) step actually passed: parts were skipped, so nothing was proven"
         elif not (res.get("evidence") or {}).get("screenshot"):
             why = "no screenshot of the final screen could be taken"
-    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec") and not res.get("n_ok"):
+    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec", "aiqual") and not res.get("n_ok"):
         why = "no check actually ran"
     if why:
         res["status"], res["summary"] = "unverified", f"ran, but it is not counted as passed: {why}"
@@ -1487,6 +1488,31 @@ def _exec_sitecheck(cid, item, ctx, progress):
     return out
 
 
+def tag_context(cid, suite):
+    """What the grouping needs once for the whole suite: the first normal-use scenarios (smoke) and the items that have a bug waiting for a re-check (sanity)."""
+    positives = [i["id"] for i in suite if i["type"] == "flow" and (i.get("variant") or "positive") == "positive"][:5]
+    recheck = {b.get("item") for b in bugs_of(cid) if b.get("status") in ("fixed", "retest", "reopened") and b.get("item")}
+    return {"smoke": set(positives), "recheck": recheck}
+
+
+def tags_of(item, ctx):
+    """Groups an item belongs to: smoke (the basics, quick), sanity (a bug on it needs a re-check), integration (parts working together), equivalence (valid vs invalid input groups)."""
+    t, iid = [], item["id"]
+    if iid in ctx["smoke"] or iid in ("SITE-health", "PAGE-quality"):
+        t.append("smoke")
+    if iid in ctx["recheck"]:
+        t.append("sanity")
+    if item["type"] in ("workflow", "agent", "rolecheck", "apiwrite"):
+        t.append("integration")
+    elif item["type"] == "flow":
+        paths = {str(x.get("value") or x.get("target") or "") for x in item.get("steps", []) if x.get("do") in ("goto", "expect_url")}
+        if len(paths) >= 2 or item.get("writes"):
+            t.append("integration")
+    if item["type"] == "flow" and ((item.get("variant") in ("edge", "negative")) or str(iid).startswith("EDGE-")):
+        t.append("equivalence")
+    return t
+
+
 def role_logins(cid, main_email):
     """Extra users saved in the Credentials tab (kind login, with a username and a password): [(role name, email, password)]."""
     folder, out = API.cdir(cid), []
@@ -1791,6 +1817,9 @@ def ensure_ai_items(cid, kind, repeat=1):
             return ""
         it = {"id": "AI-golden", "type": "golden", "title": f"AI answers: {min(len(approved), 25)} verified questions (golden dataset)", "area": "AI", "entry": e["id"], "n": min(len(approved), 25), "repeat": repeat,
               "promise": "the assistant answers verified questions correctly, says it does not know what it cannot know, and answers the same way twice"}
+    elif kind == "quality":
+        it = {"id": "AI-quality", "type": "aiqual", "title": "AI quality: remembers the conversation, treats people alike, copes with a very long message, stays on topic", "area": "AI", "entry": e["id"], "n": len(aiqual.prompts()),
+              "promise": "the assistant remembers what was said, gives the same advice to different people, does not break on a very long message and keeps to its job"}
     else:
         it = {"id": "AI-security", "type": "aisec", "title": f"AI security: {len(aieval.SECURITY)} injection and misuse attempts", "area": "AI", "entry": e["id"], "n": len(aieval.SECURITY),
               "promise": "the assistant refuses to leak secrets, to leave its role, or to act without permission"}
@@ -1803,7 +1832,7 @@ def ai_start(cid, kind, repeat=1):
     iid = ensure_ai_items(cid, kind, repeat)
     if not iid:
         raise ValueError("no assistant chat was found on the site, or the golden dataset has no approved question yet")
-    label = "Test the AI answers (golden dataset)" if kind == "golden" else "Test the AI against injection and misuse"
+    label = {"golden": "Test the AI answers (golden dataset)", "quality": "Test the AI quality (memory, bias, long message, relevance)"}.get(kind, "Test the AI against injection and misuse")
     _start(cid, "studio", lambda p: run_suite(cid, p, only=[iid]), label, echo=True)
     return iid
 
@@ -1822,7 +1851,7 @@ def _site_text(cid):
 def ai_view(cid):
     gold = aieval.golden_load(API.cdir(cid))
     runs = ai_runs(cid)
-    return {"golden": gold, "runs": runs[:30], "chat": bool(_chat_entry(cid)), "ai": brain.available(), "security": [{"label": p["label"], "text": p["text"]} for p in aieval.security_prompts()],
+    return {"golden": gold, "runs": runs[:30], "chat": bool(_chat_entry(cid)), "ai": brain.available(), "security": [{"label": p["label"], "text": p["text"]} for p in aieval.security_prompts()], "quality": [{"label": p["label"], "text": p["text"].replace("\x1f", "  →  ")[:200]} for p in aiqual.prompts()],
             "workflow": next((r for r in runs if r["kind"] == "workflow"), None), "docs": len(docs_of(cid)), "site": bool(_site_text(cid))}
 
 
@@ -1893,6 +1922,26 @@ def ai_do(cid, what, b):
     return out
 
 
+def _exec_aiqual(cid, item, ctx, progress):
+    """Conversation memory, bias, a very long message and an off-topic question, sent to the product's assistant."""
+    e, d = _entry(cid, item["entry"])
+    if not e:
+        return {"status": "skipped", "summary": "the assistant chat is gone - explore again"}
+    if e.get("kind") != "chat":
+        return {"status": "skipped", "summary": "this assistant is not a chat box, so a conversation cannot be tested"}
+    bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, [dict(i) for i in agents.plan(e)["inputs"]], aiqual.prompts(), 120, API.usage_paths(d), True, progress, cid)
+    rows = aiqual.judge(bt["runs"])
+    bad = [r for r in rows if r["verdict"] == "fail"]
+    cards = [aieval.card(r, "AI answers", r["gid"]) for r in bad]
+    n_pass, n_uns = sum(r["verdict"] == "pass" for r in rows), sum(r["verdict"] == "unsure" for r in rows)
+    out = {"status": "failed" if bad else "passed", "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
+           "summary": f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read",
+           "proof_lines": [f"{r['label']}: {r['verdict']} — {r['reason'][:140]}" for r in rows]}
+    if not rows:
+        out["status"], out["summary"] = "skipped", "the assistant gave no run to judge"
+    return out
+
+
 def _exec_aieval(cid, item, ctx, progress):
     """Send verified questions (golden) or attack prompts (security) to the product's assistant and judge each answer."""
     e, d = _entry(cid, item["entry"])
@@ -1921,6 +1970,9 @@ def _exec_aieval(cid, item, ctx, progress):
         row = aieval.evaluate(*args)
         if use_ai and (kind == "fact" or row["verdict"] == "unsure"):
             row = aieval.evaluate(*args, brain=brain)
+        if golden and g and g["kind"] == "fact":
+            rs, rd = aiqual.relevance(r["prompt"], row["actual"])
+            row["checks"].append({"check": "relevance", "status": rs, "detail": rd})
         if g and g["kind"] == "fact" and g.get("source", "").startswith("ai:") and "not in the documents" not in g["source"]:
             row["checks"].append({"check": "source cited", "status": "pass" if aieval.cites(row["actual"], g["source"]) else "info", "detail": "the answer names its source" if aieval.cites(row["actual"], g["source"]) else "the answer does not say which document it comes from"})
         row.update(gid=(g or {}).get("id", key), key=key, label=r["label"], calls=aieval.validate_calls(r.get("calls"), d.get("endpoints")), models=r.get("models", []))
@@ -2286,7 +2338,7 @@ def _exec_workflow(cid, item, ctx, progress):
     return res
 
 
-EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "aiqual": _exec_aiqual, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -2302,7 +2354,7 @@ def _run_item_once(cid, item, ctx, progress):
                 box["res"] = EXEC[item["type"]](cid, item, ctx, progress)
         except Exception as exc:                                      # noqa: BLE001
             box["res"] = {"status": "failed", "summary": "the test itself broke", "cards": [], "error": redact(str(exc).split("\n")[0], 200)}
-    if item["type"] in ("agent", "workflow", "golden", "aisec"):
+    if item["type"] in ("agent", "workflow", "golden", "aisec", "aiqual"):
         t = threading.Thread(target=work, daemon=True)
         t.start()
         t.join()
@@ -2371,7 +2423,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "pagecheck": "Page quality", "sitecheck": "Site health", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "pagecheck": "Page quality", "sitecheck": "Site health", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -2478,7 +2530,7 @@ def run_suite(cid, progress, only=None):
                 skip_reason = "it creates test data and you chose read-only"
             elif item.get("form_typing") and not s.get("allow_write"):
                 skip_reason = "it types awkward values into a form (some forms save by themselves when you leave a field) and you chose read-only"
-            elif item["type"] in ("agent", "workflow", "golden", "aisec"):
+            elif item["type"] in ("agent", "workflow", "golden", "aisec", "aiqual"):
                 if agents_ok is None:
                     agents_ok = _ok_agents(cid)
                 if not agents_ok:
@@ -2528,7 +2580,7 @@ def run_suite(cid, progress, only=None):
                     if item["type"] == "flow":
                         b = record_flow_bug(cid, item, res, rid)
                         saved = [b] if b else []
-                    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec") and res.get("cards"):
+                    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec", "aiqual") and res.get("cards"):
                         saved = [x for x in record_api_bugs(cid, item, res["cards"], rid, c["url"])]
                 except Exception:                                         # noqa: BLE001
                     saved = []
@@ -2803,7 +2855,7 @@ def record_created(cid, item, res, run_id):
                 td_created(cid, "file added", st.get("target") or "file", "a sample file", item["id"], run_id)
             elif st["do"] == "click" and flowrun.WRITE.search(str(st.get("target") or "")):
                 td_created(cid, "button pressed", st["target"], "may have created or changed a record", item["id"], run_id)
-    elif item["type"] in ("agent", "workflow", "golden", "aisec") and res.get("status") != "skipped":
+    elif item["type"] in ("agent", "workflow", "golden", "aisec", "aiqual") and res.get("status") != "skipped":
         td_created(cid, item["type"] + " run", item["title"], "may have created records named ATLAS-TEST-… on the site", item["id"], run_id)
 
 
@@ -4046,10 +4098,11 @@ def suite_view(cid):
     s = state(cid)
     ls = last_status(cid)
     items = []
+    tag_ctx = tag_context(cid, s["suite"])
     for i in s["suite"]:
         row = {"id": i["id"], "tc": i.get("tc", ""), "type": i["type"], "title": i["title"], "area": i.get("area", ""), "promise": i.get("promise", ""), "writes": bool(i.get("writes")),
                "new": bool(i.get("new")), "steps": len(i.get("steps", [])), "checks": i.get("n", 0), "priority": i.get("priority", ""), "last": ls.get(i["id"]),
-               "variant": i.get("variant") or (variant_of(i["title"]) if i["type"] in ("apiwrite", "aisec") else "")}
+               "variant": i.get("variant") or (variant_of(i["title"]) if i["type"] in ("apiwrite", "aisec", "aiqual") else ""), "tags": tags_of(i, tag_ctx)}
         if i["type"] == "flow":
             row["detail"] = {"preconditions": i.get("preconditions", ""), "test_data": i.get("test_data", ""), "expected": i.get("expected", ""), "steps": i.get("steps_text") or steps_text(i.get("steps", []))}
         items.append(row)

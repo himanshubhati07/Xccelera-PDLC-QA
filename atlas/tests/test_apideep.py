@@ -104,3 +104,37 @@ def test_a_big_valid_json_reply_is_not_called_broken():
     r = core.Http(f"http://127.0.0.1:{srv.server_port}").call("GET", "/x")
     srv.shutdown()
     assert len(big) > 2_000_000 and r["json"] is not None and not r["truncated"]
+
+
+def test_the_small_crowd_check_fails_a_server_that_crashes_or_is_slow_and_passes_a_good_one():
+    import time as _t
+
+    class H(http.server.BaseHTTPRequestHandler):
+        mode = "good"
+        hits = 0
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self._j(200, {"access_token": "t"})
+
+        def _j(self, code, obj):
+            self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(json.dumps(obj).encode())
+
+        def do_GET(self):
+            H.hits += 1
+            if H.mode == "crash" and H.hits % 3 == 0:
+                return self._j(500, {"e": 1})
+            self._j(200, {"ok": 1})
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = {"tab": "T", "feature": "F", "priority": "P3", "type": "x", "title": "t", "skip": "", "id": "L", "check": "LOAD", "endpoint": "GET /api/x", "path": "/api/x"}
+    url = f"http://127.0.0.1:{srv.server_port}"
+    assert testgen.run_cases(url, SPEC, "a", "b", [base], {}, lambda m: None)[0]["status"] == "passed"
+    H.mode = "crash"
+    res = testgen.run_cases(url, SPEC, "a", "b", [base], {}, lambda m: None)[0]
+    srv.shutdown()
+    assert res["status"] == "failed" and "failed" in res["detail"]

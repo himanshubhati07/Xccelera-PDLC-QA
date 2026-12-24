@@ -148,6 +148,22 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
     try:
         if k == "chat":
             box = find_box(page, entry["box"])
+            parts = prompt.split("\x1f")                                   # a conversation: send the earlier messages first and let each answer arrive
+            for early in parts[:-1]:
+                box.click(timeout=8000)
+                box.fill(early)
+                if entry["trigger"]["mode"] == "button" and entry["trigger"]["text"]:
+                    button(page, entry["trigger"]["text"]).click(timeout=8000)
+                else:
+                    box.press("Enter")
+                page.wait_for_timeout(1500)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=20000)
+                except Exception:                                          # noqa: BLE001
+                    pass
+                page.wait_for_timeout(2500)
+            prompt = parts[-1]
+            state["sent"] = time.time()
             box.click(timeout=8000)
             box.fill(prompt)
             if entry["trigger"]["mode"] == "button" and entry["trigger"]["text"]:

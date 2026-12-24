@@ -26,6 +26,7 @@ PUBLIC = re.compile(r"/(health|healthz|readyz|livez|ready|live|ping|version|open
 PAGED = {"limit", "page", "page_size", "per_page", "offset", "size"}
 SLOW_MS = 3000
 
+LOAD_SLOW_MS, LOAD_CALLS, LOAD_PARALLEL = 6000, 12, 4
 CHECKS = {
     "AUTH": ("P1", "Security", "Refuses a visitor who is not signed in",
              "Without logging in, asking for this data must be refused. If it answers 200, anybody on the internet can read it."),
@@ -44,6 +45,8 @@ CHECKS = {
              "limit=0, a huge limit and a negative page must never crash the server (5xx), and a huge limit must not take more than 9 seconds."),
     "NOTFOUND": ("P2", "Validation", "Answers a clean 'not found' for an id that does not exist",
                  "Asking for an id that does not exist must give a 4xx error: never a crash (5xx), never data, and the error must not show internal details."),
+    "LOAD": ("P3", "Performance", "Copes with a small crowd: 12 calls, 4 at the same time",
+             f"Twelve read calls, four at a time, must not crash the server (5xx), drop a call, or take more than {LOAD_SLOW_MS // 1000} seconds for the slowest ones (95th percentile). This is a light check, not a full load test."),
     "BADQ": ("P2", "Security", "Ignores junk in the address without breaking or echoing it",
              "Extra odd query values (script tags, a null character) must not crash the server and a page reply must not repeat the script back."),
 }
@@ -98,6 +101,7 @@ def make_cases(tabs):
                     later.append("NOTFOUND")
                 if not (PUBLIC.search(e["path"]) or AUTHFLOW.search(e["path"])):
                     later.append("BADQ")
+                    later.append("LOAD")
                 if PUBLIC.search(e["path"]) or (AUTHFLOW.search(e["path"]) and not AUTHFLOW_PROTECTED.search(e["path"])):
                     kinds.remove("AUTH")                     # health probes are meant to answer without a login
                 for k in kinds:
@@ -121,6 +125,7 @@ def _steps(kind, path):
          "BAD": ["Sign in.", f"Send GET {path} with limit=-1 added.", "Look at the status code."],
          "PAGE": ["Sign in.", f"Send GET {path} with limit=0, then limit=100000, then page=-1.", "Look at the status codes and the time."],
          "NOTFOUND": ["Sign in.", f"Send GET {unknown_id_path(path) or path} (an id that does not exist).", "Look at the status code and the reply."],
+         "LOAD": ["Sign in.", f"Send GET {path} twelve times, four at the same moment.", "Look at the status codes and how long the slowest calls took."],
          "BADQ": ["Sign in.", f"Send GET {path} with odd extra values added (a script tag and a null character).", "Look at the status code and whether the reply repeats the script."]}
     return s.get(kind, ["Sign in.", f"Send GET {path}.", "Look at the status code, the time and the reply."])
 
@@ -201,6 +206,16 @@ def _check(c, anon, auth, cache, shapes):
                f"the error shows internal details ('{redact(leak.group(0), 30)}')" if leak else
                f"HTTP {r['status']} for an id that does not exist" if not ok else f"HTTP {r['status']}: a clean error")
         return _res(r, ok or (200 <= r["status"] < 300 and not data), why)
+    if kind == "LOAD":
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(LOAD_PARALLEL) as ex:
+            rs = list(ex.map(lambda _: auth.call("GET", path), range(LOAD_CALLS)))
+        ms = sorted(x["ms"] for x in rs)
+        p95 = ms[min(len(ms) - 1, int(len(ms) * 0.95))]
+        crashed = [x for x in rs if x["status"] >= 500 or x["status"] == 0]
+        worst = max(rs, key=lambda x: x["ms"])
+        ok = not crashed and p95 <= LOAD_SLOW_MS
+        return _res(worst, ok, f"{len(crashed)} of {LOAD_CALLS} calls failed (HTTP {crashed[0]['status']})" if crashed else f"the slowest calls took {p95} ms (limit {LOAD_SLOW_MS} ms)" if not ok else f"all {LOAD_CALLS} calls answered, 95% within {p95} ms")
     if kind == "BADQ":
         sep = "&" if "?" in path else "?"
         r = auth.call("GET", f"{path}{sep}{JUNK_Q}")

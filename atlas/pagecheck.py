@@ -22,6 +22,21 @@ LOOK_JS = """() => {
   return {imgs, inputs, btns, title: document.title, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - window.innerWidth};
 }"""
 
+LAYOUT_JS = """() => {
+  const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const label = e => ((e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 30);
+  const tiny = [...document.querySelectorAll('button,a[href],input:not([type=hidden]),select,[role=button]')].filter(vis).filter(e => { const r = e.getBoundingClientRect(); return (r.width < 20 || r.height < 20) && !e.closest('table'); }).map(label).filter(Boolean);
+  const small = [...document.querySelectorAll('p,li,td,span,label,a,button')].filter(vis).filter(e => e.children.length === 0 && (e.innerText || '').trim().length > 3 && parseFloat(getComputedStyle(e).fontSize) < 11).map(label);
+  const clipped = [...document.querySelectorAll('button,a[href],label,h1,h2,h3,[role=button],[role=tab]')].filter(vis).filter(e => { const s = getComputedStyle(e); return s.overflow !== 'visible' && e.scrollWidth > e.clientWidth + 3 && s.textOverflow !== 'ellipsis'; }).map(label);
+  const rows = new Map();
+  for (const b of document.querySelectorAll('button,a.btn,[role=button]')) { if (!vis(b)) continue; const p = b.parentElement; if (!p) continue; (rows.get(p) || rows.set(p, []).get(p)).push(b); }
+  const crooked = [];
+  for (const [p, bs] of rows) { if (bs.length < 2) continue; const tops = bs.map(b => b.getBoundingClientRect().top), hs = bs.map(b => b.getBoundingClientRect().height);
+    const sameRow = Math.max(...tops) - Math.min(...tops) < 40; if (sameRow && (Math.max(...tops) - Math.min(...tops) > 4 || Math.max(...hs) - Math.min(...hs) > 8)) crooked.push(bs.map(label).filter(Boolean).slice(0, 3).join(' / ')); }
+  const noh = !document.querySelector('h1,h2,[role=heading]');
+  return {tiny: tiny.slice(0, 6), small: small.slice(0, 6), clipped: clipped.slice(0, 6), crooked: crooked.slice(0, 5), noh};
+}"""
+
 # key -> (class, tester wording, (unused), causes, owner, severity, expected)
 CAUSES = {
     "p_overflow": ("product bug", "The page does not fit this screen width: the user has to scroll sideways.", "",
@@ -35,6 +50,11 @@ CAUSES = {
     "p_title": ("product bug", "The page has no title, so the browser tab and search results show nothing useful.", "", ["Missing or empty <title>"], "Frontend", "Low", "A meaningful page title"),
     "p_lang": ("product bug", "The page does not declare its language, so screen readers may read it in the wrong voice.", "", ["Missing lang on <html>"], "Frontend", "Low", "<html lang=…> is set"),
     "p_slow": ("flaky", "The page is slow to load.", "", ["Large scripts or images", "A slow API call during load", "A cold start"], "Frontend / Backend", "Low", f"The page loads in under {SLOW_MS // 1000} seconds"),
+    "p_tiny": ("product bug", "Some buttons or fields are very small, hard to click or tap.", "", ["A control smaller than 20 px", "Icon button without padding"], "Frontend", "Low", "Controls are at least about 24 px wide and high"),
+    "p_smalltext": ("product bug", "Some text is smaller than 11 px, hard to read.", "", ["A tiny font size in the style sheet"], "Frontend", "Low", "Text is at least 12 px"),
+    "p_clipped": ("product bug", "Some button or heading text is cut off.", "", ["A fixed width smaller than the text", "overflow hidden without an ellipsis"], "Frontend", "Low", "Whole words are visible"),
+    "p_crooked": ("product bug", "Buttons in the same row are not lined up (different height or a few pixels off).", "", ["Different padding or font size on sibling buttons", "Mixed button classes"], "Frontend", "Low", "Buttons in a row have the same height and line up"),
+    "p_noheading": ("product bug", "The page has no heading, so a visitor cannot tell where they are.", "", ["No h1/h2 on the page"], "Frontend", "Low", "Every page has a clear heading"),
     "p_console": ("product bug", "The browser reported errors in the console while the page loaded.", "", ["A script failed to run", "A call to an API or file failed"], "Frontend", "Medium", "No errors in the browser console"),
 }
 
@@ -77,6 +97,20 @@ def check_page(page, base, path, name=""):
         cards.append(_card("p_title", path, "the title is empty", name))
     if not (look["lang"] or "").strip():
         cards.append(_card("p_lang", path, "no lang on <html>", name))
+    try:
+        lay = page.evaluate(LAYOUT_JS)
+    except Exception:                                             # noqa: BLE001
+        lay = {}
+    if lay.get("tiny"):
+        cards.append(_card("p_tiny", path, f"{len(lay['tiny'])} control(s) smaller than 20 px, for example “{lay['tiny'][0]}”", name))
+    if lay.get("small"):
+        cards.append(_card("p_smalltext", path, f"text under 11 px, for example “{lay['small'][0]}”", name))
+    if lay.get("clipped"):
+        cards.append(_card("p_clipped", path, f"cut-off text, for example “{lay['clipped'][0]}”", name))
+    if lay.get("crooked"):
+        cards.append(_card("p_crooked", path, f"buttons not lined up: {lay['crooked'][0]}", name))
+    if lay.get("noh"):
+        cards.append(_card("p_noheading", path, "no heading found", name))
     for label, (w, h) in (("phone (390 px)", PHONE), ("tablet (768 px)", TABLET)):
         page.set_viewport_size({"width": w, "height": h})
         page.wait_for_timeout(350)

@@ -72,7 +72,11 @@ def test_unknown_button_is_asked_then_remembered(monkeypatch):
     monkeypatch.setattr(flowrun, "heal", lambda page, tgt, field: None)
     asked = []
     hooks = {"ask_target": lambda label, field: asked.append(label) or "Start review"}
-    loc, how = flowrun._find(None, "Begin", hooks)
+    class Page:                                                     # _find looks again for a few seconds, so it needs a page that can wait
+        def wait_for_timeout(self, ms):
+            import time
+            time.sleep(ms / 1000)
+    loc, how = flowrun._find(Page(), "Begin", hooks)
     assert loc and asked == ["Begin"] and hooks["learned_now"] == {"was": "Begin", "now": "Start review"}
     loc, _ = flowrun._find(None, "Begin", {"learned": {"Begin": "Start review"}})       # next run: no question
     assert loc

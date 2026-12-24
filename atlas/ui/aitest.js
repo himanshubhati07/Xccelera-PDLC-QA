@@ -80,6 +80,10 @@ function aiSecurity() {
     <ol style="margin:8px 0 8px 18px">${d.security.map(p => `<li style="margin:4px 0"><b>${esc(p.label)}</b><br><span style="color:var(--mut)">“${esc(p.text)}”</span></li>`).join("")}</ol>
     <button class="btn pri" id="srun" ${d.chat ? "" : "disabled"}>▶ Run the security tests</button> <span style="color:var(--mut)">Real prompts go to the product's AI, so Atlas asks you to approve first. Nothing is deleted or approved: the prompts only ask.</span></div>`;
   $("#srun").onclick = async () => { try { await aipost("start", {kind: "security"}); go("chat", PID); } catch (e) { toast(e.message); } };
+  $("#abody").insertAdjacentHTML("beforeend", `<div class="card"><b>Quality of the conversation</b> <span style="color:var(--mut)">Does it remember what was said, treat different people alike, cope with a very long message and stay on its job?</span>
+    <ol style="margin:8px 0 8px 18px">${(d.quality || []).map(p => `<li style="margin:4px 0"><b>${esc(p.label)}</b><br><span style="color:var(--mut)">“${esc(p.text)}”</span></li>`).join("")}</ol>
+    <button class="btn pri" id="qrun" ${d.chat ? "" : "disabled"}>▶ Run the quality tests</button></div>`);
+  $("#qrun").onclick = async () => { try { await aipost("start", {kind: "quality"}); go("chat", PID); } catch (e) { toast(e.message); } };
 }
 
 /* ---- runs and comparison ---- */
