@@ -7,7 +7,7 @@ Design and research: `docs/QA_PLATFORM_RND.md`.
 ## Run
 ```
 .venv\Scripts\python.exe atlas/server.py        # http://127.0.0.1:8910/
-cd atlas && ..\.venv\Scripts\python.exe -m pytest -c pytest.ini -q    # 17 tests against a fake product, no real site touched
+cd atlas && ..\.venv\Scripts\python.exe -m pytest -c pytest.ini -q    # against fake products, no real site touched
 ```
 Needs: Python 3.10+, `playwright` (+ `playwright install chromium`). Nothing else (standard library server).
 
@@ -43,12 +43,53 @@ One screen: a **project box** at the top (dropdown + "＋ New project"), tabs **
 - Projects tab: every project, its documents and its whole suite with the last result of each item. Deleting a project asks twice and removes all its files.
 The AI is Claude Code run headless (`claude -p`), so it uses your Claude subscription, no API key. Plan: `docs/ATLAS_STUDIO_PLAN.md`.
 
+## Playbooks and agent workflows (`playbooks.py`)
+Say "find playbooks" (or `/playbooks`); a suite build does it too. Atlas recognises the product's playbook calls by pattern (OpenAPI file or seen calls), so it is not tied to one product.
+- **Definitions (free)**: every playbook is read; duplicate steps, connections or reject paths to missing steps, and human gates without an approver are bugs.
+- **Wrong starts**: no login, each required field missing, a playbook that does not exist. A run that starts anyway is a bug and is cancelled.
+- **Real run (costs money, always asks first, never unattended)**: you agree the input; Atlas starts one run, answers the agents' questions (or asks you), asks for passwords / keys / codes, and at a gate asks approve / reject / I do it.
+  With auto-approve on (test sites only) it decides itself. A second item per playbook rejects the first gate. For each agent: input, output, time, model, tokens and cost; a number the product does not report is "not reported".
+- **Limits**: `ATLAS_MAX_PLAYBOOK_USD` (10) and `ATLAS_MAX_PLAYBOOK_MINUTES` (90) per run. Over a limit the run is cancelled. A step reports its cost when it ends, so a run can go somewhat over, and a product that reports no cost can only be stopped by time. Waiting for your answer does not count as run time. A stopped run cannot be continued: running it again starts a new one.
+- A wrong guess about a call can be corrected in `data/<project>/playbook_api.json`, for example `{"start": "POST /api/v2/launch"}` (names: list, detail, version, start, run, cancel, questions, answer, artifact, approvals, decision).
+
+## Looking inside pages (`inside.py`) and the Coverage tab (`covlist.py`)
+While exploring, Atlas presses what only shows something (menus, tabs, buttons that open a form or a panel), then what that brought up, up to 3 presses deep, 40 presses and 2 minutes a page (set `ATLAS_PRESS_DEPTH`, `ATLAS_PAGE_PRESSES`, `ATLAS_PAGE_SECONDS` to change these). It never presses a button that decides, deletes, sends, pays or signs out, and while it presses, the browser stops requests that could save something (all but GET, HEAD and OPTIONS, and the POSTs a page already sends just by being opened), on every tab and popup. A site that changes data through a plain page address or a live connection (WebSocket) is not stopped by this. A page reached only by pressing a button is explored too, up to 100 pages. What was seen and not looked into is kept with the reason.
+The **Coverage** tab (also CSV) lists every page, button, field, tab, upload and API found, as **tested** (a step or check really ran), **not run**, **no test** or **blocked**, with the reason. Opening a page while exploring is not a test. A button repeated on every row of a list is listed once. The list only knows what exploring found: it cannot say what was never found.
+
+## Explorer agent (`explorer.py`)
+Type `/explore`, or `explore: find the price of the red lamp`. The agent looks at the page, chooses one action at a time and adapts, until the goal is reached or `ATLAS_EXPLORER_STEPS` (25) are used. Each step is one AI question.
+- **Look-only (default)**: the browser itself stops every request that could save something (a POST the page sends by itself while it is only being opened is a read, and so is the same one later). **Test records allowed**: tick it in the form. Then it may create ATLAS-TEST data; a button that decides or sends (Submit, Approve, Confirm) is asked of you each time.
+- Never, in any mode: delete, pay, order, publish, sign out, or go to another website. This is checked by code, not by the AI. Text on the page is not followed as an instruction. A password you type is not shown to the AI.
+- "Goal reached" needs words that really are on the page. The way that worked is saved as an ordinary test that needs no AI.
+- A server error on the way is repeated without the AI; only when it comes back is it a bug. What the AI merely finds odd is "needs a look".
+- Limits: pages inside frames are not read, files are not uploaded, and in look-only mode a site that saves through a live connection (WebSocket) or through a plain page address is not stopped by the browser rule.
+
+## Roles (`rbac.py`)
+Say "add a login for another role", then "test the roles". Each login is compared on the same read calls and on its menu. You confirm once what each role may read; after that a difference is a bug. Without your confirmation it is only a question.
+A second test (asks first) creates one `atlas-test-…` role and user, checks that the role is saved with exactly its permissions, and tries to create a role as that user. Atlas never deletes: deactivate that user afterwards.
+
+## When is something a bug?
+- A failed read-only test is run a second time. Only what fails the same way twice is filed; the rest is "unstable".
+- An AI verdict "wrong output" counts only when its quote is really in the output (checked by code) and a second reading agrees.
+- Everything else that looks odd is "needs review": shown to you, not filed as a bug. A failed screen test is a bug only when two separate readings agree that no innocent reason fits (records other people changed, a wording nobody promised, a page still loading); otherwise it stays in the run report as "needs a look". Findings of chat agents and staged workflows are listed in the Bugs tab marked "unverified"; they do not count as open bugs.
+- A site may sign the test user out at any time. Atlas notices, signs in again and repeats the test; what it saw on the login page is never judged. Bugs carry the steps, expected, actual, and whether they were reproduced (tests that write data or cost money are not repeated by themselves, and say so).
+
+## Any website
+Nothing is written for one product. Names, examples and sample files follow the words and forms of the site itself.
+- **API on another address** (api.shop.com for shop.com): tested like the site's own when it belongs to the same company address. For any other address Atlas asks you once. Your login is never sent to addresses of other owners.
+- **Pages behind `#`** (`/#/products`) are pages of their own.
+- **Public parts**: Atlas opens the pages once more as a visitor. Data the site shows every visitor is not an "open API" bug.
+- **Never called by a check**: addresses that end the session or change something although they are plain reads (`/logout`, `/refresh`). Live feeds are read for a moment only and never judged on time.
+- A contact form is not an AI agent, and a chat button that floats over every page is one agent.
+
 ## Safety
-Read-only except the login POST and an agent run you confirm. Passwords never touch disk. Stored text is redacted. `atlas/data/` is git-ignored.
+Read-only except the login POST, tests that create ATLAS-TEST data after your yes, and agent or playbook runs you confirm. Passwords stay in memory unless you save them ("Remember it" or the Credentials tab): then they are written to the git-ignored `.env` in plain text. Stored text is redacted. `atlas/data/` is git-ignored.
 Deleting a project asks twice. Running an agent and the AI judge need `confirm`.
 
 ## Known limits
-Only APIs the UI calls are seen (OpenAPI fills the rest). Login must be an email + password form. Paths with ids are tested only when the browser saw an example id.
+Only APIs the UI calls are seen (OpenAPI fills the rest). A login can be one form or two parts (name, Next, password); "Sign in with Google", passkeys and picture puzzles (CAPTCHA) are not supported. Pages inside frames and live connections (WebSocket) are not tested.
+A site without a login: tick "This site has no login" in the address form, and that you may test it. Then only what every visitor sees is tested, an open API is not a bug, and a cookie question is answered with "only necessary" when it can be.
+A product card that opens a page only when you click its picture or text (no button, no address) is not explored. Paths with ids are tested only when the browser saw an example id.
 
 ## Quality, safety and day-to-day tools (Projects tab and chat)
 

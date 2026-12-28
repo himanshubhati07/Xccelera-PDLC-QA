@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core import redact
+from core import go, redact
 import driver
 
 MAX_PAGES = 10
@@ -19,6 +19,7 @@ PHONE = (390, 800)
 DESKTOP = (1366, 800)
 UNSAFE_LINK = re.compile(r"log-?\s?out|sign-?\s?out|delete|remove|unsubscribe|cancel|logout|revoke|reset|pay|checkout|purchase|buy|download", re.I)
 # Sites that refuse robots: a refusal is not a broken link.
+LATE_MS = 4000                      # how long a page may take to finish drawing before something counts as missing
 REFUSES_ROBOTS = (401, 403, 405, 406, 429, 451, 999)
 
 CAUSES = {
@@ -99,11 +100,14 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
     cards, count = [], 0
     page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
     try:
-        page.goto(base + path, wait_until="load", timeout=30000)
+        go(page, base + path, wait_until="load", timeout=30000)
     except Exception as exc:                                           # noqa: BLE001
         raise RuntimeError(f"could not open {path}: {redact(str(exc).splitlines()[0], 120)}")
     page.wait_for_timeout(700)
     look = page.evaluate(LOOK_JS)
+    if look["broken"] or look["h1"] != 1 or len(look["desc"].strip()) < 20 or not look["view"] or look["mails"]:       # a page that draws itself late is not a page without a heading
+        page.wait_for_timeout(LATE_MS)
+        look = page.evaluate(LOOK_JS)
     if look["broken"]:
         cards.append(_card("s_img", path, f"{len(look['broken'])} picture(s) did not load, for example {look['broken'][0]}", name))
     if look["h1"] == 0:
@@ -149,8 +153,8 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
     return cards, count
 
 
-def run(page, base, screens, progress=lambda m: None):
-    """Check up to MAX_PAGES pages. Returns (cards, per_page_rows)."""
+def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
+    """Check up to MAX_PAGES pages. Returns (cards, per_page_rows). signed_out() tells whether the site ended the session (and signs in again): what was seen then is not judged, the page is opened again."""
     todo, seen_paths = [], set()
     for s in screens:                       # a menu-driven site shows many screens on one address: open each address once
         key = (s.get("path") or "") + (s.get("route") or "")
@@ -162,7 +166,15 @@ def run(page, base, screens, progress=lambda m: None):
     for i, s in enumerate(todo):
         progress(f"{i + 1}/{len(todo)} {s['path']}")
         try:
-            c, n = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""), seen_int, seen_ext, i == 0)
+            try:
+                c, n = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""), seen_int, seen_ext, i == 0)
+                again = bool(c) and signed_out()
+            except RuntimeError:
+                again = signed_out()
+                if not again:
+                    raise
+            if again:
+                c, n = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""), seen_int, seen_ext, i == 0)
             rows.append({"path": s["path"], "links": n, "findings": len(c)})
             cards += c
         except RuntimeError as exc:

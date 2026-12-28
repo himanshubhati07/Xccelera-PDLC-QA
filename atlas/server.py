@@ -17,9 +17,9 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
-import modelcfg, brain
-import agentrun, agents, aieval, discover, explain, judge, schedule, studio, testgen   # noqa: E402,E401
-from core import DATA, ROOT, Progress, creds_from_env, load_json, read_env_file, redact, save_json, slug   # noqa: E402
+import brain, covlist, modelcfg                          # noqa: E402,E401
+import agentrun, agents, aieval, apiagent, apidoc, discover, explain, judge, schedule, studio, testgen, vault   # noqa: E402,E401
+from core import DATA, NO_LOGIN, ROOT, SITE, Progress, creds_from_env, host_of, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
 PORT = 8910
 MAX_UPLOAD = 400 * 1024 * 1024                   # drawings and BOQ files can be large
@@ -33,17 +33,32 @@ def conns():
 
 
 def conn(cid):
-    return next((c for c in conns() if c["id"] == cid), None)
+    c = next((c for c in conns() if c["id"] == cid), None)
+    if c and c.get("url"):
+        SITE[host_of(c["url"])] = {"hosts": set(c.get("api_hosts") or []), "start": c.get("start") or ""}
+    return c
 
 
 def creds(c):
     """Memory first (typed in the UI), then <cred_prefix>_ADMIN_EMAIL/PASSWORD from .env or the environment."""
+    if c.get("auth") == "none":                                              # a public site: there is nothing to sign in to
+        return NO_LOGIN, NO_LOGIN
     if PASSWORDS.get(c["id"]):
         return c.get("email", ""), PASSWORDS[c["id"]]
     if c.get("cred_prefix"):
         e, p = creds_from_env(c["cred_prefix"])
-        return e or c.get("email", ""), p
-    return c.get("email", ""), ""
+        if p:
+            return e or c.get("email", ""), p
+    return saved_login(c) or (c.get("email", ""), "")
+
+
+def saved_login(c):
+    """The main login from the Credentials tab: the one with the project's own email, else the one named Admin / Main / Test login, else the only one. Never a guess between several."""
+    folder = DATA / c["id"]
+    have = [e for e in vault.listing(c["id"], folder) if e["kind"] == "login" and e["username"] and e["has_secret"]] if folder.is_dir() else []
+    mail = (c.get("email") or "").strip().lower()
+    hit = [e for e in have if e["username"].strip().lower() == mail] if mail else ([e for e in have if re.search(r"\b(admin|administrator|main|test login)\b", e["label"], re.I)] or have)
+    return (hit[0]["username"].strip(), vault.secret_of(c["id"], folder, hit[0]["id"])) if len(hit) == 1 else None
 
 
 class ProjectDeleted(RuntimeError):
@@ -112,21 +127,69 @@ def _studio_api():
                            job_state=lambda cid: (JOBS.get(cid) or {}).get("state"))
 
 
+def move_to_real_address(c):
+    """shop.com that forwards to www.shop.com (or http to https) IS www.shop.com: without this every link of the site would look like a link to another site."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(c["url"], headers={"User-Agent": "Mozilla/5.0 (QA-Atlas)", "Accept": "text/html"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            to = urlparse(r.geturl())
+    except (OSError, ValueError):
+        return
+    was = urlparse(c["url"])
+    if was.path.strip("/"):                                                   # a site that lives under /app: links already carry the /app, so the address is the host and /app is where it starts
+        c["start"], c["url"] = was.path.rstrip("/") + (f"?{was.query}" if was.query else ""), f"{was.scheme}://{was.netloc}"
+        was = urlparse(c["url"])
+        save_conn(c)
+    bare = lambda h: h.lower().removeprefix("www.")                          # noqa: E731
+    if (to.scheme, to.netloc) != (was.scheme, was.netloc) and bare(to.netloc) == bare(was.netloc) and not (was.scheme == "https" and to.scheme == "http"):
+        old, c["url"] = c["url"], f"{to.scheme}://{to.netloc}{was.path}".rstrip("/")
+        for e in c.get("envs") or []:
+            if e.get("url") == old:
+                e["url"] = c["url"]
+        save_conn(c)
+
+
+def keep_old_ids(cid):
+    """Before a new map replaces the old one, note the id of every API test the old one gave."""
+    old = load_json(cdir(cid) / "discovery.json", None)
+    if not old:
+        return
+    tabs = atlas_mod.build(old["endpoints"], old["screens"], load_json(cdir(cid) / "overrides.json", {}))
+    testgen.make_cases(tabs, public=old.get("public"), keep=cdir(cid))
+    every = [e for t in tabs for f in t["features"] for e in f["endpoints"] if apiagent.testable(e) == ""]
+    docs = [apidoc.as_write_endpoint(e) for i in load_json(cdir(cid) / "studio.json", {}).get("suite", []) for e in i.get("doc_endpoints", [])]
+    apiagent.make_cases(every + docs, keep=cdir(cid))
+
+
 def do_discover(c, show=False, deep=False):
     def fn(progress):
         email, pw = creds(c)
         if not email or not pw:
             raise RuntimeError("no login for this connection - add an email and password (or a .env prefix)")
+        move_to_real_address(c)
+        conn(c["id"])                                                         # the site's own settings (its API hosts, its start page) are read again for the address it has now
         base = c["url"].rstrip("/")
         progress("Looking for an OpenAPI file")
         url, spec = discover.find_openapi(base)
-        api_eps = discover.from_openapi(spec) if spec else []
-        b = discover.browse(base, email, pw, max_pages=c.get("max_pages", 30), progress=progress, headless=not show, deep=deep)
+        api_eps = discover.from_openapi(spec, url, base) if spec else []
+        b = discover.browse(base, email, pw, max_pages=max(c.get("max_pages") or 0, 100) if deep else c.get("max_pages", 30), progress=progress, headless=not show, deep=deep)
         if not b["signed_in"]:
-            raise RuntimeError("the login form did not accept this email and password")
+            raise RuntimeError("the site did not open, or it asks every visitor to sign in: open it yourself to see which" if email == NO_LOGIN else "the login form did not accept this email and password")
+        for root in sorted({"/".join(e["path"].split("/")[:3]) for e in b["endpoints"] if e["path"].startswith("http")})[:3]:         # the API lives on another host: it may publish its own list there
+            progress(f"Looking for an OpenAPI file on {root}")
+            url2, spec2 = discover.find_openapi(root)
+            if spec2:
+                url = url or url2
+                api_eps += discover.from_openapi(spec2, url2, base)
         eps = discover.merge(api_eps, b["endpoints"])
+        if b["public_area"]:
+            for e in eps:
+                if "browser" not in e["sources"]:
+                    e.setdefault("visitor", "unseen")
         tabs = atlas_mod.build(eps, b["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
-        d = {"at": int(time.time()), "openapi_url": url, "endpoints": eps, "screens": b["screens"], "login": b["login"],
+        keep_old_ids(c["id"])
+        d = {"at": int(time.time()), "openapi_url": url, "endpoints": eps, "screens": b["screens"], "left_pages": b["left_pages"], "login": b["login"], "public": email == NO_LOGIN, "public_area": b["public_area"], "other_hosts": b["other_hosts"],
              "summary": atlas_mod.summary(tabs, eps)}
         save_json(cdir(c["id"]) / "discovery.json", d)
         return d["summary"]
@@ -140,7 +203,7 @@ def do_tests(c, ids):
             raise RuntimeError("run discovery first")
         email, pw = creds(c)
         tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
-        cases = testgen.make_cases(tabs)
+        cases = testgen.make_cases(tabs, public=d.get("public"), keep=cdir(c["id"]))
         if ids:
             cases = [x for x in cases if x["id"] in set(ids)]
         shapes = {e["key"]: e["shape"] for t in tabs for f in t["features"] for e in f["endpoints"] if e.get("shape")}
@@ -350,6 +413,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, studio.code_for(q["id"], q.get("item", "")))
             except ValueError as e:
                 return self.send(404, {"error": str(e)})
+        if p == "/api/studio/playbook_run":
+            html = studio.studio_ext.run_page(q["id"], q.get("run", "")) if conn(q.get("id", "")) else None
+            return self.send(200, html.encode(), "text/html") if html else self.send(404, {"error": "run not found"})
         if p == "/api/studio/vault":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -378,6 +444,13 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.audit_of(q["id"]))
+        if p in ("/api/studio/coverage", "/api/studio/coverage.csv"):
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            cov = studio.coverage_of(q["id"])
+            if p.endswith(".csv"):
+                return self.send(200, covlist.as_csv(cov).encode("utf-8-sig"), "text/csv")
+            return self.send(200, cov)
         if p == "/api/studio/gaps":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -442,7 +515,7 @@ class H(BaseHTTPRequestHandler):
             if not d:
                 return self.send(200, {"discovered": False, "cases": []})
             tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
-            return self.send(200, {"discovered": True, "cases": testgen.make_cases(tabs), "checks": testgen.CHECKS})
+            return self.send(200, {"discovered": True, "cases": testgen.make_cases(tabs, public=d.get("public"), keep=cdir(c["id"])), "checks": testgen.CHECKS})
         if p == "/api/results":
             return self.send(200, cards(c) or {"results": []})
         if p == "/api/agents":
@@ -527,7 +600,7 @@ class H(BaseHTTPRequestHandler):
             if not name or not url.startswith(("http://", "https://")):
                 return self.send(400, {"error": "a name and a full address (https://...) are needed"})
             cid = b.get("id") or slug(name)
-            c = {"id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
+            c = {**(conn(cid) or {}), "id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
                  "cred_prefix": (b.get("cred_prefix") or "").strip(), "max_pages": int(b.get("max_pages") or 30)}
             if b.get("password"):
                 PASSWORDS[cid] = b["password"]

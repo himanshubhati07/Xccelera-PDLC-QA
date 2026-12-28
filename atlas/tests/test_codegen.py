@@ -66,3 +66,21 @@ def test_login_page_calls_are_not_reported_as_bugs():
     assert all(c.get("skip") for c in by["GET /api/auth/demo-users"]) and all(c.get("skip") for c in by["GET /api/auth/me"])
     assert "AUTH" not in [c["check"] for c in by["GET /api/auth/sso/config"]]
     assert "AUTH" in [c["check"] for c in by["GET /api/items"]]
+
+
+def test_an_open_api_report_never_says_sign_in_and_a_doubtful_failure_is_no_bug(monkeypatch):
+    import brain
+    import explain
+    import studio
+    c = explain.explain({"check": "AUTH", "http": 200, "path": "/api/x", "snippet": '{"names":["Ann"]}'})
+    assert "do not sign in" in c["copy"] and "severity" not in c
+    assert explain.explain({"check": "AUTH", "http": 200, "path": "/api/n", "snippet": '{"count": 3}'})["severity"] == "Medium"
+    res = {"steps": [{"n": 1, "do": "expect_text", "value": "Sale", "status": "failed", "detail": "did not appear"}], "api_errors": []}
+    monkeypatch.setattr(brain, "available", lambda: True)
+    for second, want in (({"certain_bug": True}, "product_bug"), ({"certain_bug": "false"}, "unclear"), ({}, "unclear")):
+        answers = iter([{"verdict": "product_bug", "plain": "Broken."}, second])
+        monkeypatch.setattr(brain, "ask_json", lambda *a, **k: next(answers))
+        assert studio._diagnose("x", {"title": "T"}, res)["verdict"] == want
+    res["steps"][0]["detail"] = "Locator.click: Timeout 6000ms exceeded."
+    monkeypatch.setattr(brain, "ask_json", lambda *a, **k: {"verdict": "product_bug", "plain": "Broken.", "certain_bug": True})
+    assert studio._diagnose("x", {"title": "T"}, res)["verdict"] == "unclear", "our own time-out is no proof"

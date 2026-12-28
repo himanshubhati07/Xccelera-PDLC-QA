@@ -7,7 +7,9 @@
 
 The causes are a catalogue keyed by symptom. Add a row to CAUSES when a new kind of error teaches us something.
 """
-from core import redact
+import re
+
+from core import full_url, redact
 
 # symptom -> (class, tester wording in English, (unused), causes (most likely first), owner)
 CAUSES = {
@@ -63,6 +65,14 @@ CAUSES = {
                "A bad value was accepted silently.",
                "",
                ["No validation on the paging parameter", "Value is clamped without telling the caller"], "Backend developer (low priority)"),
+    "missing_5xx": ("product bug", "Asking for a record that does not exist crashes the server instead of answering “not found”.", "",
+                    ["The code uses the record without checking that it was found", "A lookup error is not turned into a clean 404"], "Backend developer"),
+    "missing_data": ("product bug", "Asking for a record that does not exist gives data back.", "",
+                     ["The id in the address is ignored", "A default or another record is returned instead of a 404"], "Backend developer"),
+    "junk_5xx": ("product bug", "Odd extra values in the address crash the server.", "",
+                 ["Unknown query values are not ignored", "A null character reaches the database or a parser unchecked"], "Backend developer"),
+    "junk_echo": ("product bug", "The page repeats a script from the address without making it harmless.", "",
+                  ["Values from the address are written into the page without escaping"], "Backend developer - security"),
     "agent_5xx": ("agent behaviour", "A call made while the agent worked failed on the server.", "",
                   ["Tool/skill the step uses is missing or misconfigured", "Model provider error or timeout", "Step input was missing a required field"], "Agent/platform developer"),
     "agent_empty": ("agent behaviour", "The agent produced no API activity for this prompt.", "",
@@ -111,6 +121,12 @@ def symptom(r):
         return "leak"
     if k == "BAD":
         return "bad_5xx" if http >= 500 else "bad_ok"
+    if k == "PAGE":
+        return "bad_5xx" if http >= 500 or http == 0 else "slow"
+    if k == "NOTFOUND":
+        return "missing_5xx" if http >= 500 or http == 0 else "leak" if http >= 400 else "missing_data"
+    if k == "BADQ":
+        return "junk_5xx" if http >= 500 or http == 0 else "junk_echo"
     return r.get("symptom", "unknown")
 
 
@@ -126,13 +142,16 @@ def explain(r, atlas_entry=None, base=""):
         f"Class: {klass}   Owner: {owner}",
         f"Where: tab '{where['tab']}' > feature '{where['feature']}' > {where['endpoint']}",
         f"What: {en}  ({r.get('detail', '')})",
-        f"Request: GET {base}{r.get('path') or ''}   Status: {dev['http']}   Time: {dev['ms']} ms",
+        f"Request: GET {full_url(base, r.get('path'))}   Status: {dev['http']}   Time: {dev['ms']} ms",
         f"Response (trimmed): {dev['response'][:300]}",
         "Likely causes: " + "; ".join(causes[:3]),
-        "Steps: 1) sign in as the test admin  2) send the request above  3) compare with the expected result",
+        f"Steps: 1) {'do not sign in (private window)' if key == 'auth_open' else 'sign in as the test user'}  2) send the request above  3) compare with the expected result",
     ])
-    return {"key": key, "class": klass, "tester": en, "causes": causes, "owner": owner,
-            "where": where, "developer": dev, "copy": copy}
+    out = {"key": key, "class": klass, "tester": en, "causes": causes, "owner": owner,
+           "where": where, "developer": dev, "copy": copy}
+    if key == "auth_open" and re.fullmatch(r"\s*(\{\s*\"\w+\"\s*:\s*)?(-?[\d.]+|true|false)\s*\}?\s*", r.get("snippet") or ""):          # one bare number: not meant for visitors, but nobody's data
+        out["severity"], out["tester"] = "Medium", "Anyone can read this number without signing in."
+    return out
 
 
 # ---- plain words for the tester: what was done, what happened, what should have happened, what it means
@@ -151,6 +170,10 @@ PLAIN = {   # key -> (what Atlas did, what should have happened, what it means f
     "slow": ("Asked for this data and timed the answer.", "It should answer in a few seconds.", "It works but is slow. Repeat the run before reporting: a busy test site can cause this."),
     "leak": ("Asked for this data and looked at the answer.", "The answer should never show secrets or internal error details.", "Internal details are visible to users. This is a security problem."),
     "bad_5xx": ("Sent a deliberately wrong value.", "The server should say politely that the value is wrong.", "The wrong value crashes the server instead. The developers should validate the input."),
+    "missing_5xx": ("Asked for a record with an id that does not exist.", "The server should answer “not found” (404).", "The server crashes instead. A wrong or old link gives the user an error page, and the crash can hide other problems."),
+    "missing_data": ("Asked for a record with an id that does not exist.", "The server should answer “not found” (404).", "It hands over data anyway, so a user can see the wrong record."),
+    "junk_5xx": ("Added odd extra values to the address.", "The server should ignore them.", "They crash the server."),
+    "junk_echo": ("Added a harmless script to the address.", "The page should never repeat it as it was typed.", "The page repeats it, so a crafted link could run a script in a user's browser. This is a security problem."),
     "bad_ok": ("Sent a deliberately wrong value.", "The server should say that the value is wrong.", "The wrong value was accepted without a word. Low priority."),
 }
 

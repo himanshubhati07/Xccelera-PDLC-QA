@@ -20,7 +20,7 @@ import re
 import time
 from urllib.parse import urlparse
 
-from core import host_of
+from core import api_path, go, is_site_api, place_of
 
 DESTRUCTIVE = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|publish|archive|cancel subscription|transfer|invite", re.I)   # never pressed
 GATE = re.compile(r"approve|sign.?off", re.I)                                                                                            # the tester decides
@@ -32,6 +32,16 @@ def _pat(t):
     return re.compile(re.escape(str(t).strip()), re.I)
 
 
+def seen_text(page, t):
+    """Every VISIBLE place that shows the text. The same words often stand in a closed menu too, before the ones a person sees."""
+    return page.get_by_text(_pat(t)).locator("visible=true")
+
+
+def readable(page, t):
+    """seen_text(), plus what a person can read in a field: the choices of a list and the grey hint in an empty box."""
+    return seen_text(page, t).or_(page.locator("select:visible").filter(has=page.locator("option", has_text=_pat(t)))).or_(page.get_by_placeholder(_pat(t)).locator("visible=true"))
+
+
 PICK_JS = r"""(want) => {
   const norm = x => (x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), w = norm(want);
   const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
@@ -40,7 +50,8 @@ PICK_JS = r"""(want) => {
   // what a person SEES on the thing: its own text, or the name an icon-only control gets from aria-label. Visible text always beats a hidden aria-label.
   const seen = e => norm(e.innerText || e.value || '');
   const hid = e => norm(e.getAttribute('aria-label') || e.getAttribute('title') || '');
-  const cands = [...root.querySelectorAll('button,a[href],[role=button],[role=tab],[role=menuitem],[role=link],[role=option],input[type=submit],input[type=button],summary')].filter(vis);
+  const cands = [...root.querySelectorAll('button,a[href],[role=button],[role=tab],[role=menuitem],[role=link],[role=option],input[type=submit],input[type=button],summary')].filter(vis)
+    .concat([...root.querySelectorAll('label')].filter(l => vis(l) && norm(l.innerText) === w && (l.control || l.querySelector('input')) && /^(checkbox|radio)$/.test((l.control || l.querySelector('input')).type)));      // a tick box with exactly this name beats a link that only contains it
   const rank = e => { const t = seen(e), h = hid(e), tab = e.getAttribute('role') === 'tab';
     if (t === w) return tab ? 0 : 1;                       // the visible text IS the target (a tab first)
     if (t && t.split(' ').length <= w.split(' ').length + 2 && (' ' + t + ' ').includes(' ' + w + ' ')) return 2;     // the target is a whole word of a short label
@@ -208,7 +219,7 @@ def fill_smart(page, loc, val, how=""):
         opts = loc.locator("option").all_inner_texts()
         for o in opts:
             if val and o.strip().lower() == val.strip().lower():
-                loc.select_option(label=o, timeout=6000)
+                loc.select_option(label=o, timeout=2500)
                 return f"chose “{o.strip()}” in {how}"
         real = [o for o in opts if o.strip() and not re.match(r"^(select|choose|--|—|pick)", o.strip(), re.I)]
         if not real:
@@ -310,7 +321,7 @@ def _find(page, tgt, hooks, field=False):
         loc, how = locate(page, tgt)
         if loc:
             return loc, how
-        if time.time() >= deadline:
+        if str(tgt) in learned or time.time() >= deadline:         # a name the tester taught us needs no waiting
             break
         page.wait_for_timeout(500)
     if str(tgt) in learned:
@@ -414,7 +425,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         tgt = val                                  # the AI sometimes puts the label in "value"
     if do == "goto":
         path = str(val or "/")
-        page.goto(path if path.startswith("http") else base.rstrip("/") + (path if path.startswith("/") else "/" + path), wait_until="domcontentloaded")
+        go(page, path if path.startswith("http") else base.rstrip("/") + (path if path.startswith("/") else "/" + path), wait_until="domcontentloaded")
         try:
             page.wait_for_load_state("networkidle", timeout=8000)
         except Exception:
@@ -424,6 +435,18 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         label = str(tgt or "")
         if DESTRUCTIVE.search(label):
             return "skipped", f"'{tgt}' could destroy or send data, so Atlas never presses it"
+        for _ in range(5):                                            # a real button may still be on its way
+            if pick_control(page, label)[0]:
+                break
+            page.wait_for_timeout(300)
+        else:                                                         # the name of a choice in a drop-down list: nobody can press it, a person chooses it (never past the approval and read-only rules below)
+            box = page.locator("select:visible").filter(has=page.locator("option", has_text=re.compile("^\\s*" + re.escape(label.strip()) + "\\s*$", re.I)))
+            if box.count() and not GATE.search(label) and not WRITE.search(label):
+                try:
+                    return "passed", fill_smart(page, box.first, label, f"the list “{label}” is in")
+                except Exception:                                      # noqa: BLE001  a grey first line such as "Select a subject" cannot be chosen: pressing it only opens the list
+                    box.first.click(timeout=4000)
+                    return "passed", f"opened the list that shows “{label}”"
         loc, how = _find(page, tgt, hooks)
         if not loc:
             return "failed", f"could not find {how}"
@@ -437,11 +460,16 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
                 return "passed", f"'{tgt}' was done by the tester"
             who = " (Atlas pressed it after you said so)"
         elif WRITE.search(label) and not (hooks or {}).get("allow_write"):
-            return "skipped", f"'{tgt}' writes data and test data is not allowed (read-only)"
-        try:
-            disabled = bool(loc.evaluate("e => !!e.disabled || e.getAttribute('aria-disabled') === 'true'"))
-        except Exception:                                              # noqa: BLE001
-            disabled = False
+            return open_only(page, loc, tgt, label, how)
+        disabled = False
+        for _ in range(8):                                            # a form may need a moment to switch its button on: only one that stays off is called disabled
+            try:
+                disabled = bool(loc.evaluate("e => !!e.disabled || e.getAttribute('aria-disabled') === 'true'"))
+            except Exception:                                          # noqa: BLE001
+                disabled = False
+            if not disabled:
+                break
+            page.wait_for_timeout(300)
         if disabled:                                                   # a disabled button cannot be pressed: for a scenario that expects a refusal that IS the refusal
             if (hooks or {}).get("negative"):
                 return "passed", f"{how} is disabled: the product does not let an incomplete form be sent"
@@ -451,7 +479,13 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             in_dialog = bool(loc.evaluate("e => !!e.closest('[role=dialog],[role=alertdialog],dialog,[aria-modal=true]')"))
         except Exception:                                              # noqa: BLE001
             pass
-        loc.click(timeout=6000)
+        was = page.url
+        try:
+            loc.click(timeout=6000)
+        except Exception:                                              # noqa: BLE001  a slow page: the click worked and the next page was still coming when the time was up
+            page.wait_for_timeout(1500)
+            if page.url == was:
+                raise
         page.wait_for_timeout(900)
         extra = ""
         if in_dialog and WRITE.search(label) and (hooks or {}).get("allow_write"):          # only a Create/Save INSIDE a form, never the button that opens the form
@@ -500,7 +534,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         return "passed", f"pressed {val}"
     if do == "expect_text":
         try:
-            page.get_by_text(_pat(val)).first.wait_for(state="visible", timeout=wait_ms)
+            readable(page, val).first.wait_for(state="visible", timeout=wait_ms)
             return "passed", f"'{val}' is on the page"
         except Exception:
             if ERRORISH.search(str(val or "")):                                        # the test expected an error message in its own words: accept the page's own error message
@@ -511,7 +545,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             while extra < 12 and _busy(page):                                           # the page is still loading (a spinner is showing): a slow answer is not a missing one
                 page.wait_for_timeout(1000)
                 extra += 1
-                if page.get_by_text(_pat(val)).first.is_visible():
+                if readable(page, val).count():
                     return "passed", f"'{val}' is on the page (it appeared after {wait_ms // 1000 + extra} s, the page was still loading)"
             return "failed", f"the text '{val}' did not appear within {wait_ms // 1000 + extra} s" + (" (the page was still loading)" if extra >= 12 else "")
     if do == "submit_form":
@@ -585,7 +619,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             return "failed", f"could not read the field: {str(exc).splitlines()[0][:80]}"
         return ("passed", f"the field refuses it ({why or 'marked invalid'})") if bad else ("failed", f"{how} accepted this value without complaint")
     if do == "expect_no_text":
-        if page.get_by_text(_pat(val)).count() and page.get_by_text(_pat(val)).first.is_visible():
+        if seen_text(page, val).count():
             return "failed", f"the page shows '{val}' but it should not"
         return "passed", f"'{val}' is not shown"
     if do == "expect_url":
@@ -595,7 +629,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             if str(val) in (u.path + ("?" + u.query if u.query else "")) or re.search(str(val), page.url):
                 return "passed", f"address contains {val}"
             page.wait_for_timeout(400)
-        return "failed", f"the address is {urlparse(page.url).path}, not {val}"
+        return "failed", f"the address is {place_of(page.url)}, not {val}"
     if do == "expect_visible":
         loc, how = _find(page, tgt, hooks)
         return ("passed", f"{how} is visible") if loc else ("failed", f"{how}")
@@ -605,19 +639,50 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
     return "failed", f"unknown step '{do}'"
 
 
+OPENS = re.compile(r"^\+?\s*(new|add|create|upload|import|attach)\b", re.I)
+READ_ONLY = "(read-only)"
+
+
+def open_only(page, loc, tgt, label, how):
+    """Read-only mode and a button like "New tender": it usually only opens a form, which is safe to look at. It is pressed while the browser stops every request that could save
+    something. A button inside a form, or one that tries to save at once, stays not done."""
+    no = f"'{tgt}' writes data and test data is not allowed {READ_ONLY}"
+    try:
+        inside = bool(loc.evaluate("e => !!e.closest('form,[role=dialog],[role=alertdialog],dialog,[aria-modal=true]')"))
+    except Exception:                                                  # noqa: BLE001
+        inside = True
+    if inside or not OPENS.search(label):
+        return "skipped", no
+    stopped = []
+
+    def only_reads(route):
+        if route.request.method in ("GET", "HEAD", "OPTIONS", "QUERY"):
+            return route.fallback()
+        stopped.append(route.request.url)
+        return route.abort()
+    page.route("**/*", only_reads)
+    try:
+        loc.click(timeout=6000)
+        page.wait_for_timeout(1200)
+    finally:
+        page.unroute("**/*", only_reads)
+    if stopped:
+        return "skipped", f"'{tgt}' saves something at once, so the browser stopped it {READ_ONLY}"
+    return "passed", f"clicked {how} (only to open it)"
+
+
 def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     """Run the steps until one fails. Returns a result dict with the evidence a bug report needs; the browser page stays open for the caller."""
-    origin = host_of(base)
     bad, net, console, allcalls = [], [], [], []
 
     def on_resp(r):
         try:
-            if host_of(r.url) == origin and r.request.resource_type in ("fetch", "xhr"):
-                allcalls.append({"m": r.request.method, "p": urlparse(r.url).path[:80], "s": r.status})
+            if is_site_api(r.url, base) and r.request.resource_type in ("fetch", "xhr"):
+                allcalls.append({"m": r.request.method, "p": api_path(r.url, base)[:120], "s": r.status})
                 if r.status >= 500:
-                    bad.append({"method": r.request.method, "path": urlparse(r.url).path, "status": r.status})
+                    bad.append({"method": r.request.method, "path": api_path(r.url, base), "status": r.status})
                 if r.status >= 400:
-                    net.append({"method": r.request.method, "path": urlparse(r.url).path, "status": r.status})
+                    net.append({"method": r.request.method, "path": api_path(r.url, base), "status": r.status})
         except Exception:
             pass
 
@@ -633,8 +698,8 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
 
     def on_reqfail(r):
         try:
-            if host_of(r.url) == origin and r.resource_type in ("fetch", "xhr"):
-                net.append({"method": r.method, "path": urlparse(r.url).path, "status": 0, "failure": str(r.failure)[:120]})
+            if is_site_api(r.url, base) and r.resource_type in ("fetch", "xhr"):
+                net.append({"method": r.method, "path": api_path(r.url, base), "status": 0, "failure": str(r.failure)[:120]})
         except Exception:
             pass
     page.on("response", on_resp)
@@ -653,10 +718,16 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
         c0, k0 = len(allcalls), len(console)
         hooks["healed_now"] = None
         try:
+            at = place_of(page.url) if i else ""                                  # the page this step acts on (the coverage list counts per page)
+        except Exception:                                                     # noqa: BLE001
+            at = ""
+        try:
             status, detail = do_step(page, base, st, hooks=hooks)
         except Exception as exc:                                              # noqa: BLE001
             status, detail = "failed", str(exc).split("\n")[0][:200]
-        rec = {"n": i + 1, "do": st.get("do"), "target": st.get("target"), "value": st.get("value"), "status": status, "detail": detail, "ms": int((time.time() - t0) * 1000)}
+        if status == "failed" and any(READ_ONLY in x["detail"] for x in out):         # it needed what a skipped step would have done: that says nothing about the product
+            status, detail = "skipped", "not judged: an earlier step was not allowed, and this one builds on it"
+        rec = {"n": i + 1, "do": st.get("do"), "target": st.get("target"), "value": st.get("value"), "status": status, "detail": detail, "ms": int((time.time() - t0) * 1000), **({"at": at} if at else {})}
         if hooks.get("healed_now"):
             rec["healed"] = hooks["healed_now"]
             healed.append({"n": i + 1, **hooks["healed_now"]})

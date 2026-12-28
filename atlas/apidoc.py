@@ -9,7 +9,7 @@ Nothing here ever sends DELETE, and read checks never change data.
 import re
 
 import apiagent
-from core import Http, norm_path, redact
+from core import NO_LOGIN, Http, bare_path, norm_path, redact
 
 EP_RX = re.compile(r"\b(GET|POST|PUT|PATCH)\s+`?(/[A-Za-z0-9_\-./{}:]*[A-Za-z0-9_}])`?")
 SKIP_EXT = re.compile(r"\.(png|jpe?g|gif|svg|css|js|ico|pdf|md|html?)$", re.I)
@@ -72,18 +72,36 @@ def enrich_with_ai(found, docs_text, brain):
     return found
 
 
+def place(eps, known):
+    """The documents write /products; the site may call it on https://api.shop.com or under /api/v2. The place is learned from the calls the browser really made: when a documented path is
+    the end of a known address, or every known call lives on ONE other host, that place is used. Returns the calls with the right address and drops the ones already known."""
+    from urllib.parse import urlparse
+    paths = [k.split(" ", 1)[1] for k in known]
+    hosts = {f"{urlparse(p).scheme}://{urlparse(p).netloc}" for p in paths if p.startswith("http")}
+    home = next(iter(hosts)) if len(hosts) == 1 and not any(p.startswith("/") for p in paths) else ""
+    out = {}
+    for k, e in eps.items():
+        method, path = k.split(" ", 1)
+        if any(q.split(" ", 1)[0] == method and (q.split(" ", 1)[1] == path or (path.count("/") > 0 and len(path) > 3 and bare_path(q.split(" ", 1)[1]).endswith(path))) for q in known):
+            continue
+        if home:
+            e = {**e, "path": home + e["path"], "key": f"{method} {home}{path}"}
+        out[e["key"]] = e
+    return out
+
+
 def collect(docs, known_keys, brain=None):
     """The documented calls the site map does not know yet: ({key: endpoint}, how many were already known)."""
     found = extract(docs)
     if brain is not None and docs:
         found = enrich_with_ai(found, "\n\n".join(f"== {d.get('name')}\n{d.get('text', '')[:15000]}" for d in docs), brain)
     known = set(known_keys)
-    new = {k: v for k, v in found.items() if k not in known}
+    new = place(found, known)
     return new, len(found) - len(new)
 
 
 def as_write_endpoint(ep):
-    return {**ep, "tab": "Documented API", "feature": norm_path(ep["path"]).strip("/").split("/")[1 if norm_path(ep["path"]).startswith("/api") and norm_path(ep["path"]).count("/") > 1 else 0] or "api"}
+    return {**ep, "tab": "Documented API", "feature": (lambda p: p.strip("/").split("/")[1 if p.startswith("/api") and p.count("/") > 1 else 0])(norm_path(bare_path(ep["path"]))) or "api"}
 
 
 def _row(n, check, ep, status, r=None, detail="", sym="", title="", steps=None):
@@ -94,7 +112,7 @@ def _row(n, check, ep, status, r=None, detail="", sym="", title="", steps=None):
     return row
 
 
-def run_reads(base, login_spec, email, password, eps, progress=lambda m: None):
+def run_reads(base, login_spec, email, password, eps, progress=lambda m: None, public_area=False):
     """Read checks for documented GET calls. Calls with {id} in the address are skipped: no real id is known."""
     anon, auth = Http(base), Http(base)
     ok, lres = auth.login(login_spec, email, password)
@@ -133,10 +151,14 @@ def run_reads(base, login_spec, email, password, eps, progress=lambda m: None):
             add("JSON", "failed", r, "the reply says it is JSON but is not valid JSON", "d_nojson", f"{ep['key']} answers valid JSON", steps)
         if r["ms"] > SLOW_MS:
             add("FAST", "failed", r, f"took {r['ms']} ms", "w_slow", f"{ep['key']} is fast", steps)
-        if not PUBLIC.search(ep["path"]):
+        if not PUBLIC.search(ep["path"]) and email != NO_LOGIN:
             a = anon.call("GET", ep["path"])
             steps2 = ["Do not sign in.", f"Send GET {ep['path']}.", "The call should be refused (401/403)."]
-            if 200 <= a["status"] < 300:
+            if 200 <= a["status"] < 300 and public_area:
+                add("AUTH", "skipped", a, f"HTTP {a['status']} without a login. This site has pages for visitors, so it may be meant to be public: look at the reply and decide", title=f"{ep['key']} needs a login")
+            elif 200 <= a["status"] < 300 and (a["json"] is None) and r["json"] is not None:
+                add("AUTH", "passed", a, "a visitor gets a page, not the data", title=f"{ep['key']} needs a login")
+            elif 200 <= a["status"] < 300:
                 add("AUTH", "failed", a, f"HTTP {a['status']}: answered without a login", "w_noauth", f"{ep['key']} needs a login", steps2)
             else:
                 add("AUTH", "passed", a, f"HTTP {a['status']} without a login", title=f"{ep['key']} needs a login")

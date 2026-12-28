@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 import driver
 import pageread
-from core import DATA, host_of, load_json, norm_path, redact, save_json
+from core import DATA, api_path, full_url, host_of, is_site_api, load_json, norm_path, redact, save_json
 from testgen import LEAK
 
 MAX_RUNS = 12
@@ -67,7 +67,7 @@ def snapshot_usage(ctx, base, paths):
     out = {}
     for p in paths[:6]:
         try:
-            r = ctx.request.get(base + p, timeout=15000)
+            r = ctx.request.get(full_url(base, p), timeout=15000)
             if r.ok:
                 flatten(r.json(), p, out)
         except Exception:
@@ -98,7 +98,6 @@ def button(page, text):
 
 # ------------------------------------------------------------------ one run
 def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, shots_to, fault=None):
-    origin = host_of(base)
     page = ctx.new_page()
     page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
     page.route("**/fonts.gstatic.com/**", lambda r: r.abort())
@@ -106,7 +105,7 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
     calls, pend, inflight = [], [], {}
 
     def on_request(req):
-        if req.resource_type in ("fetch", "xhr", "eventsource") and host_of(req.url) == origin and state["sent"]:
+        if req.resource_type in ("fetch", "xhr", "eventsource") and is_site_api(req.url, base) and state["sent"]:
             inflight[req] = True
 
     def on_done(req):
@@ -114,11 +113,10 @@ def _page_run(ctx, base, entry, inputs, prompt, wait_s, usage_paths, progress, s
 
     def on_response(resp):
         req = resp.request
-        if req.resource_type not in ("fetch", "xhr", "eventsource") or host_of(resp.url) != origin or not state["sent"]:
+        if req.resource_type not in ("fetch", "xhr", "eventsource") or not is_site_api(resp.url, base) or not state["sent"]:
             return
-        u = urlparse(resp.url)
         ct = (resp.headers.get("content-type") or "").lower()
-        c = {"t": round(time.time() - state["sent"], 2), "method": req.method, "path": u.path, "norm": norm_path(u.path), "status": resp.status,
+        c = {"t": round(time.time() - state["sent"], 2), "method": req.method, "path": api_path(resp.url, base), "norm": norm_path(api_path(resp.url, base)), "status": resp.status,
              "stream": "event-stream" in ct, "multipart": "multipart" in (req.headers.get("content-type") or "").lower(),
              "req": redact(req.post_data or "", 1200) if "multipart" not in (req.headers.get("content-type") or "") else "(file upload)",
              "resp": "", "tokens": {}, "models": []}
@@ -263,7 +261,7 @@ def _api_run(ctx, base, entry, inputs, prompt, wait_s):
             body[inp["name"]] = inp["value"]
     t0 = time.time()
     kw = {"multipart": {**{k: str(v) for k, v in body.items()}, **files}} if files else {"data": body}
-    r = ctx.request.fetch(base + entry["path"], method=entry["method"], timeout=int(wait_s * 1000), **kw)
+    r = ctx.request.fetch(full_url(base, entry["path"]), method=entry["method"], timeout=int(wait_s * 1000), **kw)
     txt = r.text()
     c = {"t": round(time.time() - t0, 2), "method": entry["method"], "path": entry["path"], "norm": norm_path(entry["path"]), "status": r.status, "stream": "event-stream" in (r.headers.get("content-type") or ""),
          "multipart": bool(files), "req": redact(json.dumps(body)[:1200]), "resp": redact(txt, 700), "size": len(txt), "tokens": tokens_from(txt), "models": models_from(txt)}
@@ -385,6 +383,7 @@ def _save_batch(bid, conn_id, entry, runs, usage_paths, notes):
 # ------------------------------------------------------------------ staged workflows
 FAILED = re.compile(r"fail|error|stuck|cancel|rejected|could not", re.I)
 NEEDS_HUMAN = re.compile(r"approv|sign.?off|needs (your|a) |waiting for (you|review)|gate", re.I)
+QUANTITIES = re.compile(r"boq|bill of quant|quantit", re.I)      # a file whose rows are the point of the stage: a wrong count is a bug; for any other table it is only a note
 ROWS = re.compile(r"(\d[\d,]*)\s+rows?\b", re.I)
 
 
@@ -617,13 +616,13 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
     """Drive a staged workflow on a TEST page: put the files into the Inputs stage, press 'Continue to ...', wait for each stage to finish,
     record every stage as one run, check the input against what the page says it read, and stop at a human gate (never approves)."""
     from playwright.sync_api import sync_playwright
-    from agents import GATE, SAMPLE_BOQ_ROWS
+    from agents import GATE, SAMPLE_ROWS
     from discover import stepper_info, ui_login
     val = {i["name"]: i.get("value") for i in inputs}
     target = norm_target(base, val.get("target") or "")
     if not target:
-        raise RuntimeError("the test page address is missing or is not a page of this site, for example /portfolio/my-test-tender")
-    base, origin = base.rstrip("/"), host_of(base)
+        raise RuntimeError("the test page address is missing or is not a page of this site, for example /orders/123")
+    base = base.rstrip("/")
     overwrite, stop_after, resume = val.get("overwrite") == "yes", val.get("stop_after") or "", val.get("resume") == "yes"
     bid = uuid.uuid4().hex[:8]
     (BATCHES / bid).mkdir(parents=True, exist_ok=True)
@@ -644,7 +643,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
         page.route("**/fonts.gstatic.com/**", lambda r: r.abort())
 
         def on_request(req):
-            if req.resource_type in ("fetch", "xhr", "eventsource") and host_of(req.url) == origin:
+            if req.resource_type in ("fetch", "xhr", "eventsource") and is_site_api(req.url, base):
                 inflight[req] = True
 
         def on_done(req):
@@ -652,10 +651,9 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
 
         def on_response(resp):
             req = resp.request
-            if req.resource_type not in ("fetch", "xhr", "eventsource") or host_of(resp.url) != origin:
+            if req.resource_type not in ("fetch", "xhr", "eventsource") or not is_site_api(resp.url, base):
                 return
-            u = urlparse(resp.url)
-            c = {"ts": time.time(), "method": req.method, "path": u.path, "norm": norm_path(u.path), "status": resp.status, "stream": False,
+            c = {"ts": time.time(), "method": req.method, "path": api_path(resp.url, base), "norm": norm_path(api_path(resp.url, base)), "status": resp.status, "stream": False,
                  "multipart": "multipart" in (req.headers.get("content-type") or "").lower(), "req": "(file upload)" if "multipart" in (req.headers.get("content-type") or "") else redact(req.post_data or "", 800),
                  "resp": "", "tokens": {}, "models": []}
             calls.append(c)
@@ -675,7 +673,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
         steps = stepper_info(page)
         if not steps:
             br.close()
-            raise RuntimeError("no stage bar found on that page - is it a workflow page (for example a tender)?")
+            raise RuntimeError("no stage bar found on that page - is it a workflow page (a page with a row of numbered stages)?")
         names, ii = [s_["name"] for s_ in steps], entry.get("inputs_stage", 0)
         if steps[ii]["done"] and not overwrite and not resume:
             br.close()
@@ -716,7 +714,7 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
                 progress.emit({"kind": "runend", "n": n, "label": label, "findings": len(res["findings"]), "tokens": res["tokens"]["total"], "seconds": res["seconds"]})
             return res
 
-        # ---- resume: the tender is already part-way (the tester approved a gate by hand): add nothing, take over from the stage it has reached
+        # ---- resume: the record is already part-way (the tester approved a gate by hand): add nothing, take over from the stage it has reached
         if resume:
             if not steps[ii]["done"]:
                 br.close()
@@ -739,26 +737,30 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
         if not resume:
             stage_click(ii)
         before_lines = set(l.strip() for l in page.inner_text("body").splitlines())
-        extra, boq_label, boq_expect = [], "", SAMPLE_BOQ_ROWS
+        extra, tables = [], []
         for inp in ([] if resume else inputs):
             if inp["kind"] == "file" and inp.get("paths"):
                 idx = int(re.sub(r"\D", "", inp["name"]) or 0)
                 try:
                     page.locator('input[type="file"]').nth(idx).set_input_files(inp["paths"])
                     page.wait_for_timeout(1500)
-                    if re.search(r"boq|bill of quant", inp["label"], re.I):
-                        boq_expect = SAMPLE_BOQ_ROWS if inp.get("mode") == "auto" and not inp.get("own") else count_rows(inp["paths"][0])      # the sample, or the rows of the tester's own file
-                        if boq_expect:
-                            boq_label = inp["label"]
+                    if re.search(r"\.(csv|xlsx|xlsm)$", inp["paths"][0], re.I) or QUANTITIES.search(inp["label"]):
+                        made = inp.get("mode") == "auto" and not inp.get("own")
+                        n_rows = SAMPLE_ROWS if made else count_rows(inp["paths"][0])      # the sample, or the rows of the tester's own file
+                        if n_rows:
+                            tables.append({"label": inp["label"], "rows": n_rows, "made": made})
                 except Exception as exc:                                    # noqa: BLE001
                     extra.append({"symptom": "agent_input_rejected", "detail": f"could not give '{inp['label']}' to the page: {redact(str(exc).split(chr(10))[0], 120)}",
                                   "priority": "P2", "title": f"File slot not usable: {inp['label']}", "check": "AGENT", "http": 0})
         settled = _settle(page, calls, inflight, min(wait_s, 240)) if not resume else True
         text = page.inner_text("body")
-        rows = [int(x.replace(",", "")) for x in ROWS.findall(text)]
-        if boq_label and rows and rows[0] not in (boq_expect - 1, boq_expect, boq_expect + 1):
-            extra.append({"symptom": "agent_mismatch", "detail": (f"the BOQ sample has {SAMPLE_BOQ_ROWS} item rows (+1 header)" if boq_expect == SAMPLE_BOQ_ROWS else f"the BOQ you gave has {boq_expect} rows") + f" but the page says {rows[0]} rows",
-                          "priority": "P1", "title": "The page read a different number of BOQ rows than were supplied", "check": "AGENT", "http": 0, "snippet": next((l for l in text.splitlines() if ROWS.search(l)), "")})
+        said = [l.strip() for l in text.splitlines() if ROWS.search(l) and l.strip() not in before_lines and not re.search(r"rows? per page|page size|show(ing)? \d+ rows", l, re.I)]       # only what the page says since the files were added
+        quant = [t for t in tables if QUANTITIES.search(t["label"])]
+        tb = quant[0] if quant else tables[0] if len(tables) == 1 else None           # with two tables nobody knows which one the number is about
+        rows = [int(x.replace(",", "")) for l in said for x in ROWS.findall(l)]
+        if tb and rows and all(abs(n - tb["rows"]) > 1 for n in rows):
+            extra.append({"symptom": "agent_mismatch", "detail": (f"the sample for “{tb['label']}” has {tb['rows']} rows of data (+1 header)" if tb["made"] else f"the file you gave for “{tb['label']}” has {tb['rows']} rows") + f" but the page says {rows[0]} rows",
+                          "priority": "P1" if quant else "P3", "title": f"The page read a different number of rows than were supplied for “{tb['label']}”", "check": "AGENT", "http": 0, "snippet": said[0]})
         st = stepper_info(page) or steps
         if not resume:
             close_stage(ii, f"1. {names[ii]}", t_start, c_start, usage_before, f"{st[ii]['state']} · {st[ii]['summary']}".strip(" ·"), before_lines, settled, extra)

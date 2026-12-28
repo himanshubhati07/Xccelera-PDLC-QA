@@ -9,6 +9,7 @@ import os
 import queue
 import re
 import shutil
+import sys
 import threading
 import time
 import uuid
@@ -21,6 +22,7 @@ import quality as gen_quality
 import agents
 import apiagent
 import apidoc
+import covlist
 import crossbrowser
 import manual as manual_mod
 import urllib.parse
@@ -30,6 +32,7 @@ import sitecheck
 import testdatagen
 import vault
 import codegen
+import explorer_ext, studio_ext
 import atlas as atlas_mod
 import brain
 import discover
@@ -38,7 +41,7 @@ import explain
 import impact
 import flowrun
 import testgen
-from core import DATA, load_json, norm_path, redact, save_json, slug
+from core import NO_LOGIN, DATA, full_url, load_json, norm_path, redact, save_json, slug
 from core import write_env as core_write_env
 
 API = None            # set by the server: conn, creds, cdir, start_job, do_discover, usage_paths, resolve_inputs, save_conn, drop_conn
@@ -98,7 +101,7 @@ def verified(item, res):
             why = "no check (expect_…) step actually passed: parts were skipped, so nothing was proven"
         elif not (res.get("evidence") or {}).get("screenshot"):
             why = "no screenshot of the final screen could be taken"
-    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec", "aiqual") and not res.get("n_ok"):
+    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec", "aiqual", "explore", *studio_ext.TYPES) and not res.get("n_ok"):
         why = "no check actually ran"
     if why:
         res["status"], res["summary"] = "unverified", f"ran, but it is not counted as passed: {why}"
@@ -334,13 +337,64 @@ def state(cid):
             if s["run"].get("state") in ("running", "paused", "paused_by_user"):
                 s["run"]["state"] = "stopped"                         # the server was restarted in the middle of a run
             s.pop("op", None)
+            separate_ids(cid, s)
             ST[cid] = s
         return ST[cid]
 
 
 def save(cid):
     with LOCK:
+        separate_ids(cid, ST[cid])
         save_json(_file(cid), ST[cid])
+
+
+ID_SEEN = {}                                                 # project -> what the ids were worked out from, so a chat message does not do it again
+
+
+def separate_ids(cid, s):
+    """No two tests of a project share an id. API checks use three letters of their page; a screen scenario whose letters are already used by a page's API checks gets four (TC-DASH-001 beside TC-DAS-001).
+    Suites saved before this rule are put right here too. What a person recorded under the old id is copied to the new one."""
+    if not s.get("suite"):
+        return
+    f = API.cdir(cid) / "discovery.json"
+    sig = (f.stat().st_mtime if f.exists() else 0, tuple((i["id"], i.get("tc"), (i.get("cases") or [""])[0]) for i in s["suite"]))
+    if ID_SEEN.get(cid) == sig:
+        return
+    d = load_json(f, None) or {}
+    tabs = atlas_mod.build(d.get("endpoints", []), d.get("screens", []), load_json(API.cdir(cid) / "overrides.json", {}))
+    codes = testgen.tab_codes(tabs)
+    kept = set(load_json(API.cdir(cid) / "case_ids.json", {}).get("read", {}).values())          # ids tests already have: never moved
+    used, moved = {i["tc"] for i in s["suite"] if i.get("tc")} | kept, []
+    seen = set()
+    for i in s["suite"]:
+        code = codes.get(i.get("area")) if i["type"] == "api" and i["id"] == f"API-{slug(i.get('area') or '')}" else None
+        if code:
+            new = [x if x in kept else re.sub(r"^TC-[A-Z]{3}-", f"TC-{code}-", x) for x in i["cases"]]
+            moved += [(a, b) for a, b in zip(i["cases"], new) if a != b]
+            i["cases"] = new
+        m = re.fullmatch(r"((?:NEW-)?TC-)([A-Z0-9]+)-(\d+)", i.get("tc") or "")
+        if not m:
+            continue
+        head, code = m[1], m[2]
+        clash = not str(i["id"]).startswith("EDGE-") and code in codes.values()
+        if clash:
+            word = re.sub(r"[^A-Z]", "", (i.get("area") or "").upper())
+            code = (word if len(word) > 3 else code + "XXXX")[:4]
+        if clash or i["tc"] in seen:
+            old, n = i["tc"], int(m[3]) if clash else 1
+            while f"{head}{code}-{n:03d}" in used | seen:
+                n += 1
+            i["tc"] = f"{head}{code}-{n:03d}"
+            moved.append((old, i["tc"]))
+        seen.add(i["tc"])
+    if moved and (API.cdir(cid) / "manual.json").exists():
+        man = manual_mod.load(API.cdir(cid))
+        for part in ("cases", "results"):
+            for old, new in moved:
+                if old in man[part]:
+                    man[part].setdefault(new, json.loads(json.dumps(man[part][old])))
+        manual_mod.save(API.cdir(cid), man)
+    ID_SEEN[cid] = (sig[0], tuple((i["id"], i.get("tc"), (i.get("cases") or [""])[0]) for i in s["suite"]))
 
 
 def say(cid, text="", kind="text", who="atlas", **data):
@@ -374,7 +428,7 @@ def live(cid):
 def greet_home():
     s = state(HOME)
     if not s["msgs"]:
-        say(HOME, "Hi! I am Atlas. I test websites by chatting. No project is selected yet.\n\nWhat is the project called? (for example: ELB tender)\n"
+        say(HOME, "Hi! I am Atlas. I test websites by chatting. No project is selected yet.\n\nWhat is the project called? (for example: My web shop)\n"
                   "Or pick an existing project from the box at the top.", "text")
 
 
@@ -408,10 +462,12 @@ def need_access(cid, password_only=False):
 
 def ask_access(cid, password_only=False):
     c = API.conn(cid)
-    fields = [{"name": "url", "label": "Website address", "placeholder": "https://tender.example.com", "value": c.get("url", "")},
-              {"name": "email", "label": "Test login email", "placeholder": "tester@company.com", "value": c.get("email", "")},
+    fields = [{"name": "url", "label": "Website address", "placeholder": "https://www.example.com", "value": c.get("url", "")},
+              {"name": "email", "label": "Test login: email or user name", "placeholder": "tester@company.com", "value": c.get("email", "")},
               {"name": "password", "label": "Test login password", "type": "password", "note": "By default kept in memory only: after a restart I ask again."},
-              {"name": "remember", "label": "Remember it on this computer, so I never ask again (saved in the .env file, which git never uploads)", "type": "checkbox"}]
+              {"name": "remember", "label": "Remember it on this computer, so I never ask again (saved in the .env file, which git never uploads)", "type": "checkbox"},
+              {"name": "public", "label": "This site has no login: test what every visitor sees (leave the login empty)", "type": "checkbox"},
+              {"name": "allowed", "label": "For a site without a login: I own it, or I have permission to test it", "type": "checkbox"}]
     say(cid, "To test the site I need its address and a login I may use." if not password_only else "The server was restarted, so I need the password again. Tick “Remember it” and I will not ask again.",
         "form", name="access", fields=fields, submit="Save")
 
@@ -423,8 +479,14 @@ def submit_access(cid, v):
     if not url.startswith(("http://", "https://")):
         say(cid, "That does not look like a website address. Type it like https://your-site.example.com")
         return ask_access(cid)
-    c = dict(API.conn(cid))
-    c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip())
+    on, c = lambda k: v.get(k) in (True, "true", "on", 1, "1"), dict(API.conn(cid))
+    public = on("public") and not (v.get("email") or v.get("password"))
+    if public and not on("allowed"):
+        say(cid, "Testing sends many requests to a site. For a site without a login, please tick that you own it or have permission to test it.")
+        return ask_access(cid)
+    c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip(), auth="none" if public else "")
+    if public:
+        audit(cid, "public_site_allowed", c["url"], "tester")
     remembered = ""
     if v.get("remember") in (True, "true", "on", 1, "1") and v.get("password") and c["email"]:
         pref = "PROJ_" + re.sub(r"[^A-Z0-9]+", "_", c["id"].upper()).strip("_")
@@ -450,7 +512,7 @@ def submit_access(cid, v):
             if m["kind"] == "form" and m.get("name") == "access":
                 m.update(kind="text", text="(the address and login form: done)", fields=[], buttons=[])
     save(cid)
-    say(cid, f"Address and login saved for {c['name']}.{remembered}", "text", who="user")
+    say(cid, f"Address saved for {c['name']}: a site without a login." if public else f"Address and login saved for {c['name']}.{remembered}", "text", who="user")
     if state(cid)["suite"] or docs_of(cid):
         say(cid, "Ready. Tell me what to test, or press a button below.", "text")      # a project that already has a suite or documents is never taken back to the first question
     else:
@@ -551,7 +613,7 @@ def need_code(cid, label, attempt=0):
     """The site wants a 6-digit code after the password. Order: an authenticator key saved in the Credentials tab (Atlas makes the code itself), a fixed code saved there, then ask the tester."""
     folder = API.cdir(cid)
     if attempt == 0:
-        key = vault.find_kind(cid, folder, "authenticator key")
+        key = vault.find_kind(cid, folder, "authenticator key", (API.creds(API.conn(cid) or {"id": cid}) or ("",))[0])
         if key:
             try:
                 code = vault.totp(vault.secret_of(cid, folder, key["id"]))
@@ -648,7 +710,7 @@ STEPS_HELP = """Steps use only: goto (value=/path), click (target=visible label)
 expect_url (value), expect_visible (target), upload (target=label of a file field, file=pdf|xlsx|docx|csv|txt|png|dxf|dwg), wait (value=seconds).
 3 to 10 steps per scenario. Start with goto. Every scenario ends with at least one expect_* step that proves the promise. Use labels exactly as a user sees them.
 Never click delete, remove, pay, purchase, send, publish, archive, transfer or invite.
-If the guide says a feature needs data first (for example: a tender must exist before its stages), the scenario may CREATE test data: use names that start with ATLAS-TEST,
+If the guide says a feature needs data first (for example: an order must exist before it can be tracked), the scenario may CREATE test data: use names that start with ATLAS-TEST,
 set "writes": true on that scenario, and use upload steps for files. Scenarios that only look, open, search or filter have "writes": false.
 Approval or sign-off buttons (Approve, Sign off) may be used in a scenario when the guide describes them: the tester is asked before each such click."""
 
@@ -670,7 +732,7 @@ def _brief_prompt(c, d, tabs, docs, entries, focus=None):
     head = (f"Write scenarios ONLY for these NEW things on the site (everything else is already tested):\n{focus}\n\n" if focus else "")
     return f"""{head}Product: {c['name']} ({c['url']}).
 
-SITE MAP (pages the tester can open, found by exploring the logged-in site):
+SITE MAP (pages the tester can open, found by exploring the {"site as a visitor: it has NO login, so never write a sign-in step or a “logged in” precondition" if d.get("public") else "logged-in site"}):
 {screens}
 
 API FEATURES SEEN BY TAB:
@@ -692,7 +754,7 @@ Write the test plan as JSON:
 {{"summary": "2-3 plain sentences: what this product does and who uses it",
  "scenarios": [   // at most {max(FLOWS_MAX, min(60, 2 * len(d.get("screens", []))))}; the user journeys and screens the documents promise, in the order a user meets them
    {{"id": "S1", "title": "short plain title", "area": "tab or section name = the module", "promise": "the sentence or feature in the documents this checks (short)", "writes": false,
-     "priority": "P0 (login, data loss, security) | P1 (core flow) | P2 (normal) | P3 (cosmetic)", "preconditions": "what must be true before (logged in as ..., a tender exists ...)",
+     "priority": "P0 (login, data loss, security) | P1 (core flow) | P2 (normal) | P3 (cosmetic)", "preconditions": "what must be true before (logged in as ..., an order exists ...)",
      "test_data": "data used, or none", "expected": "the expected result in one plain sentence",
      "kind": "positive (the normal, correct use) | negative (wrong or missing input, something not allowed: the product must refuse politely) | edge (very long text, special characters, boundary values, duplicates)",
      "steps": [ {{"do":"goto","value":"/path from the SITE MAP"}}, {{"do":"click","target":"visible label"}}, {{"do":"expect_text","value":"text a user would see"}} ]}} ],
@@ -700,6 +762,7 @@ Write the test plan as JSON:
  "agent_prompts": [ {{"text": "a realistic question a real user would ask the product's chat agent, taken from the documents", "expect": "what a good answer contains"}} ]   // at most {PROMPTS_MAX}
 }}
 {STEPS_HELP}
+Other people use this site too. Never check a record, a name, a price, a count or a date that is only there today (a guest's booking, "December 2026", "Messages 18"): check headings, labels, column names, buttons and messages, or a record the scenario itself creates.
 Coverage rule: for every important form or feature write the normal use (positive). For a form with required fields or limits ALSO write at least one negative scenario (a required field left empty, an invalid value, something the user may not do) and, where it makes sense, one edge scenario (a very long name, special characters like <>&\" and accents, a duplicate name). A negative or edge scenario passes when the product refuses or handles it politely: end it with an expect_text of the error message a user would see, or an expect_no_text of the success message. Mark each scenario with its "kind"."""
 
 
@@ -725,7 +788,7 @@ def forms_text(d):
             fields += [f"{c['label']} ({c.get('kind') or 'option'})" for c in x.get("checks", [])]
             btns = [b["text"] for b in x.get("btns", []) if b.get("inDialog") and b["text"] and not re.search(r"^close", b["text"], re.I)]
             files = [f.get("label") or f.get("name") or "file" for f in x.get("files", [])]
-            out.append(f"- On {sc['path']}, the button “{x['via']}” opens a form. Fields: {'; '.join(fields) or 'none'}." + (f" File fields: {', '.join(files)}." if files else "") + (f" The form's own buttons: {', '.join(btns)}." if btns else ""))
+            out.append(f"- On {sc['path']}, the button “{x['via']}” opens a form. Fields: {'; '.join(fields[:15]) or 'none'}{' and more' if len(fields) > 15 else ''}." + (f" File fields: {', '.join(files)}." if files else "") + (f" The form's own buttons: {', '.join(btns)}." if btns else ""))
     return "\n".join(out[:25])
 
 
@@ -854,6 +917,7 @@ def build_suite(cid, progress):
            " That is fewer API calls than pages, which usually means the site loaded slowly while I looked. Say “rebuild the suite” to explore again before you rely on this map." if thin else
            (" The pages open by clicking the menu (their address does not change) and share very few API calls, which is normal for a single-page app that loads its data once." if menu_site and len(d["endpoints"]) < len(d["screens"]) else "")), "text",
         **({"buttons": [btn("Explore again (rebuild the suite)", "build", "pri")]} if thin else {}))
+    ask_other_hosts(cid, d)
     brief, docs = None, docs_of(cid)
     op_step(cid, 0, f"done: {len(d['screens'])} pages, {len(d['endpoints'])} API calls")
     op_step(cid, 1, ", ".join(f"{x['name']} ({max(1, len(x['text']) // 1000)}k characters)" for x in docs) or "no documents: the suite is built from the site only")
@@ -869,7 +933,7 @@ def build_suite(cid, progress):
         say(cid, "The AI part is not available on this computer, so I build the suite from the site only.", "text")
     op_step(cid, 3, "grouping API checks and adding the scenarios")
     suite = []
-    cases = testgen.make_cases(tabs)
+    cases = testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid))
     for t in tabs:
         ids = [x["id"] for x in cases if x["tab"] == t["name"]]
         if ids:
@@ -879,7 +943,7 @@ def build_suite(cid, progress):
         if eps:
             wc = apiagent.make_cases([e for f in t["features"] for e in f["endpoints"] if e["key"] in eps])
             suite.append({"id": f"APIW-{slug(t['name'])}", "type": "apiwrite", "title": f"API create/update tests: {t['name']}", "area": t["name"], "endpoints": eps, "n": len(wc),
-                          "writes": True, "promise": "calls that save data refuse bad input politely and need a login"})
+                          "writes": True, "promise": "calls that save data refuse bad input politely" + ("" if d.get("public") else " and need a login")})
     shown = [sc for sc in d["screens"] if not sc.get("error") and sc.get("path")]
     if shown:
         suite.append({"id": "PAGE-quality", "type": "pagecheck", "title": "Page quality: fits phone and tablet, accessibility, load time, console errors", "area": "Whole site",
@@ -906,8 +970,15 @@ def build_suite(cid, progress):
         suite.append({"id": "AGENT-chat", "type": "agent", "title": f"Agent chat: {chat['label']} ({len(prompts)} prompts)", "area": chat["tab"], "entry": chat["id"], "prompts": prompts})
     for n, wf in enumerate([e for e in entries if e["kind"] == "workflow"][:6]):               # every staged workflow of the site is its own test, not only the first
         suite.append({"id": "AGENT-workflow" if n == 0 else f"AGENT-workflow-{n + 1}", "type": "workflow", "title": f"Workflow: {wf['label'][:70]}", "area": wf["tab"], "entry": wf["id"]})
+    try:
+        more, said = studio_ext.suite_items(cid, {"c": c, "d": d, "email": email, "pw": pw}, progress)
+        suite += more
+        if said:
+            say(cid, said, "text")
+    except Exception as exc:                                       # noqa: BLE001
+        say(cid, f"I could not read the playbooks and roles ({redact(str(exc).splitlines()[0] if str(exc) else type(exc).__name__, 140)}). The rest of the suite is ready; say “find playbooks” to try again.", "text")
     s = state(cid)
-    s["suite"], s["brief"] = suite, brief
+    s["suite"], s["brief"] = suite + explorer_ext.kept(s["suite"]), brief
     save(cid)
     try:
         build_doc_api_items(cid)                                   # API calls the technical document names and the site map does not know
@@ -916,6 +987,30 @@ def build_suite(cid, progress):
         pass
     _suite_card(cid, suite, brief)
     return {"items": len(suite)}
+
+
+def ask_other_hosts(cid, d):
+    """The pages use an API on an address of another owner (shop.com asks xyz.onrender.com). It is listed, and tested only after the tester says that it is theirs."""
+    c = API.conn(cid) or {}
+    asked = set(c.get("api_hosts") or []) | set(c.get("not_api_hosts") or [])
+    new = [(h, o) for h, o in (d.get("other_hosts") or {}).items() if h not in asked][:4]
+    for h, o in new:
+        say(cid, f"The pages also get data from {h} ({o['calls']} call{'s' if o['calls'] != 1 else ''}, for example {o['example']}). I have not tested it, because its address does not belong to this site. Is it this product's own API, and may I test it?",
+            "card", title="An API on another address", lines=[f"Address: {h}", "Yes: I explore the site again and test those calls too (reading only, unless you allow test records).", "No: I leave it alone and never ask again."],
+            buttons=[btn("Yes, it is ours: test it", "api_host_yes", "pri", host=h), btn("No, leave it alone", "api_host_no", host=h)])
+
+
+def answer_other_host(cid, host, yes):
+    c, d = dict(API.conn(cid) or {}), load_json(API.cdir(cid) / "discovery.json", None) or {}
+    if host not in (d.get("other_hosts") or {}):
+        return False
+    key, drop = ("api_hosts", "not_api_hosts") if yes else ("not_api_hosts", "api_hosts")
+    c[key] = sorted(set(c.get(key) or []) | {host})
+    c[drop] = [h for h in c.get(drop) or [] if h != host]
+    API.save_conn(c)
+    audit(cid, "api_host_allowed" if yes else "api_host_refused", host, "tester")
+    say(cid, f"OK: {host} belongs to this product. Press “Rebuild the suite” and I test its calls too." if yes else f"OK: I leave {host} alone.", "text", **({"buttons": [btn("Rebuild the suite", "build", "pri")]} if yes else {}))
+    return True
 
 
 def _explore(cid, c, progress):
@@ -937,7 +1032,7 @@ def _suite_card(cid, suite, brief):
     gaps, has_docs = real_gaps(cid, brief)
     say(cid, "Your test suite is ready.", "card", title="Test suite",
         lines=([brief["summary"]] if brief and brief.get("summary") else [])
-        + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios, {n['agent']} agent chat test, {n['workflow']} staged workflow"]
+        + [f"{n['api']} API groups ({checks} checks), {n['flow']} step-by-step scenarios, {n['agent']} agent chat test, {n['workflow']} staged workflow" + (f", {sum(1 for i in suite if i['type'] == 'playbook')} playbook runs (each asks before it spends money)" if any(i["type"] == "playbook" for i in suite) else "")]
         + ([f"Checked every expected word against the real pages: {brief['grounding'].get('kept', 0)} confirmed, {brief['grounding'].get('converted', 0) + brief['grounding'].get('fixed', 0)} corrected, {brief['grounding'].get('dropped', 0)} removed because the page never shows them"]
            if brief and brief.get("grounding", {}).get("checked") else [])
         + [f"{i + 1}. {x['title']}" for i, x in enumerate(suite)][:40]
@@ -975,7 +1070,7 @@ def check_changes(cid, progress):
         say(cid, "Nothing new: the pages and APIs are the same as when the suite was built.", "text")
         return {"changes": 0}
     tabs = atlas_mod.build(new["endpoints"], new["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
-    cmap = {x["id"]: x["endpoint"] for x in testgen.make_cases(tabs)}
+    cmap = {x["id"]: x["endpoint"] for x in testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid))}
     hit = impact.impacted(state(cid)["suite"], dff, cmap)
     lines = ([f"New page: {n} ({p})" for p, n in dff["added_pages"].items()] + [f"Page not found anymore: {n} ({p})" for p, n in dff["gone_pages"].items()]
              + [f"Page changed: {v['name']} ({p}): " + impact._page_reason(v)[9:-1] for p, v in dff["changed_pages"].items()]
@@ -1002,7 +1097,7 @@ def build_new_items(cid, progress):
     s["suite"] = [i for i in s["suite"] if not i.get("new")]
     new_items = []
     eps = set(pend.get("eps", []))
-    cases = [x for x in testgen.make_cases(tabs) if any(x["endpoint"] == k for k in eps)]
+    cases = [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid)) if any(x["endpoint"] == k for k in eps)]
     if cases:
         new_items.append({"id": "NEW-API", "type": "api", "title": f"API checks: {len(cases)} new calls", "area": "new", "cases": [x["id"] for x in cases], "n": len(cases), "new": True})
     focus = "\n".join([f"- new page {n} at {p}" for p, n in pend.get("pages", {}).items()] + [f"- new API call {k}" for k in sorted(eps)[:20]])
@@ -1038,7 +1133,7 @@ def _gap_prompt(c, d, suite, docs):
     items = "\n".join(f"- {i['id']} | {i.get('tc', '')} | {i['title']} | area: {i.get('area', '')} | checks: {i.get('promise', '')}" for i in suite[:90])
     return f"""Product: {c['name']} ({c['url']}).
 
-SITE MAP (pages found by exploring the logged-in site):
+SITE MAP (pages found by exploring the {"site as a visitor: it has NO login, so never write a sign-in step or a “logged in” precondition" if d.get("public") else "logged-in site"}):
 {screens}
 
 TEST ITEMS (what the suite tests today):
@@ -1257,20 +1352,35 @@ def repair_item(cid, item, res):
     return True
 
 
+OWN_FAULT = re.compile(r"^(Locator|Page|Frame|ElementHandle)\.\w+:|Timeout \d+ms exceeded")          # the words of the browser driver, not of the page
+
+
 def _diagnose(cid, item, res):
     f = next((x for x in res["steps"] if x["status"] == "failed"), None)
     if not f or not brain.available():
         return None
-    try:
-        return brain.ask_json(
-            "A browser test failed. Decide if it is a PRODUCT bug or a TEST problem (the test used a wrong label or address).\n"
-            f"Scenario: {item['title']}. It checks this promise from the documents: {item.get('promise') or '-'}\n"
+    seen = (f"Scenario: {item['title']}. It checks this promise from the documents: {item.get('promise') or '-'}\n"
             f"Steps so far: {[(x['do'], x.get('target') or x.get('value'), x['status']) for x in res['steps']]}\n"
             f"Failed step: {f['do']} {f.get('target') or f.get('value')} -> {f['detail']}\n"
-            f"The page offered: {f.get('hint')}\n"
+            f"The page offered: {f.get('hint')}\n")
+    try:
+        first = brain.ask_json(
+            "A browser test failed. Decide if it is a PRODUCT bug or a TEST problem (the test used a wrong label or address).\n" + seen +
             'Return {"verdict":"product_bug|test_problem|data_missing|unclear","plain":"2 short sentences a non-technical tester understands",'
             '"for_developer":"1 sentence naming the screen or feature to check"}',
             "You are a precise QA engineer. Be honest when it is unclear.", timeout=120)
+        if first.get("verdict") == "product_bug" and not res.get("api_errors") and OWN_FAULT.search(f["detail"]):
+            return {**first, "verdict": "unclear", "plain": f"{first.get('plain', '')} Atlas itself could not do this step in time, and that alone does not prove a bug."}
+        if first.get("verdict") == "product_bug" and not res.get("api_errors"):
+            second = brain.ask_json(
+                "A tester wants to report this failed browser test as a bug of the product. A wrong bug report is worse than none. Look for an innocent reason: the test expects records, dates or prices "
+                "that people change, it guessed a wording or a behaviour nobody promised, it skipped a step, it was signed out, the page was still loading.\n" + seen +
+                f"The tester says: {first.get('plain', '')}\n"
+                'Return {"certain_bug": true or false, "reason": "1 short sentence"}. true only when no innocent reason fits.',
+                "You are a sceptical senior QA engineer who checks bug reports before they are filed.", timeout=120)
+            if second.get("certain_bug") is not True:
+                first = {**first, "verdict": "unclear", "plain": f"{first.get('plain', '')} A second check was not sure: {second.get('reason', '')}"}
+        return first
     except Exception:                                                  # noqa: BLE001
         return None
 
@@ -1283,7 +1393,7 @@ def input_mode(cid, what="files or details"):
         return s["input_mode"]
     if unattended(cid):
         return "auto"
-    say(cid, f"Some tests need {what} before they can go on (for example a drawing, a BOQ or a specification). Who should provide them?", "card", title="Inputs: yours or generated?",
+    say(cid, f"Some tests need {what} before they can go on (for example a document, a table or a picture). Who should provide them?", "card", title="Inputs: yours or generated?",
         lines=["Your own: you upload real files and give real values. Best for a real result: the product reads them like a customer's files.",
                "Generated: Atlas makes small sample files itself. Quick, but a sample drawing is almost empty, so a product that reads drawings may answer “the drawing was not read” and the test cannot move on.",
                "Either way I ask nothing again during this run."],
@@ -1432,7 +1542,7 @@ def _hooks(cid):
 def _exec_api(cid, item, ctx, progress):
     c, d, email, pw = ctx["c"], ctx["d"], ctx["email"], ctx["pw"]
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
-    cases = [x for x in testgen.make_cases(tabs) if x["id"] in set(item["cases"])]
+    cases = [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid)) if x["id"] in set(item["cases"])]
     shapes = {e["key"]: e["shape"] for t in tabs for f in t["features"] for e in f["endpoints"] if e.get("shape")}
     def session():
         if "api_headers" not in ctx:
@@ -1441,7 +1551,7 @@ def _exec_api(cid, item, ctx, progress):
     res = testgen.run_cases(c["url"], d["login"], email, pw, cases, shapes, progress, session)
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
-    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok,
+    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok, "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"]} for r in res},
            "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → HTTP {r.get('http')} in {r.get('ms')} ms" for r in res if r["status"] == "passed"][:40]}
     if bad:
@@ -1456,8 +1566,10 @@ def _write_cases(cid, item):
         return []
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     want = set(item.get("endpoints", []))
-    eps = [e for t in tabs for f in t["features"] for e in f["endpoints"] if e["key"] in want]
-    return apiagent.make_cases(eps + [apidoc.as_write_endpoint(e) for e in item.get("doc_endpoints", [])])
+    docs = [apidoc.as_write_endpoint(e) for e in item.get("doc_endpoints", [])]
+    every = [e for t in tabs for f in t["features"] for e in f["endpoints"] if apiagent.testable(e) == ""]            # numbered over the whole site, so W-001 is one test and not one per page
+    want |= {e["key"] for e in docs}
+    return [{**x, "open_site": bool(d.get("public_area"))} for x in apiagent.make_cases(every + docs, keep=API.cdir(cid)) if x["endpoint"] in want and not (d.get("public") and x["check"] == "NOAUTH")]
 
 
 def build_doc_api_items(cid, progress=None):
@@ -1492,7 +1604,7 @@ def build_doc_api_items(cid, progress=None):
 
 def _exec_apidoc(cid, item, ctx, progress):
     c, d, email, pw = ctx["c"], ctx["d"], ctx["email"], ctx["pw"]
-    res = apidoc.run_reads(c["url"], d["login"], email, pw, item["eps"], progress)
+    res = apidoc.run_reads(c["url"], d["login"], email, pw, item["eps"], progress, bool(d.get("public_area")))
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
@@ -1516,7 +1628,7 @@ def _exec_apiwrite(cid, item, ctx, progress):
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped ({len(made)} test record{'s' if len(made) != 1 else ''} created, marked ATLAS-TEST)",
-           "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
+           "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad), "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"]} for r in res},
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → {r['detail']}" for r in res if r["status"] == "passed"][:40],
            "skipped_why": [f"{r['endpoint']}: {r.get('reason', '')}" for r in res if r["status"] == "skipped"][:10]}
     if bad:
@@ -1526,7 +1638,8 @@ def _exec_apiwrite(cid, item, ctx, progress):
 
 
 def _exec_sitecheck(cid, item, ctx, progress):
-    cards, rows = sitecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress)
+    studio_ext.stay_signed_in(cid, ctx, progress, now=True)
+    cards, rows = sitecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
     opened = [r for r in rows if not r.get("error")]
     out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60],
            "proof_lines": [f"{r['path']}: {r['links']} new link(s) checked, {r['findings']} finding(s)" for r in opened],
@@ -1622,7 +1735,8 @@ def roles_accept(cid):
 
 
 def _exec_pagecheck(cid, item, ctx, progress):
-    cards, rows = pagecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress)
+    studio_ext.stay_signed_in(cid, ctx, progress, now=True)
+    cards, rows = pagecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
     opened = [r for r in rows if not r.get("error")]
     out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60],
            "proof_lines": [f"{r['path']} opened in {r['ms']} ms, {r['findings']} finding(s)" for r in opened],
@@ -1704,6 +1818,7 @@ def _exec_crossbrowser(cid, item, ctx, progress):
 
 def _exec_visual(cid, item, ctx, progress):
     folder = API.cdir(cid) / "visual"
+    studio_ext.stay_signed_in(cid, ctx, progress, now=True)
     cards, rows, diffs = crossbrowser.run_visual(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], folder, progress)
     for name, png in diffs.items():
         (_evidence_dir(cid) / f"visual-{ctx.get('run', 'x')}-{name}").write_bytes(png)
@@ -1731,19 +1846,31 @@ def visual_accept(cid):
 
 def _exec_flow(cid, item, ctx, progress):
     ctx["hooks"]["should_stop"] = lambda: bool((CTL.get(cid) or {}).get("stop"))
+    studio_ext.stay_signed_in(cid, ctx, progress)
     ctx["hooks"]["negative"] = (item.get("variant") or "positive") in ("negative", "edge")        # a scenario that is meant to be refused
     r = flowrun.run_flow(ctx["page"], ctx["c"]["url"], td_vars(item["steps"], td_values(cid)), progress, progress.shot, ctx["hooks"])
     if r.get("stopped"):
         return {"status": "skipped", "steps": r["steps"], "api_errors": [], "evidence": {}, "summary": "stopped by you before it finished"}
+    left = any(x["status"] == "passed" and x["do"] == "click" and studio_ext.SIGN_OUT.search(str(x.get("target") or "")) for x in r["steps"])      # the test signed out on purpose: that is what it checks
+    if (left or not r["ok"]) and studio_ext.stay_signed_in(cid, ctx, progress, now=True) and not left and not r["ok"]:
+        # The site signed the test user out: what the test saw was a login page, so it says nothing about the product. Once more, signed in (never when the first try may have saved something).
+        if not item.get("writes") and not ctx.get("signed_out_twice"):
+            ctx["signed_out_twice"] = True
+            try:
+                return _exec_flow(cid, item, ctx, progress)
+            finally:
+                ctx.pop("signed_out_twice", None)
+        return {"status": "needs_review", "steps": r["steps"], "api_errors": [], "evidence": r.get("evidence") or {}, "summary": "the site signed the test user out while this test ran, so it could not be judged. Not reported as a bug."}
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
-    out = {"status": "passed" if r["ok"] else "failed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {}, "end_url": (r.get("evidence") or {}).get("url", ""),
+    held = next((x for x in r["steps"] if flowrun.READ_ONLY in x["detail"]), None)
+    out = {"status": "failed" if not r["ok"] else "skipped" if held else "passed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {}, "end_url": (r.get("evidence") or {}).get("url", ""),
            "healed": r.get("healed", []), "film": save_film(cid, ctx.get("run", "x"), item, r.get("frames", [])),
-           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "")
+           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "") + (f". Not fully tested: {held['detail']}" if held and r["ok"] else "")
            + "".join(f". Label changed on the page: “{h['was']}” is now “{h['now']}” (waiting for your decision in the chat)" for h in r.get("healed", [])[:2])}
     if not r["ok"] and any("no file was given" in x.get("detail", "") for x in r["steps"]) and not r["api_errors"]:
         out["status"], out["summary"] = "skipped", "needs a file you did not provide"
-    elif not r["ok"]:
+    elif not r["ok"] and not ctx.get("confirming"):                        # the repeat only asks: does it fail again?
         out["diagnosis"] = _diagnose(cid, item, r)
     return out
 
@@ -1791,7 +1918,7 @@ def _ok_write(cid):
             API.save_conn(c2)
         audit(cid, {"write_safe": "site_marked_as_test_site", "write_live": "live_write_override"}.get(cmd, "live_write_blocked"), url, "tester")
     else:
-        say(cid, "Some tests need data to exist first (for example a tender before its stages can be tested). May I create test records? They are named ATLAS-TEST-… "
+        say(cid, "Some tests need data to exist first (for example an order before its details can be tested). May I create test records? They are named ATLAS-TEST-… "
                  "and I never delete anything. Approval buttons always ask you first.", "card", title="Test data",
             lines=["Yes: I create ATLAS-TEST records and upload sample files.", "No: read-only tests only; tests that need data are skipped and say so."],
             buttons=[btn("Yes, create test records", "write_yes", "pri"), btn("No, read-only", "write_no")])
@@ -2142,7 +2269,7 @@ WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a
 
 
 def _remember_end_page(cid, item, url, base):
-    """Where a passed scenario ended (for example the page of the tender it just created): a good place to run the staged workflow."""
+    """Where a passed scenario ended (for example the page of the record it just created): a good place to run the staged workflow."""
     from urllib.parse import urlparse
     u = urlparse(url)
     if u.netloc and u.netloc != urlparse(base).netloc:
@@ -2180,7 +2307,7 @@ def record_noun(entry):
     return n[:-1] if n.endswith("s") and len(n) > 3 and not n.endswith("ss") else n
 
 
-def create_test_tender(cid, ctx, progress=None):
+def create_test_record(cid, ctx, progress=None):
     """Make a test record the way the tester would: run the scenario that creates one (it already knows how to fill the form, choose or type a new client, tick a system...)
     and take the page it ends on. Needs the tester's yes to create test records. Returns the page path, or ''."""
     from playwright.sync_api import sync_playwright
@@ -2198,7 +2325,7 @@ def create_test_tender(cid, ctx, progress=None):
         return ""
     item, base = cand[0], ctx["c"]["url"].rstrip("/")
     say(cid, f"No unused page that shows the workflow was found, so I create a test record (a new {noun}) the way you would: I run “{item['title']}”. The records are named ATLAS-TEST and are listed in Test data.", "text")
-    op_detail(cid, f"Creating a test tender: running “{item['title']}” (it fills the form the way you would, and ends on the new tender's page)")
+    op_detail(cid, f"Creating a test {noun}: running “{item['title']}” (it fills the form the way you would, and ends on the page of the new {noun})")
     with sync_playwright() as pw_:
         br = pw_.chromium.launch(headless=True)
         try:
@@ -2224,7 +2351,7 @@ def create_test_tender(cid, ctx, progress=None):
             if not r["ok"]:
                 bad = next((x for x in r["steps"] if x["status"] == "failed"), None)
                 say(cid, "The scenario that creates a record did not finish, so I could not make a test record" + (f": step {bad['n']} ({bad['do']} {bad.get('target') or bad.get('value') or ''}) failed: {bad['detail'][:160]}" if bad else "."), "text")
-                op_detail(cid, "The test tender could not be created: asking you for a test page")
+                op_detail(cid, f"The test {noun} could not be created: asking you for a test page")
                 return ""
             u = urlparse(page.url)
             path = u.path + (f"?{u.query}" if u.query else "")
@@ -2317,7 +2444,7 @@ def _exec_workflow(cid, item, ctx, progress):
     if not e:
         return {"status": "skipped", "summary": "the workflow page is gone - explore again"}
     s = state(cid)
-    ctx["entry"] = e
+    ctx["entry"], noun = e, record_noun(e)
     target = None
     s["pending_resume"] = False
     resume = bool(s.pop("wf_resume", False))
@@ -2325,8 +2452,8 @@ def _exec_workflow(cid, item, ctx, progress):
     if resume:
         made_by_atlas = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]] + [c["name"] for c in reversed(td_of(cid)["created"]) if c.get("kind") == "record" and str(c.get("name", "")).startswith("/")]
         cands = list(dict.fromkeys(([saved] if saved else []) + made_by_atlas))[:8]
-        info = [x for x in (find_workflow_pages(cid, ctx, e, verify=cands) if cands else []) if x.get("done", 1) > 0]       # a tender with nothing done yet has nothing to continue from
-        # the tender to continue is the one that moved on after an approval: not waiting at a gate, and furthest along; a tender still waiting for its approval comes last
+        info = [x for x in (find_workflow_pages(cid, ctx, e, verify=cands) if cands else []) if x.get("done", 1) > 0]       # a record with nothing done yet has nothing to continue from
+        # the record to continue is the one that moved on after an approval: not waiting at a gate, and furthest along; a record still waiting for its approval comes last
         info.sort(key=lambda x: (x.get("waiting", False), -x.get("done", 0), cands.index(x["path"]) if x["path"] in cands else 99))
         if info:
             pick = info[0]
@@ -2336,7 +2463,7 @@ def _exec_workflow(cid, item, ctx, progress):
             s["workflow_target"] = target
             save(cid)
         if not target:
-            return {"status": "skipped", "summary": "nothing to continue: I found no tender made by Atlas that is part-way. Run the workflow first (“run the workflow”)."}
+            return {"status": "skipped", "summary": f"nothing to continue: I found no {noun} made by Atlas that is part-way. Run the workflow first (“run the workflow”)."}
         saved = None
     if saved:
         chk = find_workflow_pages(cid, ctx, e, verify=saved)
@@ -2344,14 +2471,14 @@ def _exec_workflow(cid, item, ctx, progress):
             target = saved
             say(cid, f"I use the test page you chose before: {saved} (it still shows the workflow).", "text")
         elif chk:
-            say(cid, f"The page you chose before ({saved}) was already used: its first stage has its files. Atlas never replaces files, so I need a new, empty test tender.", "text")
+            say(cid, f"The page you chose before ({saved}) was already used: its first stage has its files. Atlas never replaces files, so I need a new, empty test {noun}.", "text")
         else:
             say(cid, f"The page you chose before ({saved}) no longer shows the workflow. I look on the real site again.", "text")
         if not target:
             s["workflow_target"] = None
             save(cid)
     if not target:
-        recent = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]][:5]       # only pages Atlas made itself: the workflow adds files and presses Continue, so never an existing tender
+        recent = [v["path"] for v in sorted(s.get("flow_urls", {}).values(), key=lambda v: -v["at"]) if v["writes"]][:5]       # only pages Atlas made itself: the workflow adds files and presses Continue, so never an existing record
         if recent:
             op_detail(cid, "Checking the pages the earlier scenarios ended on")
             ok = [x for x in find_workflow_pages(cid, ctx, e, verify=recent) if x.get("fresh", True)]
@@ -2361,8 +2488,8 @@ def _exec_workflow(cid, item, ctx, progress):
                 s["workflow_target"] = target
                 save(cid)
     if not target:
-        op_detail(cid, "Creating a test tender of my own (I never pick an existing tender, and I never ask for an address)")
-        made = create_test_tender(cid, ctx, progress)
+        op_detail(cid, f"Creating a test {noun} of my own (I never pick an existing {noun}, and I never ask for an address)")
+        made = create_test_record(cid, ctx, progress)
         if made:
             target = made
             s["workflow_target"] = made
@@ -2374,7 +2501,7 @@ def _exec_workflow(cid, item, ctx, progress):
     if not resume:
         slots = [i for i in agents.plan(e)["inputs"] if i["kind"] == "file"]
         if slots:
-            mode = input_mode(cid, "the files for the first stage (a drawing, a BOQ, a specification)")
+            mode = input_mode(cid, "the files for the first stage (" + (", ".join(i["label"] for i in slots[:3])) + ")")
             if mode == "skip":
                 return {"status": "skipped", "summary": "skipped: you chose to skip the tests that need inputs"}
             if mode == "own":
@@ -2417,7 +2544,7 @@ def _exec_workflow(cid, item, ctx, progress):
             else:
                 for sl in slots:
                     given[sl["name"]] = {"mode": "auto"}
-                say(cid, "Atlas makes small sample files for the first stage. If the product says a drawing was not read, give real files next time (choose “I will provide them”).", "text")
+                say(cid, "Atlas makes small sample files for the first stage. If the product says a file was not read, give real files next time (choose “I will provide them”).", "text")
     ins = API.resolve_inputs(ctx["c"], agents.plan(e)["inputs"], given)
     def _ask(question, options):
         """Let the page's own decision (for example 'Use it anyway') go to the tester. Nobody there (unattended): no button is pressed."""
@@ -2454,12 +2581,12 @@ def _exec_workflow(cid, item, ctx, progress):
         if any("human gate" in n.lower() for n in bt.get("notes", [])):
             link = ctx["c"]["url"].rstrip("/") + target
             say(cid, "The workflow stopped at a human decision (approval or sign-off). Atlas never approves. Decide it yourself in the product, then I carry on from there.", "card", title="Waiting for a human decision",
-                lines=[n for n in bt.get("notes", []) if "gate" in n.lower()][:2] + [f"Tender page: {link}", "How to approve:",
-                       "1. Press “Open the tender” below (it opens the product in a new tab; sign in if it asks).",
+                lines=[n for n in bt.get("notes", []) if "gate" in n.lower()][:2] + [f"Page: {link}", "How to approve:",
+                       "1. Press “Open the page” below (it opens the product in a new tab; sign in if it asks).",
                        "2. In the stage strip at the top, the stage that waits shows “Awaiting approval”. Scroll down to the gate section named above.",
                        "3. Check what it shows and press the approve button there. This is your decision; Atlas never presses it.",
                        "4. Come back here and press “I approved it: continue from where it is”."],
-                buttons=[btn("Open the tender", "open_url", "pri", url=link), btn("I approved it: continue from where it is", "wf_resume")])
+                buttons=[btn("Open the page", "open_url", "pri", url=link), btn("I approved it: continue from where it is", "wf_resume")])
         done_n, total_n = len(bt.get("runs", [])), len(e.get("stages") or [])
         if res["status"] != "passed" and not any("human gate" in n.lower() for n in bt.get("notes", [])) and (not total_n or done_n < total_n):
             s["wf_stall"] = {"summary": res["summary"][:300], "done": done_n, "total": total_n, "notes": [str(n)[:200] for n in bt.get("notes", [])[:3]], "page": target}
@@ -2473,6 +2600,10 @@ def _exec_workflow(cid, item, ctx, progress):
 
 
 EXEC = {"api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "aiqual": _exec_aiqual, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+
+
+studio_ext.install(sys.modules[__name__])
+explorer_ext.install(sys.modules[__name__])
 
 
 def _run_item_once(cid, item, ctx, progress):
@@ -2557,7 +2688,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "pagecheck": "Page quality", "sitecheck": "Site health", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow"}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "explore": "Explorer agent", "pagecheck": "Page quality", "sitecheck": "Site health", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow", **studio_ext.LABELS}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -2622,8 +2753,9 @@ def run_suite(cid, progress, only=None):
                 break
         if not signed:
             br.close()
-            raise RuntimeError("could not sign in through the login form" + (f" ({redact(last_err, 120)})" if "last_err" in dir() else ""))
+            raise RuntimeError(("the site did not open" if email == NO_LOGIN else "could not sign in through the login form") + (f" ({redact(last_err, 120)})" if "last_err" in dir() else ""))
         ctx["page"] = page
+        studio_ext.remember_signed_in(ctx)
         ctx["br"] = br
         while idx < len(items) and not stopped:
             item = items[idx]
@@ -2674,7 +2806,7 @@ def run_suite(cid, progress, only=None):
                 say(cid, f"Skipped: {skip_reason}.", "result", status="skipped")
                 idx += 1
                 continue
-            res = _run_item(cid, item, ctx, progress)
+            res = studio_ext.confirm(cid, item, ctx, progress, _run_item(cid, item, ctx, progress))
             save_proof(cid, rid, item, res)
             ctx["blocked_row"] = ctx.get("blocked_row", 0) + 1 if res["status"] == "blocked" else 0
             if item["type"] == "flow" and res["status"] == "passed" and res.get("end_url"):
@@ -2684,7 +2816,10 @@ def run_suite(cid, progress, only=None):
             if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
                 res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
                 res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual", "validation")}
+            elif item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") in ("data_missing", "unclear") and not res.get("api_errors"):
+                res["status"] = "needs_review"                        # not certain, so not a bug: a person looks at it
+                res["summary"] = f"needs a look, not reported as a bug ({VERDICT[res['diagnosis']['verdict']].lower()}): " + (res["diagnosis"].get("plain") or "")[:400]
+            keep = {k: v for k, v in res.items() if k in ("status", "summary", "case_status", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual", "validation", "review", "seen")}
             run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
             try:
                 record_created(cid, item, res, rid)
@@ -2714,7 +2849,10 @@ def run_suite(cid, progress, only=None):
                     if item["type"] == "flow":
                         b = record_flow_bug(cid, item, res, rid)
                         saved = [b] if b else []
-                    elif item["type"] in ("api", "apiwrite", "apidoc", "golden", "aisec", "aiqual") and res.get("cards"):
+                    elif res.get("cards"):
+                        if item["type"] in ("agent", "workflow"):                # judged by general rules and seen once: a person confirms them
+                            for x in res["cards"]:
+                                x["confidence"] = "unverified"
                         saved = [x for x in record_api_bugs(cid, item, res["cards"], rid, c["url"])]
                 except Exception:                                         # noqa: BLE001
                     saved = []
@@ -2759,13 +2897,14 @@ def run_suite(cid, progress, only=None):
     ok = sum(1 for r in run["results"] if r["status"] == "passed")
     bad = sum(1 for r in run["results"] if r["status"] == "failed")
     waiting = sum(1 for r in run["results"] if r["status"] == "waiting")
+    look = sum(1 for r in run["results"] if r["status"] in ("needs_review", "unstable"))
     run["state"], run["ended"] = ("stopped" if stopped else "done"), int(time.time())
     audit(cid, "run_" + run["state"], f"{ok} passed, {bad} problems")
     (API.cdir(cid) / "studio_runs").mkdir(exist_ok=True)
     save_json(API.cdir(cid) / "studio_runs" / f"{rid}.json", run)
     ai = f"AI use in this session: {brain.USAGE['calls']} calls" if brain.USAGE["calls"] else "No AI calls used."
     say(cid, "Stopped." if stopped else "Finished.", "card", title="Result",
-        lines=[f"{ok} passed, {bad} had problems" + (f", {waiting} waiting for your decision (not finished)" if waiting else "") + f", {len(run['results']) - ok - bad - waiting} skipped or test problems", ai] + ([f"Looks fixed now: {', '.join(fixed)}"] if fixed else []),
+        lines=[f"{ok} passed, {bad} had problems" + (f", {waiting} waiting for your decision (not finished)" if waiting else "") + (f", {look} need a look (not reported as bugs)" if look else "") + f", {len(run['results']) - ok - bad - waiting - look} skipped or test problems", ai] + ([f"Looks fixed now: {', '.join(fixed)}"] if fixed else []),
         buttons=[btn("Test everything again", "run"), btn("Is anything new on the site?", "check_changes")])
     save(cid)
     return {"ok": ok, "failed": bad, "run": rid}
@@ -2802,7 +2941,7 @@ def quality(cid):
     else:
         coverage = (len(latest) / len(ids)) if ids else None
         cov_note = f"{len(latest)} of {len(ids)} test items have been run (run “Documents versus the application” for a better number)"
-    open_bugs = [b for b in bugs if bug_open(b)]
+    open_bugs = [b for b in bugs if bug_open(b) and b.get("confidence") != "unverified"]          # an unconfirmed finding is a question, not a defect
     trend = []
     for r in runs[-10:]:
         ex = [x for x in r.get("results", []) if x["status"] in ("passed", "failed")]
@@ -3137,6 +3276,23 @@ def app_map(cid):
         "workflows": sum(1 for p in pages if p["stages"]), "uploads": sum(1 for p in pages if p["uploads"] or any(f["files"] for f in p["forms"])), "untested": sum(1 for p in pages if not p["tests"] and not p["error"])}}
 
 
+def coverage_of(cid):
+    """What exploring found against what was really tested (see coverage.py)."""
+    d = load_json(API.cdir(cid) / "discovery.json", None)
+    if not d:
+        return covlist.build({}, [])
+    suite = state(cid)["suite"]
+    runs = [dict(r) for r in _runs_old_to_new(cid)]
+    cases = {}
+    if any(i["type"] in ("api", "apiwrite") for i in suite):
+        for i in suite:
+            if i["type"] == "api":
+                cases.update({x["id"]: x["endpoint"] for x in _api_cases(cid, i)})
+            elif i["type"] == "apiwrite":
+                cases.update({x["id"]: x["endpoint"] for x in _write_cases(cid, i)})
+    return covlist.build(d, suite, runs, bool(state(cid).get("allow_write")), cases)
+
+
 # ------------------------------------------------------------------ bugs (evidence-based, grouped by root cause)
 SEVERITY = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
 
@@ -3170,6 +3326,7 @@ def _save_shot(cid, prefix, b64):
 
 def manual_do(cid, what, b):
     """Every change a person makes in the manual testing view. Returns a small dict for the page."""
+    state(cid)                                                  # see structured()
     with LOCK:
         d = manual_mod.load(API.cdir(cid))
         by = str(b.get("by", ""))[:60]
@@ -3466,6 +3623,8 @@ def _mark_fixed(cid, run):
     with LOCK:
         bugs = bugs_of(cid)
         for b in bugs:
+            if str(b.get("key", "")).startswith("page:") and run.get("id") in b.get("runs", []):
+                continue                                                 # a page quality test "passes" although it found something: this very run saw the bug
             if b["status"] in OPEN_STATES + ("fixed", "retest") and b.get("item") in passed:
                 _to(b, "verified", "atlas", f"the test passed in run {run.get('id', '')}")
                 b["fixed_at"], b["fixed_in_run"] = int(time.time()), run.get("id", "")
@@ -3546,11 +3705,16 @@ def record_flow_bug(cid, item, res, run_id):
             cause = "Atlas could not tell if this is a product bug or a mistake in the test. Check by hand first. " + cause
     else:
         return None
-    actual = (f["detail"] if f else f"HTTP {api['status']}") + (f". The page offered: {', '.join(f.get('hint', {}).get('buttons', [])[:6])}" if f and f.get("hint") else "")
+    actual = (f"The server answered {api['status']} to {api['method']} {api['path']} while these steps ran" + (f". Then: {f['detail']}" if f else "") if api else f["detail"]) + (f". The page offered: {', '.join(f.get('hint', {}).get('buttons', [])[:6])}" if f and f.get("hint") else "")
+    actual += f" ({res['seen']})" if res.get("seen") else ""
     steps = _tc_steps(item, f["n"] if f else None)
     evd = {"url": ev.get("url", ""), "console": ev.get("console", []), "network": ev.get("network", [])}
     return _record(cid, item, run_id, key, title, item.get("area", ""), item["title"], sev, steps, item.get("expected") or item.get("promise") or "The step works",
                    actual, cause, evd, ev.get("screenshot"), "Developer (screen/feature)", "" if (api or dg.get("verdict") == "product_bug") else "unverified")
+
+
+EXPECTED = {"auth_open": "The server refuses (401 or 403), or gives no data", "missing_5xx": "“Not found” (404), not a crash", "missing_data": "“Not found” (404), not somebody's data", "slow": "An answer in a few seconds, every time",
+            "bad_5xx": "A clean answer or a clear “bad request” (400), not a crash", "junk_5xx": "The odd values are ignored or refused, not a crash", "open_5xx": "A normal answer (200)", "leak": "No passwords, keys or internal error details in the reply"}
 
 
 def record_api_bugs(cid, item, cards, run_id, base):
@@ -3558,20 +3722,25 @@ def record_api_bugs(cid, item, cards, run_id, base):
     for x in cards:
         w, dev = x["where"], x["developer"]
         page_q = w.get("feature") in ("page quality", "site health")
-        key = f"page:{x['key']}" + (":" + str(dev.get("detail", ""))[:80] if x["key"] in ("s_link", "s_ext") else "") if page_q else f"api:{x['key']}:{w.get('endpoint', '')}"      # the same page problem on 8 pages is ONE bug
+        key = f"page:{x['key']}" + (":" + str(dev.get("detail", ""))[:80] if x["key"] in ("s_link", "s_ext") else ":" + re.sub(r"\d+", "#", str(dev.get("detail", "")))[:80] if x["key"] == "p_console" else "") if page_q else f"api:{x['key']}:{w.get('endpoint', '')}"      # the same page problem on 8 pages is ONE bug
         sev = x.get("severity") or ("Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High"))
         method = dev.get("method") or "GET"
-        steps = ["Sign in as the test admin" if "AUTH" not in x["key"] and x["key"] != "w_noauth" else "Do not sign in", f"Send {method} {base}{dev.get('path') or ''}" + (f" with the body {dev['body']}" if dev.get("body") else ""),
+        nobody = x["key"] in ("auth_open", "w_noauth") or "AUTH" in x["key"]
+        steps = ["Do not sign in (use a private window, or a tool that sends no login)" if nobody else "Sign in as the test user", f"Send {method} {full_url(base, dev.get('path'))}" + (f" with the body {dev['body']}" if dev.get("body") else ""),
                  "Compare the reply with the expected result"]
-        b = _record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, x.get("steps") or steps, x.get("expected") or "A clean, correct answer without internal details",
-                    x.get("actual") or f"HTTP {dev.get('http')}: {dev.get('detail')}", "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
-                    None, x["owner"])
+        b = _record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, x.get("steps") or steps, x.get("expected") or EXPECTED.get(x["key"]) or "A clean, correct answer without internal details",
+                    (x.get("actual") or f"HTTP {dev.get('http')}: {dev.get('detail')}") + (f" ({x['seen']})" if x.get("seen") else ""), "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
+                    None, x["owner"], x.get("confidence", ""))
         if page_q:
             bug, _new = b
             pages = bug.setdefault("evidence", {}).setdefault("pages", [])
-            if w.get("endpoint") and w["endpoint"] not in pages:
-                pages.append(w["endpoint"])
-                bug["actual"] = f"On {len(pages)} page{'s' if len(pages) != 1 else ''}: {', '.join(pages[:8])}" + (" …" if len(pages) > 8 else "") + f". First seen: {x['developer'].get('detail', '')}"
+            here, first = w.get("endpoint"), bug["evidence"].get("first")
+            if here and (here not in pages or first and first["page"] == here):
+                if not pages or first and first["page"] == here:          # the page the steps name, not the last one seen
+                    first = bug["evidence"]["first"] = {"page": here, "detail": x["developer"].get("detail", "")}
+                if here not in pages:
+                    pages.append(here)
+                bug["actual"] = (f"On {first['page']}: {first['detail']}" if first else "See the steps") + (f". The same kind of problem is on {len(pages)} pages: {', '.join(pages[:8])}" + (" …" if len(pages) > 8 else "") if len(pages) > 1 else "")
                 with LOCK:
                     allb = bugs_of(cid)
                     for o in allb:
@@ -3600,15 +3769,20 @@ def _route(cid, text):
     """Free text from the tester: decide what they want (test all / a part / what is new / a question) and do it."""
     s, c = state(cid), API.conn(cid)
     t = text.lower()
+    if re.search(r"\b(coverage|untested|not (yet )?tested|what (is|was|has been) tested)\b", t) and not re.search(r"\b(gap|gaps|docs?|documents?|guide)\b", t):
+        cov = coverage_of(cid)
+        return say(cid, (covlist.summary(cov) + " The full list is in the Coverage tab.") if cov["items"] else "Nothing is explored yet. Build the test suite first.", "text")
     if re.search(r"\b(gap|gaps|coverage|not covered|documents? (vs|versus|against)|compare (the )?(docs|documents|guide)|guide (vs|versus|against))\b", t):
         return handle(cid, {"type": "action", "action": "gap_report"}, quiet=True)
+    if explorer_ext.route(cid, text) or studio_ext.route(cid, t):
+        return None
     if re.search(r"auto.?approv|approve (the )?gates? (for me|automatically|by itself)|approvals? (on|off|policy)", t):
         return handle(cid, {"type": "action", "action": "autoapprove_info"}, quiet=True)
     if re.search(r"\be-?mail\b|\bmail\b", t) and re.search(r"\b(report|draft|bugs?|problems?|results?|write|team|send|bhej)\b", t):
         return handle(cid, {"type": "action", "action": "mail_draft"}, quiet=True)
     if re.search(r"\b(new feature|what.?s new|anything new|any new|changes?|updates?|updated|naya|naye)\b", t):
         return handle(cid, {"type": "action", "action": "check_changes"}, quiet=True)
-    if re.search(r"\b(continue|resume|carry on|aage)\b", t) and re.search(r"\b(workflow|stages?|tender)\b", t) and re.search(r"\b(where|from|stage|approved|baaki|rest)\b", t) and s["suite"]:
+    if re.search(r"\b(continue|resume|carry on|aage)\b", t) and re.search(r"\b(workflow|stages?|record|" + "|".join({re.escape(record_noun({"tab": i.get("area")})) for i in s["suite"] if i["type"] == "workflow"} or {"workflow"}) + r")\b", t) and re.search(r"\b(where|from|stage|approved|baaki|rest)\b", t) and s["suite"]:
         return handle(cid, {"type": "action", "action": "wf_resume"}, quiet=True)
     wfs = [i["id"] for i in s["suite"] if i["type"] == "workflow"]
     if wfs and re.search(r"\b(workflow|stages)\b", t) and re.search(r"\b(run|start|test|chalao|chala)\b", t) and not re.search(r"\b(all|everything|whole)\b", t):
@@ -3871,6 +4045,10 @@ def handle(cid, ev, quiet=False):
     if t == "form":
         if ev.get("name") == "access":
             submit_access(cid, ev.get("values") or {})
+        elif ev.get("name") == "role_login":
+            studio_ext.role_login(cid, ev.get("values") or {})
+        elif ev.get("name") == "explore":
+            explorer_ext.submit(cid, ev.get("values") or {})
         elif ev.get("name") == "answer" and live(cid):
             v = str((ev.get("values") or {}).get("value", "")).strip()
             with LOCK:
@@ -3951,6 +4129,14 @@ def handle(cid, ev, quiet=False):
                 say(cid, f"Added {len(new)} edge-case scenarios (awkward values typed into the fields, never saved).", "text", buttons=[btn("Run them now", "run_items", ids=[i["id"] for i in new])])
                 return run_suite(cid, p, only=[i["id"] for i in new])
             _start(cid, "studio", go_edge, "Add and run edge cases", echo=not quiet)
+        elif a == "find_playbooks":
+            _start(cid, "studio", lambda p: {"items": len(studio_ext.refresh(cid, p))}, "Find playbooks and roles", echo=not quiet)
+        elif a == "add_role_login":
+            studio_ext.ask_role_login(cid)
+        elif a in ("api_host_yes", "api_host_no"):
+            answer_other_host(cid, str(ev.get("host") or ""), a == "api_host_yes")
+        elif a == "explore_form":
+            explorer_ext.ask_goal(cid)
         elif a == "check_changes":
             _start(cid, "studio", lambda p: check_changes(cid, p), "Is anything new on the site?", echo=not quiet)
         elif a == "test_new":
@@ -4092,7 +4278,7 @@ def handle_home(ev):
         name = m.group(1).strip() if m else re.sub(r"^(create|new|make|start|banao|bana do)( a)?( new)?( project)?[:\s]+", "", text, flags=re.I).strip() or text
         chatty = re.match(r"^(i |i'|we |can you|could you|please|pls|want|let'?s|hello|hi\b|hey|help|test |create$|new project$)", name, re.I) and not m
         if chatty or len(name) > 60 or len(name.split()) > 6:
-            say(HOME, "Sure. What is the project called? Just the name, for example: ELB tender.")
+            say(HOME, "Sure. What is the project called? Just the name, for example: My web shop.")
             return {"id": HOME}
         return {"id": start_project(name)}
     return {"id": HOME}
@@ -4153,14 +4339,17 @@ def _api_cases(cid, item):
         return []
     tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
     want = set(item.get("cases", []))
-    return [x for x in testgen.make_cases(tabs) if x["id"] in want]
+    return [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid)) if x["id"] in want]
 
 
 def structured(cid, with_api=True):
     """Every test case (written by Atlas or by a person) with the fields a QA team expects, with the reviewer's edits, approval and the latest manual result on top."""
+    state(cid)                                                  # first: loading an old suite may put its ids right, also in manual.json
     d = manual_mod.load(API.cdir(cid))
-    rows = _structured_raw(cid, with_api)
+    rows, public = _structured_raw(cid, with_api), (API.conn(cid) or {}).get("auth") == "none"
     for r in rows:
+        if public and re.match(r"Signed in|Test account exists", r.get("preconditions") or ""):
+            r["preconditions"] = "None: the site has no login"
         r.setdefault("variant", variant_of(r.get("scenario", "")) if r.get("kind") in ("API check", "API create / update", "Documented API") else "positive")
     return [manual_mod.overlay(r, d) for r in rows + manual_mod.own_rows(d)]
 
@@ -4209,6 +4398,13 @@ def _structured_raw(cid, with_api=True):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if x["check"] == "NOAUTH" else "Test account exists; test records allowed",
                              "steps": x.get("steps") or [x.get("skip", "")], "expected": x.get("expected") or x.get("skip", ""), "priority": x["priority"], "test_data": "ATLAS-TEST values", "kind": "API create/update", "new": bool(it.get("new"))})
         else:
+            if it["type"] == "explore":
+                rows.append({"id": it["id"], "item": it["id"], "module": it["area"], "scenario": it["title"], "preconditions": "Somebody is there to answer questions", "steps": [f"Open {it['start']}", f"The explorer agent works on: {it['goal']}"],
+                             "expected": "The goal is reached, with proof on the page", "priority": "P2", "test_data": "ATLAS-TEST values", "kind": "Explorer agent", "new": False})
+                continue
+            if it["type"] in studio_ext.TYPES:
+                rows.append(studio_ext.case_row(cid, it))
+                continue
             rows.append({"id": it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": "Approval to run agent tests" if it["type"] in ("agent", "workflow") else "",
                          "steps": ["Send the prepared prompts / run the stages and watch the answers"], "expected": "No errors, sensible answers, tokens counted", "priority": "P1",
                          "test_data": "sample files / prompts made by Atlas", "kind": "Agent test", "new": bool(it.get("new"))})

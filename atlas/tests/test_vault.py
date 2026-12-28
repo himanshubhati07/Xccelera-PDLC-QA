@@ -1,4 +1,5 @@
 import sys
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -115,3 +116,22 @@ def test_job_events_keep_a_running_number_even_when_the_event_has_its_own_n():
     p.emit({"kind": "step", "n": 1, "of": 5})
     ev = p.job["events"]
     assert [e["seq"] for e in ev] == [0, 1, 2] and ev[0]["n"] == 3 and ev[2]["n"] == 1
+
+
+def test_a_login_saved_in_the_credentials_tab_is_the_projects_login(tmp_path, monkeypatch):
+    import server
+    monkeypatch.setattr(server, "DATA", tmp_path)
+    monkeypatch.setattr(server.vault, "secret_of", lambda cid, folder, eid: "pw-" + eid)
+    folder = tmp_path / "shop"
+    folder.mkdir()
+    c, have = {"id": "shop", "email": "", "cred_prefix": ""}, []
+    monkeypatch.setattr(server.vault, "listing", lambda cid, f: have)
+    login = lambda i, label, user: {"id": i, "label": label, "kind": "login", "username": user, "has_secret": True}      # noqa: E731
+    assert server.creds(c) == ("", "")
+    have.append(login("s", "Sales Login", "s@x.example"))
+    assert server.creds(c) == ("s@x.example", "pw-s")                                        # the only one there is
+    have.append(login("m", "Manager", "m@x.example"))
+    assert server.creds(c) == ("", "")                                                      # two and none is the main one: ask, never guess
+    have.append(login("a", "Admin Login", "a@x.example"))
+    assert server.creds({**c, "cred_prefix": "NOT_SET_ANYWHERE"}) == ("a@x.example", "pw-a")
+    assert server.creds({**c, "email": "M@x.example"}) == ("m@x.example", "pw-m")            # the project's own email wins

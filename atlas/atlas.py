@@ -9,14 +9,14 @@ Feature = the resource name inside the path (/api/v1/runs/{id}/events -> "runs")
 """
 import re
 
-from core import slug
+from core import bare_path, slug
 
 SHARED, API_ONLY = "Shared by every page", "API only"
 PREFIX = re.compile(r"^/(api|rest)(/v\d+)?(?=/)", re.I)
 
 
 def feature_of(path):
-    segs = [s for s in PREFIX.sub("", path).split("/") if s and not s.startswith("{")]
+    segs = [s for s in PREFIX.sub("", bare_path(path)).split("/") if s and not s.startswith("{")]
     return segs[0] if segs else "(root)"
 
 

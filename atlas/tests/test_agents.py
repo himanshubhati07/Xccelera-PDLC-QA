@@ -434,6 +434,19 @@ def test_guard_words():
         assert not driver.never_press(good), good
 
 
+def test_a_contact_form_is_no_agent_and_one_floating_chat_is_one_agent():
+    box = lambda label, tag="input", type="text": {"tag": tag, "type": type, "placeholder": "", "name": label.lower(), "label": label, "inForm": True, "inDialog": False}
+    btn = lambda t: {"text": t, "disabled": False, "inNav": False, "inDialog": False}
+    sf = lambda boxes, btns, chips=(): {"files": [], "boxes": boxes, "btns": [btn(x) for x in btns], "chips": list(chips), "checks": []}
+    contact = {"name": "Contact", "path": "/contact", "surfaces": sf([box("Email", type="email"), box("Message", "textarea", "textarea")], ["Send"])}
+    pages = [{"name": p, "path": p, "surfaces": sf([], ["Open chat"], [f"Only on {p}", "How do I return an order?"])} for p in ("/", "/a", "/b")]
+    api = {"method": "POST", "path": "/messages", "screens": [], "sources": [], "body": {"types": ["application/json"], "fields": [{"name": "subject"}, {"name": "message"}]}}
+    got = agents.detect([contact] + pages, [api])
+    assert [(x["kind"], x["path"], x["starters"]) for x in got] == [("chat", "/", ["How do I return an order?"])] and "3 pages" in got[0]["evidence"]
+    chat = {"name": "Assistant", "path": "/chat", "surfaces": sf([box("Ask anything", "textarea", "textarea")], ["Send"])}
+    assert [x["path"] for x in agents.detect([chat], [])] == ["/chat"]
+
+
 def test_a_conversation_sends_the_earlier_messages_first_and_a_dropped_connection_is_a_fault(site, found):
     chat = next(e for e in found["entries"] if e["kind"] == "chat" and e["tab"] == "Chat")
     prompts = [{"key": "talk", "label": "talk", "text": "My name is Ravi\x1fWhat is my name?", "expect": ""},

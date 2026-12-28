@@ -147,9 +147,9 @@ def totp(key, at=None, digits=6, step=30):
     return str((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
 
 
-def find_kind(cid, folder, kind):
-    """The newest saved credential of this kind that has a secret, or None."""
-    for e in reversed(_load(folder)):
-        if e.get("kind") == kind and _secret(cid, e):
-            return e
-    return None
+def find_kind(cid, folder, kind, username=""):
+    """The newest saved credential of this kind that has a secret, or None. With `username`: that person's own first, then one that names nobody, never somebody else's."""
+    have = [e for e in reversed(_load(folder)) if e.get("kind") == kind and _secret(cid, e)]
+    if not username:
+        return have[0] if have else None
+    return next((e for e in have if e.get("username", "").lower() == username.lower()), None) or next((e for e in have if not e.get("username")), None)

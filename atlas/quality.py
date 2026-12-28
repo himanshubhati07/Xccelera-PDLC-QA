@@ -146,7 +146,7 @@ def metrics(suite, discovery):
             for st in it.get("steps", []):
                 do, v = st.get("do"), st.get("value")
                 if do == "goto":
-                    cur, dirty = scr.get(str(v).split("#")[0] or "/") or cur, False
+                    cur, dirty = scr.get(str(v)) or scr.get(str(v).split("#")[0] or "/") or cur, False
                 elif do == "click":
                     cur = scr.get(str(st.get("target") or v)) or cur
                     dirty = not is_nav_click(st, scr, navs)

@@ -54,7 +54,7 @@ def available():
     return IMPL is not None or bool(shutil.which("claude"))
 
 
-JOB_OF = {"aieval.ai_judge": "judge", "driver": "pages", "pageread": "pages", "studio.repair_item": "pages", "studio._diagnose": "pages"}
+JOB_OF = {"aieval.ai_judge": "judge", "driver": "pages", "pageread": "pages", "explorer_ext": "pages", "playbooks": "judge", "studio.repair_item": "pages", "studio._diagnose": "pages"}
 
 
 def _job():

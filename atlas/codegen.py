@@ -44,7 +44,7 @@ def fill_label(page, label, value):
 @pytest.fixture
 def signed_in(page: Page):
     page.goto(BASE_URL)
-    if page.get_by_label(re.compile("e-?mail|user", re.I)).count():
+    if os.environ.get("ATLAS_EMAIL") and page.get_by_label(re.compile("e-?mail|user", re.I)).count():      # a public site needs no login
         fill_label(page, re.compile("e-?mail|user", re.I), os.environ["ATLAS_EMAIL"])
         fill_label(page, re.compile("pass", re.I), os.environ["ATLAS_PASSWORD"])
         click_label(page, re.compile("sign in|log in|login", re.I))
@@ -103,9 +103,9 @@ def step_line(st):
     if do == "press":
         return f"page.keyboard.press({str(val or 'Enter')!r})"
     if do == "expect_text":
-        return f"expect(page.get_by_text({py(val)}).first).to_be_visible()"
+        return f"expect(page.get_by_text({py(val)}).locator('visible=true').first).to_be_visible()"
     if do == "expect_no_text":
-        return f"expect(page.get_by_text({py(val)})).to_have_count(0)"
+        return f"expect(page.get_by_text({py(val)}).locator('visible=true')).to_have_count(0)"
     if do == "expect_url":
         return f"expect(page).to_have_url(re.compile(re.escape({py(val)})))"
     if do == "expect_visible":
@@ -139,7 +139,7 @@ def flow_code(item):
 
 def _api_one(row):
     scen = str(row.get("scenario", ""))
-    m = re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[^\s,;)]*)", scen) or re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[^\s,;)]*)", " ".join(row.get("steps", [])))
+    m = re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+((?:https?:/)?/[^\s,;)]*)", scen) or re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+((?:https?:/)?/[^\s,;)]*)", " ".join(row.get("steps", [])))
     if not m:
         return None
     method, path = m.group(1), m.group(2)
@@ -186,7 +186,7 @@ def generic_code(item, pages=None):
         return (f'PAGES = {_pages(pages)}\n\n# The first run saves the pictures; later runs compare against them.   pytest --update-snapshots  accepts a planned change\n\n\n@pytest.mark.parametrize("path", PAGES)\n'
                 'def test_looks_the_same(signed_in: Page, path):\n    page = signed_in\n    page.goto(BASE_URL + path, wait_until="networkidle")\n'
                 '    expect(page).to_have_screenshot(max_diff_pixel_ratio=0.01, full_page=True)\n')
-    what = {"agent": "an AI agent test", "workflow": "a staged workflow", "golden": "an AI answer check", "aisec": "an AI security check"}.get(t, "this check")
+    what = {"agent": "an AI agent test", "workflow": "a staged workflow", "golden": "an AI answer check", "aisec": "an AI security check", "aiqual": "an AI quality check"}.get(t, "this check")
     return (f"# {item.get('title', '')}\n# This is {what}: Atlas reads every page, decides each action itself and asks you when it is unsure, so there is no fixed script.\n"
             "# The skeleton below shows the shape of a hand-written version; Atlas keeps the real, AI-driven run and its evidence.\n\n"
             f'def {_fn(item.get("id"))}(signed_in: Page):\n    page = signed_in\n    # 1. open the start page of the workflow\n    page.goto(BASE_URL + "/")\n'
@@ -201,6 +201,6 @@ def item_code(item, rows=None, pages=None):
         return flow_code(item), ""
     if t in ("api", "apiwrite", "apidoc"):
         return api_code(rows or []), "Each case sends one request and checks the status code. Set ATLAS_API_TOKEN for the signed-in checks."
-    if t in ("agent", "workflow", "golden", "aisec"):
+    if t in ("agent", "workflow", "golden", "aisec", "aiqual", "playbook", "pbdef", "pbstart", "rbac", "rbacrole"):
         return generic_code(item, pages), "AI-driven: Atlas keeps the real run. This is only a skeleton."
     return generic_code(item, pages), ""

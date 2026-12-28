@@ -4,7 +4,7 @@ Read-only: pages are only opened and looked at. Findings come back as cards in t
 """
 import time
 
-from core import redact
+from core import go, is_site_api, redact
 
 PHONE, TABLET, DESKTOP = (390, 800), (768, 900), (1366, 800)
 SLOW_MS = 4000
@@ -22,20 +22,87 @@ LOOK_JS = """() => {
   return {imgs, inputs, btns, title: document.title, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - window.innerWidth};
 }"""
 
-LAYOUT_JS = """() => {
-  const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const label = e => ((e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 30);
-  const tiny = [...document.querySelectorAll('button,a[href],input:not([type=hidden]),select,[role=button]')].filter(vis).filter(e => { const r = e.getBoundingClientRect(); return (r.width < 20 || r.height < 20) && !e.closest('table'); }).map(label).filter(Boolean);
-  const small = [...document.querySelectorAll('p,li,td,span,label,a,button')].filter(vis).filter(e => e.children.length === 0 && (e.innerText || '').trim().length > 3 && parseFloat(getComputedStyle(e).fontSize) < 11).map(label);
-  const clipped = [...document.querySelectorAll('button,a[href],label,h1,h2,h3,[role=button],[role=tab]')].filter(vis).filter(e => { const s = getComputedStyle(e); return s.overflow !== 'visible' && e.scrollWidth > e.clientWidth + 3 && s.textOverflow !== 'ellipsis'; }).map(label);
+LAYOUT_JS = r"""() => {
+  // Only what a person would see and agree with. In doubt nothing is said: an ordinary link, a normal checkbox or text meant for screen readers is no finding.
+  const css = e => getComputedStyle(e), box = e => e.getBoundingClientRect();
+  const seen = e => {
+    if (!e.checkVisibility({opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true}) || e.closest('[aria-hidden=true],[inert]')) return false;
+    const r = box(e);
+    if (r.width < 3 || r.height < 3 || r.right <= 0 || r.bottom + scrollY <= 0 || r.left >= document.documentElement.clientWidth) return false;
+    for (let p = e; p && p !== document.body; p = p.parentElement) {
+      const s = css(p), q = box(p);
+      if ((s.clipPath !== 'none' && q.width < 3) || (s.clip !== 'auto' && s.position === 'absolute')) return false;
+      if (p !== e && s.overflow !== 'visible' && s.display !== 'inline' && (Math.min(q.right, r.right) - Math.max(q.left, r.left) < 3 || Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) < 3)) return false;
+    }
+    return true;
+  };
+  const words = e => (e.innerText || '').trim().replace(/\s+/g, ' ');
+  const label = e => (e.getAttribute('aria-label') || words(e) || e.value || e.title || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+  const out = {};
+
+  // Too small: a control drawn smaller than 20 px AND with another control so close that a finger hits the wrong one (the spacing rule of WCAG 2.5.8).
+  // Text links, small marks inside a sentence and boxes the browser itself draws are not counted; the label of a box is part of what can be clicked.
+  const all = [...document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button]')].filter(seen);
+  const area = e => { const rs = [e, ...(e.labels || [])].map(box); return {l: Math.min(...rs.map(r => r.left)), r: Math.max(...rs.map(r => r.right)), t: Math.min(...rs.map(r => r.top)), b: Math.max(...rs.map(r => r.bottom))}; };
+  const grows = e => ['::before', '::after'].some(p => { const s = getComputedStyle(e, p); return s.content !== 'none' && s.position === 'absolute'; });
+  const native = e => e.matches('input,select') && css(e).appearance !== 'none' && e.matches('select,[type=checkbox],[type=radio],[type=range],[type=color],[type=file]');
+  const block = e => { let p = e.parentElement; while (p.parentElement && css(p).display === 'inline') p = p.parentElement; return p; };
+  const isTiny = e => { const a = area(e); return (a.r - a.l < 20 || a.b - a.t < 20) && !e.closest('table') && !native(e) && !grows(e) && !(e.matches('a[href]') && (words(e) || (css(e).display === 'inline' && words(block(e))))); };
+  const crowded = e => { const a = area(e), x = (a.l + a.r) / 2, y = (a.t + a.b) / 2;
+    return all.some(o => { if (o === e || o.contains(e) || e.contains(o)) return false; const b = area(o);
+      if (isTiny(o)) return Math.hypot((b.l + b.r) / 2 - x, (b.t + b.b) / 2 - y) < 24;
+      return Math.hypot(Math.max(b.l - x, 0, x - b.r), Math.max(b.t - y, 0, y - b.b)) < 12; }); };
+  out.tiny = all.filter(isTiny).filter(crowded).map(e => label(e) || 'one without a name');
+
+  // Small text: words of more than 3 letters under 11 px. Raised or lowered marks (sup, sub) are small on purpose.
+  out.small = [...document.querySelectorAll('p,li,td,span,label,a,button')].filter(e => e.children.length === 0 && words(e).length > 3 && parseFloat(css(e).fontSize) < 11 && !e.closest('sup,sub') && seen(e)).map(label);
+
+  // Cut off: a piece of text really runs over the edge that hides it. An ellipsis, a scroll area and text that is hidden as a whole (a closed menu) are meant that way.
+  const cut = e => { const s = css(e); if (!['hidden', 'clip'].includes(s.overflowX) || e.clientWidth < 8) return false;
+    const r = box(e), left = r.left + e.clientLeft, right = left + e.clientWidth, w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) { if (!n.data.trim() || !seen(n.parentElement)) continue;
+      let meant = false; for (let p = n.parentElement; p; p = p.parentElement) { const c = css(p); if (c.textOverflow === 'ellipsis' || c.animationName !== 'none') meant = true; if (p === e) break; }
+      if (meant) continue;
+      const g = document.createRange(); g.selectNodeContents(n);
+      for (const q of g.getClientRects()) if ((q.right > right + 3 && q.left < right - 8 && q.left > left - 3) || (q.left < left - 3 && q.right > left + 8 && q.right < right + 3)) return true; }
+    return false; };
+  out.clipped = [...document.querySelectorAll('button,a[href],label,h1,h2,h3,[role=button],[role=tab]')].filter(seen).filter(cut).map(label);
+
+  // Not lined up: two neighbours side by side that share neither top, middle, bottom nor line of text, or two buttons with words where one is twice as high.
   const rows = new Map();
-  for (const b of document.querySelectorAll('button,a.btn,[role=button]')) { if (!vis(b)) continue; const p = b.parentElement; if (!p) continue; (rows.get(p) || rows.set(p, []).get(p)).push(b); }
-  const crooked = [];
-  for (const [p, bs] of rows) { if (bs.length < 2) continue; const tops = bs.map(b => b.getBoundingClientRect().top), hs = bs.map(b => b.getBoundingClientRect().height);
-    const sameRow = Math.max(...tops) - Math.min(...tops) < 40; if (sameRow && (Math.max(...tops) - Math.min(...tops) > 4 || Math.max(...hs) - Math.min(...hs) > 8)) crooked.push(bs.map(label).filter(Boolean).slice(0, 3).join(' / ')); }
-  const noh = !document.querySelector('h1,h2,[role=heading]');
-  return {tiny: tiny.slice(0, 6), small: small.slice(0, 6), clipped: clipped.slice(0, 6), crooked: crooked.slice(0, 5), noh};
+  for (const b of document.querySelectorAll('button,a.btn,[role=button]')) if (seen(b) && b.parentElement && !['absolute', 'fixed', 'sticky'].includes(css(b).position) && css(b).float === 'none') (rows.get(b.parentElement) || rows.set(b.parentElement, []).get(b.parentElement)).push(b);
+  const drawn = e => { const s = css(e); return s.backgroundColor !== 'rgba(0, 0, 0, 0)' || s.backgroundImage !== 'none' || parseFloat(s.borderTopWidth) > 0; };
+  const plain = e => /[a-z\u00c0-\uffff]{2}/i.test(words(e)) && words(e).length <= 30 && drawn(e);
+  const line = e => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().bottom; };                   // where the words stand
+  out.crooked = [];
+  for (const bs of rows.values()) for (let i = 1; i < bs.length; i++) {
+    const a = box(bs[i - 1]), b = box(bs[i]), low = Math.min(a.height, b.height);
+    if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < low / 2 || (a.right > b.left + 1 && b.right > a.left + 1)) continue;           // one below the other, or on top of each other
+    const off = Math.min(Math.abs(a.top - b.top), Math.abs(a.bottom - b.bottom), Math.abs((a.top + a.bottom - b.top - b.bottom) / 2), Math.abs(line(bs[i - 1]) - line(bs[i])));
+    if (plain(bs[i - 1]) && plain(bs[i]) && (off > 4 || Math.max(a.height, b.height) >= 2 * low)) { out.crooked.push([bs[i - 1], bs[i]].map(label).join(' / ')); break; }
+  }
+
+  // No heading of any level, also not inside a web component. A page made of frames or a picture cannot be judged.
+  const deep = r => !!r.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]') || [...r.querySelectorAll('*')].some(e => e.shadowRoot && deep(e.shadowRoot));
+  out.noh = !deep(document) && !document.querySelector('iframe,frame,canvas');
+  return out;
 }"""
+SAME_AFTER_MS = 1500                # a layout finding must still be there after this: moving parts and pages that draw themselves late are no defects
+
+
+def layout(page):
+    """What LAYOUT_JS finds both times it looks."""
+    def look():
+        try:
+            return page.evaluate(LAYOUT_JS)
+        except Exception:                                             # noqa: BLE001
+            return {}
+    first = look()
+    if not any(first.values()):
+        return {}
+    page.wait_for_timeout(SAME_AFTER_MS)
+    again = look()
+    return {k: (v and again.get(k)) if k == "noh" else [x for x in v if x in (again.get(k) or [])] for k, v in first.items()}
 
 # key -> (class, tester wording, (unused), causes, owner, severity, expected)
 CAUSES = {
@@ -50,7 +117,7 @@ CAUSES = {
     "p_title": ("product bug", "The page has no title, so the browser tab and search results show nothing useful.", "", ["Missing or empty <title>"], "Frontend", "Low", "A meaningful page title"),
     "p_lang": ("product bug", "The page does not declare its language, so screen readers may read it in the wrong voice.", "", ["Missing lang on <html>"], "Frontend", "Low", "<html lang=…> is set"),
     "p_slow": ("flaky", "The page is slow to load.", "", ["Large scripts or images", "A slow API call during load", "A cold start"], "Frontend / Backend", "Low", f"The page loads in under {SLOW_MS // 1000} seconds"),
-    "p_tiny": ("product bug", "Some buttons or fields are very small, hard to click or tap.", "", ["A control smaller than 20 px", "Icon button without padding"], "Frontend", "Low", "Controls are at least about 24 px wide and high"),
+    "p_tiny": ("product bug", "Some buttons or fields are very small, hard to click or tap.", "", ["A control smaller than 20 px", "Icon button without padding"], "Frontend", "Low", "Controls are at least 24 px wide and high, or have that much room around them (WCAG 2.5.8)"),
     "p_smalltext": ("product bug", "Some text is smaller than 11 px, hard to read.", "", ["A tiny font size in the style sheet"], "Frontend", "Low", "Text is at least 12 px"),
     "p_clipped": ("product bug", "Some button or heading text is cut off.", "", ["A fixed width smaller than the text", "overflow hidden without an ellipsis"], "Frontend", "Low", "Whole words are visible"),
     "p_crooked": ("product bug", "Buttons in the same row are not lined up (different height or a few pixels off).", "", ["Different padding or font size on sibling buttons", "Mixed button classes"], "Frontend", "Low", "Buttons in a row have the same height and line up"),
@@ -73,20 +140,45 @@ def _card(key, path, detail, name=""):
 def check_page(page, base, path, name=""):
     """(cards, notes) for one page. Never presses anything."""
     cards, errs = [], []
-    page.on("console", lambda m: errs.append(m.text) if m.type == "error" and "favicon" not in m.text else None)
+
+    def on_console(m):
+        if m.type != "error" or "favicon" in m.text:
+            return
+        at = str((m.location or {}).get("url") or "")
+        failed = "Failed to load resource" in m.text
+        if failed and (not is_site_api(at, base) or "/cdn-cgi/" in at or " 401 " in m.text or " 429 " in m.text):
+            return                                                # another company's tracker, the bot check, or "who am I?" asked by a visitor: no fault of the product
+        errs.append(m.text + (f" [{redact(at.split('?')[0], 90)}]" if failed and at else ""))
+    page.on("console", on_console)
     page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
     t0 = time.time()
     try:
-        page.goto(base + path, wait_until="load", timeout=30000)
+        go(page, base + path, wait_until="load", timeout=30000)
     except Exception as exc:                                      # noqa: BLE001
         raise RuntimeError(f"could not open {path}: {redact(str(exc).splitlines()[0], 120)}")
     ms = int((time.time() - t0) * 1000)
     page.wait_for_timeout(700)
+    if errs or ms > SLOW_MS:                                      # once can be the network or our own speed: a finding is something that happens again
+        first, t0 = list(errs), time.time()
+        errs.clear()
+        try:
+            page.reload(wait_until="load", timeout=30000)
+            ms = min(ms, int((time.time() - t0) * 1000))
+            page.wait_for_timeout(1200)
+            errs[:] = [e for e in dict.fromkeys(errs) if e in first]
+        except Exception:                                         # noqa: BLE001
+            errs[:] = []
+    page.remove_listener("console", on_console)
+    try:
+        page.wait_for_load_state("networkidle", timeout=4000)     # parts of the page that come with its data: also look at those
+    except Exception:                                             # noqa: BLE001
+        pass
+    page.wait_for_timeout(500)
     look = page.evaluate(LOOK_JS)
     if ms > SLOW_MS:
         cards.append(_card("p_slow", path, f"it took {ms} ms to load", name))
     if errs:
-        cards.append(_card("p_console", path, "; ".join(redact(e, 100) for e in errs[:3]), name))
+        cards += [_card("p_console", path, d, name) for d in dict.fromkeys(redact(" ".join(e.split()), 160) for e in errs[:4])]          # each message is a defect of its own
     if look["imgs"]:
         cards.append(_card("p_alt", path, f"{len(look['imgs'])} image(s) without alt, for example {look['imgs'][0]}", name))
     if look["inputs"]:
@@ -97,12 +189,9 @@ def check_page(page, base, path, name=""):
         cards.append(_card("p_title", path, "the title is empty", name))
     if not (look["lang"] or "").strip():
         cards.append(_card("p_lang", path, "no lang on <html>", name))
-    try:
-        lay = page.evaluate(LAYOUT_JS)
-    except Exception:                                             # noqa: BLE001
-        lay = {}
+    lay = layout(page)
     if lay.get("tiny"):
-        cards.append(_card("p_tiny", path, f"{len(lay['tiny'])} control(s) smaller than 20 px, for example “{lay['tiny'][0]}”", name))
+        cards.append(_card("p_tiny", path, f"{len(lay['tiny'])} control(s) smaller than 20 px and too close to the next one, for example “{lay['tiny'][0]}”", name))
     if lay.get("small"):
         cards.append(_card("p_smalltext", path, f"text under 11 px, for example “{lay['small'][0]}”", name))
     if lay.get("clipped"):
@@ -121,8 +210,8 @@ def check_page(page, base, path, name=""):
     return cards, ms
 
 
-def run(page, base, screens, progress=lambda m: None):
-    """Check up to MAX_PAGES pages. Returns (cards, per_page_rows)."""
+def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
+    """Check up to MAX_PAGES pages. Returns (cards, per_page_rows). signed_out() tells whether the site ended the session (and signs in again): what was seen then is not judged, the page is opened again."""
     todo, seen_paths = [], set()
     for s in screens:                       # a menu-driven site shows many screens on one address: open each address once
         key = (s.get("path") or "") + (s.get("route") or "")
@@ -134,7 +223,15 @@ def run(page, base, screens, progress=lambda m: None):
     for i, s in enumerate(todo):
         progress(f"{i + 1}/{len(todo)} {s['path']}")
         try:
-            c, ms = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""))
+            try:
+                c, ms = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""))
+                again = bool(c) and signed_out()
+            except RuntimeError:
+                again = signed_out()
+                if not again:
+                    raise
+            if again:
+                c, ms = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""))
             rows.append({"path": s["path"], "ms": ms, "findings": len(c)})
             cards += c
         except RuntimeError as exc:

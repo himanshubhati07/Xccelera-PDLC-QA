@@ -187,7 +187,7 @@ async function editCase(c) {
 function manualExplore() {
   const box = $("#mbody");
   box.innerHTML = `<div class="card"><b>Start an exploratory session</b><div style="color:var(--mut);margin:4px 0">Explore the application by hand with a goal. Write quick notes as you go (what you did, what looked wrong, ideas). At the end Atlas turns the notes into bug reports and test cases.</div>
-    <div style="display:flex;gap:8px"><input id="ech" placeholder="Goal, e.g. Try to break the tender creation form" style="flex:1"><button class="btn pri" id="est">Start session</button></div></div><div id="eses"></div>`;
+    <div style="display:flex;gap:8px"><input id="ech" placeholder="Goal, e.g. Try to break the sign-up form" style="flex:1"><button class="btn pri" id="est">Start session</button></div></div><div id="eses"></div>`;
   $("#est").onclick = async () => { try { await mpost("session_start", {charter: $("#ech").value}); reloadSessions(); } catch (e) { toast(e.message); } };
   drawSessions();
 }
@@ -223,7 +223,7 @@ async function manualRtm() {
   box.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">${[["Requirements", r.summary.total, ""], ["Covered", r.summary.covered, "#15803d"], ["Passing", r.summary.pass, "#15803d"], ["Failing", r.summary.fail, "#dc2626"], ["Not tested", r.summary.untested, "#b45309"]].map(x => `<div class="qtile"><small>${x[0]}</small><b style="color:${x[2] || "inherit"}">${x[1]}</b></div>`).join("")}
     <span style="flex:1"></span><a class="btn" style="text-decoration:none;align-self:center" href="/api/studio/rtm.csv?id=${encodeURIComponent(PID)}">⬇ Matrix (CSV)</a></div>
     <div style="color:var(--mut);margin-bottom:8px">Requirements come from the documents (run “Documents versus the application” in the chat to read them) and from the ones you add here. Links between a requirement and test cases are found by wording; you can add or remove links by hand.</div>
-    <div style="display:flex;gap:6px;margin-bottom:8px"><input id="rqt" placeholder="Add a requirement, e.g. A user can export the tender as PDF" style="flex:1"><button class="btn pri" id="rqa">Add</button></div>
+    <div style="display:flex;gap:6px;margin-bottom:8px"><input id="rqt" placeholder="Add a requirement, e.g. A user can export the list as PDF" style="flex:1"><button class="btn pri" id="rqa">Add</button></div>
     <table style="width:100%;border-collapse:collapse"><tr><th align=left>Requirement</th><th align=left>Source</th><th align=left>Test cases</th><th align=left>Result</th><th align=left>Bugs</th></tr>
     ${r.rows.map(x => `<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="padding:6px"><code style="color:var(--acc)">${esc(x.id)}</code> ${esc(x.text)}</td><td style="color:var(--mut)">${esc(x.source)}</td>
       <td>${x.cases.map(c => `<div><code>${esc(c.id)}</code> ${esc(c.title)} <span class="chip ${esc(c.status === "none" ? "skipped" : MCOL[c.status.replace("manual ", "")] || c.status)}">${esc(c.status)}</span> ${c.linked ? `<a href="#" data-rul="${esc(x.id)}|${esc(c.id)}" title="Remove this link">✕</a>` : ""}</div>`).join("") || '<span style="color:#b45309">no test case</span>'}

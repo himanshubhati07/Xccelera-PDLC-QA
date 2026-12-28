@@ -72,3 +72,13 @@ def test_the_mail_draft_lists_each_distinct_problem_once_and_is_not_sent(tmp_pat
     assert d["subject"].startswith("[QA] 2 open problem(s) on Shop")
     assert "affects 3 pages" in d["body"] and d["body"].count("[Medium]") == 2 and "Nothing" not in d["body"]
     assert d["mailto"].startswith("mailto:?subject=") and len(d["mailto"]) < 2600
+
+
+def test_a_heading_that_comes_late_is_not_missing():
+    import sitecheck
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        pg = p.chromium.launch().new_page()
+        pg.route("**/*", lambda r: r.fulfill(content_type="text/html", body="<html lang=en><meta name=description content='A long enough description'><meta name=viewport content=x><body><script>setTimeout(()=>document.body.innerHTML='<h1>Rentals</h1>',2000)</script>"))
+        cards, _ = sitecheck.check_page(pg, "http://x.test", "/rentals", "Rentals", {}, {}, False)
+        assert "s_h1" not in [c["key"] for c in cards]

@@ -138,3 +138,14 @@ def test_the_small_crowd_check_fails_a_server_that_crashes_or_is_slow_and_passes
     res = testgen.run_cases(url, SPEC, "a", "b", [base], {}, lambda m: None)[0]
     srv.shutdown()
     assert res["status"] == "failed" and "failed" in res["detail"]
+
+
+def test_pages_that_start_alike_do_not_share_ids():
+    ep = lambda p: {"method": "GET", "path": p, "sample_path": p, "key": f"GET {p}", "params": [], "statuses": [200]}
+    tab = lambda n, p: {"name": n, "features": [{"name": "F", "endpoints": [ep(p)]}]}
+    tabs = [tab("Dashboard", "/a"), tab("Dashboard \u2013 detail", "/b"), tab("Dada", "/c"), tab("Edge", "/d"), tab("\u65e5\u672c", "/e"), tab("\u4e2d\u56fd", "/f"), tab("Da", "/g"), tab("DAX", "/h")] + [tab(f"Dashboard {i}", f"/n{i}") for i in range(40)]
+    ids = [c["id"] for c in testgen.make_cases(tabs)]
+    codes = testgen.tab_codes(tabs)
+    assert len(ids) == len(set(ids)) and all(len(c) == 3 for c in codes.values())
+    assert codes["Dashboard"] == "DAS" and codes["Dada"] == "DAD", "a page keeps its own letters when no page before it has them"
+    assert codes["Edge"] != "EDG" and codes["\u65e5\u672c"] == "XXX"

@@ -547,7 +547,7 @@ def test_workflow_target_is_found_on_the_real_site_saved_and_typed_addresses_are
     monkeypatch.setattr(studio, "_entry", lambda c, e: ({"id": "AG", "kind": "workflow", "path": "/tenders/45", "stages": []}, {}))
     monkeypatch.setattr(studio.agents, "plan", lambda e: {"inputs": []})
     monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing may run on an existing tender")))
-    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
+    monkeypatch.setattr(studio, "create_test_record", lambda *a, **k: "")
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the tester is never asked for an address")))
     res = studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)
     assert res["status"] == "blocked" and "could not make a test record" in res["summary"] or "could not be tested" in res["summary"]
@@ -604,15 +604,15 @@ def test_workflow_page_comes_from_the_tender_just_created_never_from_a_typed_add
     # 2. nothing is known: Atlas creates a test tender itself
     studio.state(cid).update(flow_urls={}, workflow_target=None)
     monkeypatch.setattr(studio, "find_workflow_pages", lambda *a, **k: [])
-    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/tenders/99")
+    monkeypatch.setattr(studio, "create_test_record", lambda *a, **k: "/tenders/99")
     assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "passed" and seen[-1] == "/tenders/99" and studio.state(cid)["workflow_target"] == "/tenders/99"
     # 3. creation fails: the item is blocked with the reason, the tester is never asked for an address
     studio.state(cid).update(workflow_target=None)
-    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
+    monkeypatch.setattr(studio, "create_test_record", lambda *a, **k: "")
     assert studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)["status"] == "blocked"
 
 
-def test_create_test_tender_runs_the_creating_scenario_and_returns_the_page_it_ends_on(tmp_path, monkeypatch):
+def test_create_test_record_runs_the_creating_scenario_and_returns_the_page_it_ends_on(tmp_path, monkeypatch):
     import types
     import fake_site
     import studio
@@ -626,12 +626,12 @@ def test_create_test_tender_runs_the_creating_scenario_and_returns_the_page_it_e
         s["suite"] = [{"id": "x1", "type": "flow", "title": "Create a tender", "writes": True, "steps": [{"do": "goto", "value": "/team"}, {"do": "click", "target": "Tender"}, {"do": "expect_text", "value": "Tender 1"}]},
                       {"id": "x2", "type": "flow", "title": "Open the team page", "steps": [{"do": "goto", "value": "/team"}]}]
         s["allow_write"] = False
-        assert studio.create_test_tender(cid, ctx) == "", "read-only: nothing is created"
+        assert studio.create_test_record(cid, ctx) == "", "read-only: nothing is created"
         s["allow_write"] = True
-        assert studio.create_test_tender(cid, ctx) == "/flow/1"
+        assert studio.create_test_record(cid, ctx) == "/flow/1"
         assert any(c["kind"] == "record" and c["name"] == "/flow/1" for c in studio.td_of(cid)["created"]), "the made record is on the clean-up list"
         s["suite"] = [s["suite"][1]]
-        assert studio.create_test_tender(cid, ctx) == "", "no scenario creates a tender"
+        assert studio.create_test_record(cid, ctx) == "", "no scenario creates a tender"
     finally:
         srv.shutdown()
 
@@ -832,7 +832,7 @@ def test_only_pages_atlas_created_are_chosen_automatically_for_the_workflow(tmp_
     monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
     checked = []
     monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: (checked.append(verify), [{"path": p, "label": "T", "stages": 7} for p in (verify or [])])[1] if verify else [])
-    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "")
+    monkeypatch.setattr(studio, "create_test_record", lambda *a, **k: "")
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: asked.append(1) or {"cmd": "skip"})
     s = studio.state(cid)
     s["flow_urls"] = {"S3": {"path": "/portfolio/home-center/pr-123/2cda", "writes": False, "at": 9}, "S2": {"path": "/portfolio/atlas-test-client/atlas-test-project/ed68", "writes": True, "at": 5}}
@@ -883,7 +883,7 @@ def test_a_workflow_page_whose_first_stage_is_already_used_is_never_reused_a_new
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask")))
     used = "/portfolio/atlas-test-client/atlas-test-project/OLD"
     monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [{"path": p, "label": "T", "stages": 7, "fresh": False} for p in (verify or [])] if verify else [])
-    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/portfolio/atlas-test-client/atlas-test-project/NEW")
+    monkeypatch.setattr(studio, "create_test_record", lambda *a, **k: "/portfolio/atlas-test-client/atlas-test-project/NEW")
     s = studio.state(cid)
     s["workflow_target"] = used
     s["flow_urls"] = {"S2": {"path": used, "writes": True, "at": 5}}
@@ -938,7 +938,7 @@ def test_atlas_makes_its_own_test_tender_before_it_ever_offers_an_existing_one(t
     monkeypatch.setattr(studio.agentrun, "run_batch", lambda *a, **k: seen.append(a[4][0]["value"]) or {"runs": [], "findings": [], "notes": []})
     monkeypatch.setattr(studio, "_batch_result", lambda bt, c: {"status": "passed", "summary": "ok"})
     monkeypatch.setattr(studio, "find_workflow_pages", lambda c, x, e, verify=None, **k: [] if verify else [{"path": "/tenders/52", "label": "Stadium", "stages": 7, "fresh": True}])
-    monkeypatch.setattr(studio, "create_test_tender", lambda *a, **k: "/portfolio/atlas-test-client/atlas-test-project/NEW")
+    monkeypatch.setattr(studio, "create_test_record", lambda *a, **k: "/portfolio/atlas-test-client/atlas-test-project/NEW")
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: (_ for _ in ()).throw(AssertionError("an existing tender must not even be offered")))
     assert studio._exec_workflow(cid, {"entry": "AG"}, {"c": {"url": base}, "d": {}, "email": "a", "pw": "b"}, lambda m: None)["status"] == "passed"
     assert seen == ["/portfolio/atlas-test-client/atlas-test-project/NEW"] and not any("Stadium" in str(x) or "/tenders/52" in str(x) for x in sent)
@@ -1053,7 +1053,7 @@ def test_atlas_asks_who_provides_the_inputs_before_it_makes_or_uploads_anything(
     s.pop("input_mode"); said.clear(); s["workflow_target"] = "/portfolio/a/b/NEW"
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "in_auto"})
     studio._exec_workflow(cid, {"entry": "AG"}, ctx, lambda m: None)
-    assert seen["ins"]["file0"]["mode"] == "auto" and any("drawing was not read" in x[1] for x in said)
+    assert seen["ins"]["file0"]["mode"] == "auto" and any("a file was not read" in x[1] for x in said)
     # 3. skip: nothing is made or uploaded
     s.pop("input_mode"); s["workflow_target"] = "/portfolio/a/b/NEW"; seen.clear()
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: {"cmd": "skip"})
@@ -1311,7 +1311,7 @@ def test_run_the_workflow_runs_only_the_staged_workflow_and_a_login_that_is_slow
     tries = {"n": 0}
     monkeypatch.setattr(studio.discover, "ui_login", lambda *a, **k: tries.update(n=tries["n"] + 1) or False)
     s["suite"].append({"id": "S2", "type": "flow", "title": "Create a new tender", "writes": True, "steps": [{"do": "goto", "value": "/p"}]})
-    out = studio.create_test_tender(cid, {"c": {"url": "https://x.test"}, "email": "a", "pw": "b", "entry": {"tab": "Tenders › detail"}})
+    out = studio.create_test_record(cid, {"c": {"url": "https://x.test"}, "email": "a", "pw": "b", "entry": {"tab": "Tenders › detail"}})
     assert out == "" and tries["n"] == 4 and any("could not sign in to create a test record" in t for t in said) and sum("Trying again in" in t for t in said) == 3
 
 
@@ -1339,12 +1339,12 @@ def test_a_workflow_stopped_at_an_approval_is_waiting_not_passed(tmp_path, monke
     assert q["pass_rate"] is None, "a waiting item is neither a pass nor a fail"
 
 
-def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_the_tender():
+def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_the_page():
     import types
     import studio
     cid = "x1"
     src = open(__import__("pathlib").Path(studio.__file__), encoding="utf-8").read()
-    assert 'btn("Open the tender", "open_url", "pri", url=link)' in src and "How to approve:" in src and "Tender page: {link}" in src
+    assert 'btn("Open the page", "open_url", "pri", url=link)' in src and "How to approve:" in src and "Page: {link}" in src
     chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
     assert "b.url && /^(https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) or Atlas-own /api/ one"
     assert "/^mailto:/.test(b.url)" in chat and "javascript:" not in chat.split("function")[0], "a mail link opens the mail app; no script link is ever opened"
@@ -1422,3 +1422,39 @@ def test_stop_wakes_a_job_that_waits_for_an_answer():
     assert got.get("cmd") == "stop" and cid not in studio.WAITING
 
 
+
+
+def test_no_two_tests_share_an_id_also_in_a_suite_saved_before(tmp_path, monkeypatch):
+    import collections
+    import types
+    import atlas as atlas_mod
+    import manual
+    import studio
+    monkeypatch.setattr(studio, "API", types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "http://x.test"}))
+    get = lambda p, s: {"method": "GET", "path": p, "sample_path": p, "params": [], "statuses": [200], "screens": [s], "sources": [], "tag": ""}
+    post = lambda p, s: {**get(p, s), "method": "POST", "body": {"types": ["application/json"], "fields": [{"name": "name", "type": "string", "required": True}]}}
+    eps = [get("/api/boards", "Dashboard"), get("/api/one", "Dashboard detail"), post("/api/boards", "Dashboard"), post("/api/one", "Dashboard detail")]
+    studio.save_json(tmp_path / "discovery.json", {"endpoints": eps, "screens": []})
+    old = [f"TC-DAS-{i:03d}" for i in range(1, 6)]
+    flow = lambda i, tc, area: {"id": i, "tc": tc, "type": "flow", "title": i, "area": area, "steps": []}
+    suite = [{"id": "API-dashboard", "type": "api", "title": "a", "area": "Dashboard", "cases": list(old)}, {"id": "API-dashboard-detail", "type": "api", "title": "b", "area": "Dashboard detail", "cases": list(old)},
+             {"id": "APIW-a", "type": "apiwrite", "title": "w", "area": "Dashboard", "endpoints": ["POST /api/boards"]}, {"id": "APIW-b", "type": "apiwrite", "title": "w", "area": "Dashboard detail", "endpoints": ["POST /api/one"]},
+             flow("S1", "TC-DAS-001", "Dashboard"), flow("S2", "TC-RAS-001", "Rules and standards"), flow("NEG-S1", "NEW-TC-RAS-001", "Rules and standards"), flow("GAP-S1", "NEW-TC-RAS-001", "Rules and standards"),
+             flow("EDGE-1", "TC-EDG-001", "Dashboard")]
+    studio.save_json(tmp_path / "studio.json", {"msgs": [], "suite": suite, "brief": None, "run": {"state": "idle"}})
+    man = manual.default()
+    manual.set_approval(man, "TC-DAS-001", "approved")
+    manual.save(tmp_path, man)
+    cid = "ids-" + tmp_path.name
+    rows = studio.structured(cid)
+    assert [k for k, n in collections.Counter(r["id"] for r in rows).items() if n > 1] == []
+    by = {i["id"]: i for i in studio.state(cid)["suite"]}
+    assert by["API-dashboard"]["cases"] == old and by["API-dashboard-detail"]["cases"][0] == "TC-DAD-001" and by["S1"]["tc"] == "TC-DASH-001" and by["S2"]["tc"] == "TC-RAS-001"
+    assert by["NEG-S1"]["tc"] == "NEW-TC-RAS-001" and by["GAP-S1"]["tc"] == "NEW-TC-RAS-002" and by["EDGE-1"]["tc"] == "TC-EDG-001"
+    assert {r["item"] for r in rows if r["module"] == "Dashboard detail"} == {"API-dashboard-detail", "APIW-b"}
+    assert next(r for r in rows if r["item"] == "S1")["approval"] == "approved", "what a person decided is not lost"
+    before = [i.get("tc") for i in studio.state(cid)["suite"]]
+    studio.save(cid)
+    studio.ST.pop(cid)
+    studio.ID_SEEN.pop(cid, None)
+    assert [i.get("tc") for i in studio.state(cid)["suite"]] == before, "the ids stay what they are after a restart"

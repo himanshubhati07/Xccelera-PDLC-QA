@@ -13,10 +13,12 @@ Only GET endpoints get tests. A GET endpoint with a path parameter is tested onl
 
 Each result carries the raw facts the explainer needs (status, ms, response snippet).
 """
+import itertools
 import re
+import string
 import time
 
-from core import Http, redact
+from core import Http, bare_path, full_url, host_of, keep_ids, redact
 
 LEAK = re.compile(r"(Traceback \(most recent|at [\w.$]+\([\w./-]+:\d+\)|\bNullPointerException\b|psycopg2|sqlalchemy|SQLSTATE|"
                   r"\"password\"\s*:\s*\"[^\"]+\"|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})")
@@ -64,13 +66,30 @@ def unknown_id_path(path):
     return path[:m.start()] + fake + path[m.end():]
 
 
-def _code(tab, n):
-    return f"TC-{re.sub('[^A-Za-z]', '', tab).upper()[:3].ljust(3, 'X')}-{n:03d}"
+RESERVED_CODES = {"EDG"}                                 # the edge scenarios are TC-EDG-…
 
 
-def make_cases(tabs):
-    """Cases from the atlas. IDs are stable because order is (tab, feature, path, check)."""
-    cases, counters, extra = [], {}, []                       # the newer checks are numbered after every older one, so an id seen in a bug report never moves
+def tab_codes(tabs):
+    """{page name: the three letters of its test ids}. The first page keeps the first letters of its name; a page that starts with the same letters gets others, so no two pages share an id."""
+    names = [t["name"] for t in tabs if any(e["method"] == "GET" for f in t["features"] for e in f["endpoints"])]
+    words = {n: re.findall("[A-Z]+", n.upper()) for n in names}
+    first = {n: "".join(words[n])[:3].ljust(3, "X") for n in names}
+    wanted, out = set(first.values()) | RESERVED_CODES, {}
+    for n in names:
+        code = first[n]
+        if code in RESERVED_CODES or code in out.values():
+            w, a = words[n], first[n]
+            near = [a[:2] + x[0] for x in w[1:]] + [a[:2] + x for x in "".join(w)[3:]] + [a[0] + x + y for x, y in itertools.combinations("".join(w)[1:], 2)]
+            every = (a[:k] + "".join(x) for k in (2, 1, 0) for x in itertools.product(string.ascii_uppercase, repeat=3 - k))
+            code = next(c for c in itertools.chain(near, every) if c not in wanted and c not in out.values())
+        out[n] = code
+    return out
+
+
+def make_cases(tabs, public=False, keep=None):
+    """Cases from the atlas. public = a site without a login: nothing has to refuse a visitor, so that check is not made and no step says "Sign in". IDs are stable because order is (tab, feature, path, check)."""
+    codes = tab_codes(tabs)
+    cases, counters, extra, crowd = [], {}, [], []                       # the newer checks are numbered after every older one, so an id seen in a bug report never moves
     for t in tabs:
         for f in t["features"]:
             for e in f["endpoints"]:
@@ -79,15 +98,15 @@ def make_cases(tabs):
                 needs_id = "{id}" in e["path"]
                 path = e["sample_path"] or (None if needs_id else e["path"])
                 if path is None:
-                    cases.append(_case(t, f, e, "OPEN", counters, None, "not testable: the browser never saw an example id for this call"))
+                    cases.append(_case(t, f, e, "OPEN", counters, codes, None, "not testable: the browser never saw an example id for this call"))
                     continue
                 seen = [x for x in e.get("statuses", []) if isinstance(x, int)]
                 if seen and all(x >= 400 for x in seen):
-                    cases.append(_case(t, f, e, "OPEN", counters, None, f"not testable: when the browser saw this call it already answered {seen[0]}, so there is nothing to compare with (it may be a call of the login page)"))
+                    cases.append(_case(t, f, e, "OPEN", counters, codes, None, f"not testable: when the browser saw this call it already answered {seen[0]}, so there is nothing to compare with (it may be a call of the login page)"))
                     continue
                 req = [k for k in e.get("params", []) if k.get("required") and k.get("in") == "query"]
                 if req and not e["sample_path"]:
-                    cases.append(_case(t, f, e, "OPEN", counters, None, "not testable: needs required query values nobody has seen"))
+                    cases.append(_case(t, f, e, "OPEN", counters, codes, None, "not testable: needs required query values nobody has seen"))
                     continue
                 kinds = ["AUTH", "OPEN", "JSON", "FAST", "LEAK"]
                 if e.get("shape"):
@@ -99,24 +118,45 @@ def make_cases(tabs):
                     later = []
                 if unknown_id_path(path):
                     later.append("NOTFOUND")
-                if not (PUBLIC.search(e["path"]) or AUTHFLOW.search(e["path"])):
+                if not (PUBLIC.search(bare_path(e["path"])) or AUTHFLOW.search(bare_path(e["path"]))):
                     later.append("BADQ")
-                    later.append("LOAD")
-                if PUBLIC.search(e["path"]) or (AUTHFLOW.search(e["path"]) and not AUTHFLOW_PROTECTED.search(e["path"])):
+                    crowd.append((t, f, e, "LOAD", path))
+                if PUBLIC.search(bare_path(e["path"])) or (AUTHFLOW.search(bare_path(e["path"])) and not AUTHFLOW_PROTECTED.search(e["path"])):
                     kinds.remove("AUTH")                     # health probes are meant to answer without a login
+                if public and "AUTH" in kinds:
+                    kinds.remove("AUTH")
                 for k in kinds:
-                    cases.append(_case(t, f, e, k, counters, path, None))
+                    cases.append(_case(t, f, e, k, counters, codes, path, _not_for(k, e)))          # a check that cannot be judged keeps its number, so no id ever moves
                 extra += [(t, f, e, k, path) for k in later]
-    for t, f, e, k, path in extra:
-        cases.append(_case(t, f, e, k, counters, path, None))
-    return cases
+    for t, f, e, k, path in extra + crowd:                    # LOAD came last, so it is numbered last
+        cases.append(_case(t, f, e, k, counters, codes, path, _not_for(k, e)))
+    if public:
+        for c in cases:
+            c["steps"] = [s for s in c["steps"] if s != "Sign in."]
+    return keep_ids(cases, keep, "read")
 
 
-def _case(t, f, e, kind, counters, path, skip):
+ENDS_SESSION = re.compile(r"log-?_?out|sign-?_?out|/(refresh|revoke)([-_]?token)?/?$|/token/refresh|unsubscribe|/(delete|remove|purge|reset)(/|$)", re.I)      # some APIs do this with a plain GET
+
+
+def _not_for(kind, e):
+    """Why this check would say nothing about this call, or None."""
+    if ENDS_SESSION.search(bare_path(e["path"])):
+        return "never called by itself: it would end the session or change something, and spoil every check after it"
+    if kind == "AUTH" and e.get("visitor") == "open":
+        return "public on purpose: the site itself shows this data to every visitor (or its API description says it needs no login)"
+    if kind == "AUTH" and e.get("visitor") == "unseen":
+        return "not judged: this site has pages for visitors, and nothing shows if this call is meant to be public. Look at the reply without signing in and decide"
+    if kind in ("JSON", "SHAPE") and e.get("json") is False:
+        return "not JSON by design: it never was JSON when the browser made this call"
+    return None
+
+
+def _case(t, f, e, kind, counters, codes, path, skip):
     prio, typ, title, expected = CHECKS[kind]
     counters[t["name"]] = counters.get(t["name"], 0) + 1
-    return {"id": _code(t["name"], counters[t["name"]]), "tab": t["name"], "feature": f["name"], "endpoint": e["key"], "check": kind,
-            "path": path, "priority": prio, "type": typ, "title": f"{title}: {e['key']}", "expected": expected,
+    return {"id": f"TC-{codes[t['name']]}-{counters[t['name']]:03d}", "tab": t["name"], "feature": f["name"], "endpoint": e["key"], "check": kind,
+            "path": path, "json_known": bool(e.get("json") or e.get("shape")), "worked": any(isinstance(x, int) and 200 <= x < 300 for x in e.get("statuses") or []), "priority": prio, "type": typ, "title": f"{title}: {e['key']}", "expected": expected,
             "steps": _steps(kind, path or e["path"]), "skip": skip}
 
 
@@ -137,17 +177,31 @@ def run_cases(base, login_spec, email, password, cases, shapes=None, progress=la
     does not give a working session (a site with a second login step answers the first call but needs the code before any data call works)."""
     anon, auth = Http(base), Http(base)
     ok, lres = auth.login(login_spec, email, password)
-    probe = next((c["path"] for c in cases if not c["skip"] and c["check"] == "OPEN" and c.get("path")), None)
-    if probe and session:
-        r0 = auth.call("GET", probe)
-        if not ok or r0["status"] in (401, 403):
+    probes, tried, closed, cache = {}, False, {}, {}           # per host: an API on another host can need its own key. The replies are kept, so nothing is asked twice
+    for c in cases:
+        if not c["skip"] and c["check"] == "OPEN" and c.get("path"):
+            probes.setdefault(host_of(full_url(base, c["path"])), []).append(c["path"])
+    refused = lambda p: _get(auth, p, cache, ("ok", p))["status"] in (401, 403)                 # noqa: E731
+    for host, paths in (probes.items() if session else ()):
+        if ok and not any(refused(p) for p in paths):               # one public call that answers proves nothing: every call has to be let in
+            continue
+        if not tried:
             progress("The plain API login did not give a working session: signing in through the browser")
-            h = session()
+            h, tried = session(), True
             if h:
                 auth.headers.update(h)
-                r1 = auth.call("GET", probe)
-                ok, lres = (r1["status"] < 400 or r1["status"] == 404), {"status": r1["status"], "text": "", "json": None}
-    results, cache = [], {}
+        if not any(k in auth.headers for k in ("Cookie", "Authorization", "_hosts")):
+            continue
+        for p in paths:
+            cache.pop(("ok", p), None)
+        first = next((r for p in paths if (r := _get(auth, p, cache, ("ok", p)))["status"] and (r["status"] < 400 or r["status"] == 404)), None)
+        if first:
+            ok = True
+        elif host == host_of(base) or len(probes) == 1:
+            ok, lres = False, {"status": _get(auth, paths[0], cache, ("ok", paths[0]))["status"], "text": "", "json": None}
+        else:
+            closed[host] = _get(auth, paths[0], cache, ("ok", paths[0]))["status"]
+    results = []
     for i, c in enumerate(cases):
         if c["skip"]:
             results.append({**_slim(c), "status": "skipped", "reason": c["skip"]})
@@ -155,14 +209,57 @@ def run_cases(base, login_spec, email, password, cases, shapes=None, progress=la
         if not ok:
             results.append({**_slim(c), "status": "skipped", "reason": f"could not sign in (HTTP {lres['status']}) - check the login in the connection"})
             continue
+        shut = closed.get(host_of(full_url(base, c["path"])))
+        if shut:
+            results.append({**_slim(c), "status": "skipped", "reason": f"not judged: {host_of(full_url(base, c['path']))} did not accept the session (HTTP {shut})"})
+            continue
         progress(f"{i + 1}/{len(cases)} {c['id']}")
-        results.append({**_slim(c), **_check(c, anon, auth, cache, shapes or {})})
+        results.append({**_slim(c), **_fair(c, _check(c, anon, auth, cache, shapes or {}))})
         if hasattr(progress, "emit"):
             r = results[-1]
             progress.emit({"kind": "test", "id": c["id"], "check": c["check"], "endpoint": c["endpoint"], "status": r["status"],
                            "ms": r.get("ms"), "http": r.get("http"), "detail": r.get("detail") or r.get("reason", ""), "i": i + 1, "of": len(cases)})
         time.sleep(0.05)
     return results
+
+
+BOT_WALL = re.compile(r"just a moment|attention required|cloudflare|captcha|are you (a )?human|bot detect|rate.?limit|too many requests|request (was )?blocked|access denied", re.I)
+
+
+def _fair(c, r):
+    """A failed check is a product bug only when the test itself was allowed in and asked something the product promised. Otherwise the result is "not judged", with the reason."""
+    if r["status"] != "failed":
+        return r
+    http, why = r.get("http"), ""
+    if http == 429 or (http in (403, 503) and BOT_WALL.search(r.get("snippet") or "")):
+        why = f"HTTP {http}: the site limits or blocks automated requests, which says nothing about the feature"
+    elif c["check"] == "JSON" and not c.get("json_known") and "not JSON (content type" in r.get("detail", "") and "json" not in r["detail"].split("content type", 1)[1].lower():
+        why = "it answers something else than JSON (a file, a feed or a page), and nothing says that it should be JSON"
+    elif c["check"] == "OPEN" and http in (401, 403):
+        why = f"HTTP {http}: the test session was refused" + (" although the browser could make this call: it needs something only the page sends" if c.get("worked") else ": this account may not be allowed to use it")
+    elif c["check"] == "OPEN" and 400 <= (http or 0) < 500 and not c.get("worked"):
+        why = f"HTTP {http}: the API description lists this call, but no page was ever seen using it, so it may need values nobody has seen"
+    elif c["check"] == "OPEN" and http in (404, 410) and unknown_id_path(c["path"]):
+        why = f"HTTP {http}: this one record is gone since the site was explored (somebody deleted it). Explore again to get a fresh one"
+    return {**r, "status": "skipped", "reason": "not judged. " + why} if why else r
+
+
+def _filled(o):
+    """Is there real content in this reply? An empty list, zero, false and null are not content."""
+    if isinstance(o, dict):
+        return any(_filled(v) for v in o.values())
+    if isinstance(o, list):
+        return any(_filled(v) for v in o)
+    return o not in (None, "", 0, False)
+
+
+def _alike(a, b):
+    """Do two replies hold the same kind of data (same fields)? Used to tell real data from a polite empty answer."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return bool(set(a) & set(b)) and len(set(a) & set(b)) >= 0.6 * len(set(b))
+    if isinstance(a, list) and isinstance(b, list):
+        return not (a and b and isinstance(a[0], dict) and isinstance(b[0], dict)) or _alike(a[0], b[0])
+    return type(a) is type(b)
 
 
 def _slim(c):
@@ -180,36 +277,46 @@ def _check(c, anon, auth, cache, shapes):
     if kind == "AUTH":
         r = anon.call("GET", path)
         bad = 200 <= r["status"] < 300 and r["text"].strip() not in ("", "{}", "[]")
+        if bad:                                                 # is it really the data? A login page, or {"user": null}, is a refusal in other words
+            mine = _get(auth, path, cache, ("ok", path))
+            if r["json"] is None and mine["json"] is None and "html" in r["ctype"].lower() and "html" in mine["ctype"].lower():
+                return {**_res(r, True, ""), "status": "skipped", "reason": "not judged: this call returns a piece of a page, not data"}
+            if mine["json"] is not None and (r["json"] is None or not _filled(r["json"])):
+                return _res(r, True, "a visitor gets no data")
+            if mine["json"] is not None and not _alike(r["json"], mine["json"]):
+                return {**_res(r, True, ""), "status": "skipped", "reason": "not judged: a visitor gets a different answer than a signed-in user. Look at it and decide if a visitor may see it"}
         return _res(r, not bad, f"answered {r['status']} to a visitor who is not signed in" if bad else "refused")
     if kind == "BAD":
         sep = "&" if "?" in path else "?"
         r = auth.call("GET", f"{path}{sep}limit=-1")
-        return _res(r, 0 < r["status"] < 500, f"HTTP {r['status']} for limit=-1")
+        return {**_res(r, 0 < r["status"] < 500, f"HTTP {r['status']} for limit=-1"), "path": f"{path}{sep}limit=-1"}          # the address that was really called: the bug report repeats it
     if kind == "PAGE":
         sep = "&" if "?" in path else "?"
-        worst, bad = None, []
+        worst, bad, sent = None, [], ""
         for q in ("limit=0", "limit=100000", "page=-1"):
             r = auth.call("GET", f"{path}{sep}{q}")
-            worst = worst or r
-            if r["status"] >= 500 or r["status"] == 0 or (q == "limit=100000" and r["ms"] > 9000):
+            worst, sent = worst or r, sent or f"{path}{sep}{q}"
+            if r["status"] >= 500 or r["status"] == 0 or (q == "limit=100000" and r["ms"] > 9000 and not r.get("truncated")):
                 bad.append(f"{q}: HTTP {r['status']} in {r['ms']} ms")
-                worst = r
-        return _res(worst, not bad, "; ".join(bad) if bad else "all three extreme values were handled")
+                worst, sent = r, f"{path}{sep}{q}"
+        return {**_res(worst, not bad, "; ".join(bad) if bad else "all three extreme values were handled"), "path": sent}
     if kind == "NOTFOUND":
         fake = unknown_id_path(path)
         r = auth.call("GET", fake)
-        data = r["json"] not in (None, {}, [], "") and 200 <= r["status"] < 300
+        data = 200 <= r["status"] < 300 and _filled(r["json"]) and _alike(r["json"], _get(auth, path, cache, ("ok", path))["json"])
         leak = LEAK.search(r["text"] or "") if r["status"] >= 400 else None
         ok = 400 <= r["status"] < 500 and not leak
         why = (f"HTTP {r['status']} (a crash) for an id that does not exist" if r["status"] >= 500 else
                "answered 200 with data for an id that does not exist" if data else
                f"the error shows internal details ('{redact(leak.group(0), 30)}')" if leak else
                f"HTTP {r['status']} for an id that does not exist" if not ok else f"HTTP {r['status']}: a clean error")
-        return _res(r, ok or (200 <= r["status"] < 300 and not data), why)
+        return {**_res(r, ok or (200 <= r["status"] < 300 and not data), why), "path": fake}
     if kind == "LOAD":
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(LOAD_PARALLEL) as ex:
             rs = list(ex.map(lambda _: auth.call("GET", path), range(LOAD_CALLS)))
+        if any(x.get("truncated") for x in rs) and not any(x["status"] >= 500 or x["status"] == 0 for x in rs):
+            return {**_res(rs[0], True, ""), "status": "skipped", "reason": "a live feed or a very big reply: its time says nothing"}
         ms = sorted(x["ms"] for x in rs)
         p95 = ms[min(len(ms) - 1, int(len(ms) * 0.95))]
         crashed = [x for x in rs if x["status"] >= 500 or x["status"] == 0]
@@ -221,7 +328,7 @@ def _check(c, anon, auth, cache, shapes):
         r = auth.call("GET", f"{path}{sep}{JUNK_Q}")
         echoed = "<script>alert(1)</script>" in (r["text"] or "") and "html" in r["ctype"].lower()
         crashed = r["status"] >= 500 or r["status"] == 0
-        return _res(r, not crashed and not echoed, f"HTTP {r['status']} (a crash) with odd extra values" if crashed else "the reply repeats the script tag back" if echoed else f"HTTP {r['status']}: ignored cleanly")
+        return {**_res(r, not crashed and not echoed, f"HTTP {r['status']} (a crash) with odd extra values" if crashed else "the reply repeats the script tag back" if echoed else f"HTTP {r['status']}: ignored cleanly"), "path": f"{path}{sep}{JUNK_Q}"}
     r = _get(auth, path, cache, ("ok", path))
     if kind == "OPEN":
         return _res(r, 200 <= r["status"] < 300, f"HTTP {r['status']}")
@@ -229,9 +336,14 @@ def _check(c, anon, auth, cache, shapes):
         return {**_res(r, False, f"cannot check - the call itself answered HTTP {r['status']}"), "status": "skipped"}
     if kind == "JSON":
         if r.get("truncated"):
-            return {**_res(r, True, "the reply is bigger than 25 MB, so only its start was read and it cannot be judged"), "status": "skipped"}
+            return {**_res(r, True, "the reply is a live feed, or bigger than 25 MB: only its start was read, so it cannot be judged"), "status": "skipped"}
         good = r["json"] is not None and "json" in r["ctype"].lower()
         return _res(r, good, "valid JSON" if good else f"not JSON (content type '{r['ctype'] or 'none'}')")
+    if kind == "FAST" and r.get("truncated"):
+        return {**_res(r, True, ""), "status": "skipped", "reason": "a live feed or a very big reply: its time says nothing"}
+    if kind == "FAST" and r["ms"] > SLOW_MS:                     # once can be the network: slow means slow twice
+        again = auth.call("GET", path)
+        r = r if again["ms"] > SLOW_MS else again
     if kind == "FAST":
         return _res(r, r["ms"] <= SLOW_MS, f"{r['ms']} ms")
     if kind == "LEAK":

@@ -21,6 +21,8 @@ import zipfile
 import zlib
 from urllib.parse import urlparse
 
+from discover import LAUNCH, NO_LAUNCH
+
 CHAT_HINT = re.compile(r"ask|message|prompt|type (a|your|here)|question|chat|talk|describe|instruction|tell|write", re.I)
 SEARCH_HINT = re.compile(r"search|filter|find|ctrl|⌘|name|title|email|e-mail|password|url|phone", re.I)
 SEND_BTN = re.compile(r"\bsend\b|^ask\b|^submit$|^go$|➤|→|↑", re.I)
@@ -29,6 +31,8 @@ NOT_VERB = re.compile(r"approve|reject|delete|remove|cancel|close|log.?out|sign.
 TRIGGER = re.compile(r"create|submit|upload|start|analy[sz]e|extract|process|run|generate|continue|add", re.I)
 API_PATH = re.compile(r"(chat|message|agent|assistant|generate|extract|analy[sz]e|complete|/ask|prompt|stream|infer|/run|llm)", re.I)
 API_SKIP = re.compile(r"(auth|login|logout|password|token|session|invite|signup|register|webhook)", re.I)
+CONTACT = re.compile(r"\b(e-?mail|phone|telephone|mobile|subject|your name|first name|last name)\b", re.I)            # these beside a message box: a letter to a person, not a prompt for an agent
+CONTACT_KEYS = {"email", "phone", "subject", "status"}
 PROMPT_KEYS = {"prompt", "message", "query", "question", "input", "text", "content", "instruction", "messages"}
 CHAT_LAUNCH = re.compile(r"(start|begin|open)( a| new| the)? (conversation|chat)|new (chat|conversation)|ask (the )?(assistant|ai|agent|copilot)", re.I)
 NOT_AGENT_FILE = re.compile(r"logo|avatar|photo|picture|icon|favicon|profile|signature|banner", re.I)
@@ -63,6 +67,8 @@ def detect(screens, endpoints):
                 and (CHAT_HINT.search(b["placeholder"] + " " + b["label"]) or (b["tag"] in ("textarea", "div") and only_box and has_send))]
         chips = [re.sub(r"^[A-Z]{3,}\s+(?=[A-Z][a-z])", "", t) for t in sf.get("chips", [])]
         launcher = next((x for x in sf["btns"] if CHAT_LAUNCH.search(x["text"]) and not x["inNav"] and not x["disabled"]), None)
+        if chat and any(b["type"] in ("email", "tel") or CONTACT.search(f"{b['label']} {b['placeholder']} {b['name']}") for b in sf["boxes"] if b not in chat):
+            chat = []
         if chat:
             b = chat[-1]
             send = next((x for x in sf["btns"] if SEND_BTN.search(x["text"]) and not x["inNav"]), None)
@@ -94,12 +100,25 @@ def detect(screens, endpoints):
                             "confidence": "medium", "disabled": b["disabled"]})
         # --- things found inside forms / dialogs (deep look)
         for d in sc.get("deep") or []:
+            if not d["files"] and not (LAUNCH.search(d["via"]) and not NO_LAUNCH.search(d["via"])):          # an edit or filter panel is not a place to start an agent
+                continue
             trig = next((x for x in d["btns"] if TRIGGER.search(x["text"]) and not NOT_VERB.search(x["text"])), None)
             kind = "upload" if d["files"] else "form"
             out.append({"kind": kind, "tab": tab, "path": path, "label": f"{d['via']} › " + (", ".join(_short(f["label"]) for f in d["files"]) or "fields")[:60],
                         "files": d["files"], "fields": [b for b in d["boxes"] if not SEARCH_HINT.search(b["placeholder"] + b["label"])][:8], "via": d["via"],
                         "trigger": {"mode": "button", "text": trig["text"]} if trig else {"mode": "none", "text": ""}, "box": {},
                         "evidence": f"opens after clicking '{d['via']}': {len(d['files'])} file input(s), {len(d['boxes'])} field(s)", "confidence": "high"})
+    # --- one chat button that floats over every page is one agent, not one per page
+    floats = {}
+    for x in out:
+        if x["kind"] == "chat" and x["via"]:
+            floats.setdefault(x["via"], []).append(x)
+    for same in floats.values():
+        if len(same) > 1:
+            keep = min(same, key=lambda x: (len(x["path"]), x["path"]))
+            keep["evidence"] = f"button '{keep['via']}' opens the chat box (it is on {len(same)} pages)"
+            keep["starters"] = [t for t in keep["starters"] if all(t in x["starters"] for x in same)]              # what only one page shows belongs to that page
+            out = [x for x in out if x is keep or not any(x is y for y in same)]
     # --- staged workflows (a stepper of numbered stages, each with its own agent button)
     for sc in screens:
         stages = sc.get("stages")
@@ -109,6 +128,8 @@ def detect(screens, endpoints):
         cont = next((a for a in (inp["actions"] if inp else []) if a.lower().startswith("continue to")), "")
         names = [st["name"] for st in stages]
         out = [x for x in out if not (x["path"] == sc["path"] and x["kind"] in ("upload", "action"))]       # they are parts of this workflow
+        if any(x["kind"] == "workflow" and [st["name"] for st in x["stages"]] == names for x in out):        # the same workflow on another record: one test of it
+            continue
         out.append({"kind": "workflow", "tab": sc["name"], "path": sc["path"], "label": f"{len(stages)}-stage workflow: " + " → ".join(names), "stages": stages,
                     "files": inp["files"] if inp else [], "fields": [], "box": {}, "via": "", "trigger": {"mode": "button", "text": cont},
                     "inputs_stage": stages.index(inp) if inp else 0, "confidence": "high",
@@ -122,6 +143,8 @@ def detect(screens, endpoints):
         multipart = e.get("multipart") or any("multipart" in t for t in body.get("types", []))
         promptish = any(f["name"].lower() in PROMPT_KEYS for f in fields)
         agentic = bool(API_PATH.search(e["path"])) or e.get("stream")
+        if not multipart and {f["name"].lower() for f in fields} & CONTACT_KEYS:                                  # a contact form or a mailbox
+            continue
         if API_SKIP.search(e["path"]) or not (multipart or promptish or (agentic and e["method"] != "GET")):
             continue
         why = [w for w, ok in (("accepts a file upload", multipart), ("takes a prompt/message field", promptish), ("streams its reply", e.get("stream")),
@@ -176,7 +199,21 @@ def _generic_variants(entry):
 
 
 # ------------------------------------------------------------------ input plan
-SAMPLE_BOQ_ROWS = 3          # item rows in the auto-made BOQ sample (plus one header row)
+SAMPLE_ROWS = 3              # rows with data in every auto-made table (plus one header row)
+SAMPLE_BOQ_ROWS = SAMPLE_ROWS
+PICTURE = re.compile(r"photo|picture|image|logo|avatar|screenshot|scan", re.I)
+TABLES = [                   # what a made table holds follows the words next to the file field; the last one fits any product
+    (re.compile(r"boq|bill of quant|quantit", re.I), [["Item", "Description", "Qty", "Unit"], ["1", "Sample item A", "24", "nos"], ["2", "Sample item B", "1200", "m"], ["3", "Sample item C", "8", "nos"]]),
+    (re.compile(r"contact|user|employee|student|member|customer|client|patient|guest|lead|people|person|staff|attendee", re.I),
+     [["Name", "Email", "Phone"]] + [[f"ATLAS-TEST Person {i}", f"atlas.test{i}@example.com", f"999999990{i}"] for i in (1, 2, 3)]),
+    (re.compile(r"product|inventor|catalog|stock|price|sku|article|menu", re.I), [["SKU", "Name", "Price", "Quantity"]] + [[f"ATLAS-{i}", f"ATLAS-TEST Product {i}", f"{i * 10}.00", str(i * 5)] for i in (1, 2, 3)]),
+    (re.compile(r"transaction|payment|expense|invoice|bank|ledger", re.I), [["Date", "Description", "Amount"]] + [[f"2030-01-1{i}", f"ATLAS-TEST entry {i}", f"{i * 100}.00"] for i in (1, 2, 3)]),
+    (re.compile(""), [["Name", "Description", "Quantity", "Date"]] + [[f"ATLAS-TEST {i}", f"Sample row {i}", str(i), f"2030-01-1{i}"] for i in (1, 2, 3)])]
+
+
+def sample_table(label=""):
+    return next(rows for rx, rows in TABLES if rx.search(label or ""))
+
 GATE = re.compile(r"approv|sign.?off|gate|confirm|submit|send|publish", re.I)
 MAKEABLE = ["pdf", "dxf", "xlsx", "docx", "csv", "txt", "md", "json", "png", "jpg"]
 
@@ -210,7 +247,11 @@ def pick_format(accept, label=""):
     """Format Atlas can make for this input, or None (then the tester must supply a real file)."""
     exts = _ext_list(accept)
     if not exts:
-        return "xlsx" if re.search(r"boq|quantit|price|sheet", label, re.I) else "pdf"
+        if re.search(r"\bcsv\b", label, re.I):
+            return "csv"
+        if PICTURE.search(label):
+            return "png"
+        return "xlsx" if re.search(r"boq|quantit|price|sheet|excel|xlsx?\b|\btable\b|import|contacts", label, re.I) else "pdf"
     return next((e for e in exts if e in MAKEABLE), None)
 
 
@@ -245,14 +286,14 @@ def plan(entry):
                            "hint": (f"Atlas makes a small sample .{fmt} (smoke test only)." if fmt else f"Atlas cannot make {f['accept'] or 'this type'}: upload a real file.")})
         names = [st["name"] for st in entry["stages"]]
         after = names[entry.get("inputs_stage", 0) + 1:] or names
-        inputs.append({"name": "target", "label": "Test page address (for example /tenders/123)", "kind": "text", "mode": "auto", "value": "", "required": True,
+        inputs.append({"name": "target", "label": "Test page address (for example /orders/123)", "kind": "text", "mode": "auto", "value": "", "required": True,
                        "hint": "Use a page made only for testing and still empty. Never a real customer page."})
         inputs.append({"name": "stop_after", "label": "Run up to", "kind": "choice", "mode": "auto", "options": [ALL_STAGES] + after, "value": ALL_STAGES,
                        "hint": "Normally leave this. Atlas always stops at the first approval or sign-off (it never approves)."})
         inputs.append({"name": "resume", "label": "Continue from where the page is", "kind": "choice", "mode": "auto", "options": ["no", "yes"], "value": "no",
-                       "hint": "yes = the tender is already part-way (for example you approved a gate by hand): Atlas adds no files and carries on from the stage it has reached."})
+                       "hint": "yes = the record is already part-way (for example you approved a gate by hand): Atlas adds no files and carries on from the stage it has reached."})
         notes.append("Stage by stage, Atlas records time, API calls, tokens and the result line of each stage, and checks the input against what the page says it read "
-                     f"(for example the BOQ sample has {SAMPLE_BOQ_ROWS} item rows). Human gates (approvals, sign-off) are never clicked.")
+                     f"(for example, every table Atlas makes has {SAMPLE_ROWS} rows of data). Human gates (approvals, sign-off) are never clicked.")
     if k == "action":
         notes.append("This button works on whatever the page already holds (files, a record). Atlas only clicks it; it cannot supply the input. "
                      + ("It is greyed out right now, so the page needs input first." if entry.get("disabled") else "It is clickable now."))
@@ -336,26 +377,29 @@ def _dxf():
 
 
 def sample_file(fmt, label=""):
-    """(filename, bytes, mime) for an auto-made smoke sample. Content follows the label (BOQ rows, spec text, a drawing-like picture)."""
+    """(filename, bytes, mime) for an auto-made smoke sample. Content follows the label (people, products, quantities, plain text, a picture)."""
     lbl = (label or "sample").strip()
     stem = re.sub(r"[^A-Za-z0-9]+", "_", lbl).strip("_")[:30] or "sample"
-    boq = [["Item", "Description", "Qty", "Unit"], ["1", "Sample item A", "24", "nos"], ["2", "Sample item B", "1200", "m"], ["3", "Sample item C", "8", "nos"]]
-    text = [f"Atlas auto-made sample for: {lbl}", "This file is a SMOKE sample, not a real document.", "Scope: supply and install the sample items listed in the bill of quantities.",
+    table = sample_table(lbl)
+    text = [f"Atlas auto-made sample for: {lbl}", "This file is a SMOKE sample, not a real document.", "It describes a small made-up order with three requirements.",
             "Requirement 1: 24 units of sample item A.", "Requirement 2: 8 units of sample item C.", "Requirement 3: sample item B is supplied by the metre."]
     if fmt == "dxf":
         return f"{stem}.dxf", _dxf(), "application/dxf"
     if fmt == "xlsx":
-        return f"{stem}.xlsx", _xlsx(boq), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return f"{stem}.xlsx", _xlsx(table), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     if fmt == "csv":
-        return f"{stem}.csv", "\n".join(",".join(r) for r in boq).encode(), "text/csv"
+        return f"{stem}.csv", "\n".join(",".join(r) for r in table).encode(), "text/csv"
     if fmt == "docx":
         return f"{stem}.docx", _docx(text), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     if fmt == "png":
         return f"{stem}.png", _png(), "image/png"
     if fmt == "jpg":
-        return f"{stem}.png", _png(), "image/png"
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.open(io.BytesIO(_png())).convert("RGB").save(buf, "JPEG", quality=85)
+        return f"{stem}.jpg", buf.getvalue(), "image/jpeg"
     if fmt == "json":
-        return f"{stem}.json", b'{"note": "Atlas smoke sample", "items": [{"id": 1, "name": "camera", "qty": 24}]}', "application/json"
+        return f"{stem}.json", b'{"note": "Atlas smoke sample", "items": [{"id": 1, "name": "sample", "qty": 24}]}', "application/json"
     if fmt in ("txt", "md"):
         return f"{stem}.{fmt}", "\n".join(text).encode(), "text/plain"
     return f"{stem}.pdf", _pdf(text), "application/pdf"

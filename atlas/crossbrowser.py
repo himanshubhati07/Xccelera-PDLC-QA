@@ -9,7 +9,7 @@ import io
 import re
 import time
 
-from core import redact
+from core import go, redact
 import discover
 import pagecheck
 
@@ -39,7 +39,7 @@ def _signature(page, base, path):
     t0 = time.time()
     errs = []
     page.on("console", lambda m: errs.append(m.text) if m.type == "error" and "favicon" not in m.text else None)
-    page.goto(base + path, wait_until="load", timeout=30000)
+    go(page, base + path, wait_until="load", timeout=30000)
     page.wait_for_timeout(700)
     sig = page.evaluate(SIGN_JS)
     sig["ms"], sig["errors"] = int((time.time() - t0) * 1000), errs[:3]
@@ -149,7 +149,7 @@ def run_visual(page, base, screens, folder, progress=lambda m: None):
     for i, s in enumerate(distinct(screens)[:MAX_PAGES]):
         progress(f"{i + 1} {s['path']}")
         try:
-            page.goto(base + s["path"], wait_until="load", timeout=30000)
+            go(page, base + s["path"], wait_until="load", timeout=30000)
             page.wait_for_timeout(900)
             now = page.screenshot(type="png", animations="disabled")
         except Exception as exc:                                       # noqa: BLE001

@@ -70,6 +70,41 @@ def test_a_slow_page_with_a_spinner_is_given_more_time_but_one_without_is_not():
     assert res == {"spinner": "passed", "plain": "failed"}, res
 
 
+def test_a_hidden_copy_of_the_words_does_not_decide():
+    """A closed menu repeats page names, a list has choices, and a page may draw itself late."""
+    from playwright.sync_api import sync_playwright
+    html = """<ul style="display:none"><li>My account</li><li>Gone</li></ul><h1>My account</h1><select><option>Pick one</option><option>Select a subject</option></select>
+              <div id=d></div><script>setTimeout(()=>{d.innerHTML='<button>Next</button>'},1500)</script>"""
+    with sync_playwright() as p:
+        pg = p.chromium.launch().new_page()
+        pg.set_content(html)
+        ok = lambda do, **k: flowrun.do_step(pg, "http://x.test", {"do": do, **k}, hooks={}, wait_ms=1500)[0]
+        assert ok("expect_visible", target="Next") == "passed"
+        assert ok("expect_text", value="My account") == "passed" and ok("expect_text", value="Select a subject") == "passed"
+        assert ok("expect_text", value="Gone") == "failed" and ok("expect_no_text", value="Gone") == "passed"
+        assert ok("expect_no_text", value="My account") == "failed"                 # the visible one counts, although a hidden one comes first
+
+
+def test_a_tick_box_with_the_exact_name_beats_a_link_that_only_contains_it():
+    import discover
+    with sync_playwright() as p:
+        pg = p.chromium.launch().new_page()
+        pg.set_content("<a href='#p'>Combination Pliers</a><label><input type=checkbox id=c> Pliers</label><section><h1>Claw Hammer</h1><input name=quantity type=text></section>")
+        assert flowrun.do_step(pg, "http://x.test", {"do": "click", "target": "Pliers"}, hooks={})[0] == "passed" and pg.is_checked("#c")
+        assert [b["label"] for b in pg.evaluate(discover.SURFACE_JS)["boxes"]] == ["quantity"], "the page title is not the name of a field"
+
+
+def test_clicking_a_choice_of_a_list_chooses_it():
+    with sync_playwright() as p:
+        pg = p.chromium.launch().new_page()
+        pg.set_content("<select id=q><option disabled selected>Select a subject</option><option>Other</option></select><select id=s><option>Newest</option><option>Name (Z - A)</option><option>Approve</option></select>")
+        flowrun.do_step(pg, "http://x.test", {"do": "click", "target": "Approve"}, hooks={})
+        assert pg.eval_on_selector("#s", "e => e.value") == "Newest", "an approval is never chosen without asking"
+        assert flowrun.do_step(pg, "http://x.test", {"do": "click", "target": "Name (Z - A)"}, hooks={})[0] == "passed"
+        assert pg.eval_on_selector("#s", "e => e.value") == "Name (Z - A)"
+        assert flowrun.do_step(pg, "http://x.test", {"do": "click", "target": "Select a subject"}, hooks={})[0] == "passed", "the grey first line only opens the list"
+
+
 def test_a_disabled_submit_button_is_the_refusal_in_a_negative_scenario_and_a_clear_failure_otherwise():
     import flowrun
     from playwright.sync_api import sync_playwright

@@ -12,7 +12,7 @@ Safety (the caller must also hold the tester's "yes, create test records"):
 import re
 import time
 
-from core import Http, redact
+from core import NO_LOGIN, Http, full_url, keep_ids, redact
 
 LONG = "A" * 300
 SCRIPT = "<script>alert(1)</script>' OR 1=1 --"
@@ -131,6 +131,9 @@ def plan(ep):
     return out
 
 
+FOR_VISITORS = re.compile(r"register|sign-?up|login|log-in|sign-?in|contact|subscribe|newsletter|forgot|reset|feedback|cart|basket|search|webhook|callback|consent", re.I)
+
+
 def _judge(case, r):
     """(status, detail, symptom). Never a failure for something the tester must supply (real data)."""
     h, how = r["status"], case["expect"]
@@ -139,6 +142,8 @@ def _judge(case, r):
     if how == "noauth":
         if h in (401, 403):
             return "passed", f"refused with HTTP {h}", ""
+        if h < 300 and (case.get("open_site") or FOR_VISITORS.search(case.get("path", ""))):
+            return "skipped", f"HTTP {h} without a login. Visitors may be meant to use this (a contact form, a sign-up, a basket): look at it and decide", ""
         return ("failed", f"HTTP {h}: the work was done without a login", "w_noauth") if h < 300 else ("passed", f"HTTP {h}", "")
     if h >= 500:
         return "failed", f"HTTP {h}: server error ({redact(r['text'], 100)})", "w_valid_5xx" if how == "ok" else "w_crash"
@@ -165,13 +170,13 @@ def card(res, base=""):
            "response": redact(res.get("snippet", ""), 600), "body": res.get("body_sent", "")}
     copy = "\n".join([f"[{res.get('priority', 'P1')}] {res.get('title')}", f"Class: {klass}   Owner: {owner}   Severity: {sev}",
                       f"Where: tab '{where['tab']}' > feature '{where['feature']}' > {where['endpoint']}", f"What: {en}  ({res.get('detail', '')})",
-                      f"Request: {res.get('method')} {base}{res.get('path')}   Body: {dev['body']}   Status: {dev['http']}   Time: {dev['ms']} ms",
+                      f"Request: {res.get('method')} {full_url(base, res.get('path'))}   Body: {dev['body']}   Status: {dev['http']}   Time: {dev['ms']} ms",
                       f"Response (trimmed): {dev['response'][:300]}", "Likely causes: " + "; ".join(causes[:2]),
                       "Steps: " + "  ".join(f"{i}) {s}" for i, s in enumerate(res.get("steps", []), 1))])
     return {"key": res["symptom"], "class": klass, "tester": en, "causes": causes, "owner": owner, "severity": sev, "where": where, "developer": dev, "copy": copy}
 
 
-def make_cases(endpoints):
+def make_cases(endpoints, keep=None):
     """All cases for the endpoints (dicts from the atlas, with tab/feature/key/body). Untestable ones become one skipped row each."""
     out, n = [], 0
     for ep in endpoints:
@@ -186,13 +191,15 @@ def make_cases(endpoints):
             n += 1
             out.append({**c, "id": f"W-{n:03d}", "endpoint": ep["key"], "tab": ep["tab"], "feature": ep["feature"], "method": ep["method"], "path": ep["path"],
                         "priority": "P0" if c["check"] == "NOAUTH" else "P1", "skip": ""})
-    return out
+    return keep_ids(out, keep, "write")
 
 
 def run(base, login_spec, email, password, cases, progress=lambda m: None, record=None):
     """Send the cases. `record(endpoint, body, response)` is told about every record that was really created (for clean-up)."""
     anon, auth = Http(base), Http(base)
     ok, lres = auth.login(login_spec, email, password)
+    if email == NO_LOGIN:
+        cases = [c for c in cases if c["check"] != "NOAUTH"]
     res = []
     for i, c in enumerate(cases):
         base_row = {k: c[k] for k in ("id", "endpoint", "tab", "feature", "check", "title", "method", "path", "priority", "steps") if k in c}

@@ -9,9 +9,11 @@ import json
 import re
 from urllib.parse import urlparse
 
-from core import Http, host_of, norm_path, redact
+from core import NO_LOGIN, SITE, THIRD_PARTY, Http, api_path, bare_path, full_url, host_of, go, is_site_api, norm_path, place_of, redact
+import inside
 
-OPENAPI_PATHS = ["/api/v1/openapi.json", "/openapi.json", "/api/openapi.json", "/swagger.json", "/api/swagger.json", "/v1/openapi.json"]
+OPENAPI_PATHS = ["/api/v1/openapi.json", "/openapi.json", "/api/openapi.json", "/swagger.json", "/api/swagger.json", "/v1/openapi.json",
+                 "/v3/api-docs", "/api-docs", "/docs/api-docs.json", "/docs?api-docs.json", "/swagger/v1/swagger.json", "/api/docs/openapi.json"]
 SKIP_LINK = re.compile(r"log.?out|sign.?out|delete|remove|/download|\.(pdf|png|jpe?g|zip|xlsx?|csv|docx?)$", re.I)
 METHODS = ("get", "post", "put", "patch", "delete")
 
@@ -57,10 +59,27 @@ def _body_of(op, spec):
     return {"types": types, "fields": fields}
 
 
-def from_openapi(spec):
-    out = []
+def _spec_prefix(spec, doc_url, base):
+    """What stands before every path of the document (servers: /api/v2, basePath: /v1). A document that names a host we do not test (production, localhost) is read as describing the host it was found on."""
+    from urllib.parse import urljoin
+    servers = spec.get("servers") or []
+    raw = str((servers[0] or {}).get("url") or "") if servers and isinstance(servers[0], dict) else str(spec.get("basePath") or "")
+    if "{" in raw:
+        raw = bare_path(raw) if "{" not in bare_path(raw) else ""
+    at = urljoin(doc_url or base, "/")
+    url = urljoin(at, raw or "/")
+    if not is_site_api(url, base):
+        url = at.rstrip("/") + bare_path(url)
+    return api_path(url, base).rstrip("/")
+
+
+def from_openapi(spec, doc_url="", base=""):
+    out, prefix, guarded = [], _spec_prefix(spec, doc_url, base) if base else "", bool(spec.get("security")) or any("security" in o for p in spec.get("paths", {}).values() if isinstance(p, dict) for o in p.values() if isinstance(o, dict))
     for path, ops in spec.get("paths", {}).items():
         shared = ops.get("parameters", []) if isinstance(ops, dict) else []
+        host_part = prefix[:len(prefix) - len(bare_path(prefix))] if prefix.startswith("http") else ""
+        sub_path = prefix[len(host_part):] if prefix and prefix != host_part else ""
+        path = host_part + (path if not sub_path or path == sub_path or path.startswith(sub_path + "/") else sub_path + path)
         for m, op in (ops.items() if isinstance(ops, dict) else []):
             if m not in METHODS or not isinstance(op, dict):
                 continue
@@ -68,7 +87,8 @@ def from_openapi(spec):
                       for p in shared + op.get("parameters", []) if isinstance(p, dict)]
             out.append({"method": m.upper(), "path": norm_path(path), "raw_path": path, "tag": (op.get("tags") or ["(untagged)"])[0],
                         "summary": op.get("summary") or op.get("operationId") or "", "params": params,
-                        "has_body": "requestBody" in op, "body": _body_of(op, spec), "sources": ["openapi"], "screens": [], "sample_path": None, "shape": None})
+                        "has_body": "requestBody" in op, "body": _body_of(op, spec), "sources": ["openapi"], "screens": [], "sample_path": None, "shape": None,
+                        **({"visitor": "open"} if guarded and not (op["security"] if "security" in op else spec.get("security")) else {})})      # the document protects other calls but not this one
     return out
 
 
@@ -136,48 +156,153 @@ def code_step(page, base):
     return not page.evaluate(OTP_JS)
 
 
+CONSENT = [re.compile(p, re.I) for p in (r"^(reject|decline|refuse|deny)( all)?( (optional|non.?essential))?( cookies)?$", r"^(only|use|accept|allow)?\s*(strictly )?(necessary|essential|required)( cookies)?( only)?$",
+                                        r"^(accept|allow|agree)( all)?( cookies)?( (and|&) (close|continue))?$", r"^(ok|okay|got it|i agree|i understand)[.!]?$")]
+
+
+def close_consent(page):
+    """A cookie question covers many public sites and swallows every click. Answered like a careful visitor: "reject" or "only necessary" first, "accept" when there is no other way.
+    Only a button inside a box that talks about cookies or consent is pressed."""
+    try:
+        box = page.locator("[role=dialog]:visible, [id*=cookie i]:visible, [class*=cookie i]:visible, [id*=consent i]:visible, [class*=consent i]:visible, [aria-label*=cookie i]:visible").filter(has_text=re.compile(r"cookie|consent", re.I))
+        for rx in CONSENT:
+            b = box.get_by_role("button", name=rx)
+            if b.count():
+                b.first.click(timeout=3000)
+                page.wait_for_timeout(500)
+                return True
+    except Exception:                                                       # a banner we cannot close is not a reason to stop
+        pass
+    return False
+
+
+NAME_JS = """() => {
+  const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  document.querySelectorAll('[data-atlas-user]').forEach(e => e.removeAttribute('data-atlas-user'));
+  for (const i of document.querySelectorAll('input')) {
+    if (!vis(i) || !['text', 'email', 'tel', ''].includes(i.getAttribute('type') || '')) continue;
+    const who = (i.autocomplete + ' ' + i.name + ' ' + i.id).toLowerCase(), box = i.closest('form') || i.parentElement.parentElement || i.parentElement;
+    const btn = [...box.querySelectorAll('button, input[type=submit], [role=button]')].filter(vis).map(b => (b.innerText || b.value || '').trim());
+    if (!/user|mail|login|identifier|account/.test(who) || /subscri|newsletter|search/i.test(who + ' ' + box.innerText + ' ' + btn.join(' '))) continue;
+    if (!btn.some(t => /^(next|continue|log ?in|sign ?in)\\b/i.test(t))) continue;
+    i.setAttribute('data-atlas-user', '1');
+    return true;
+  }
+  return false;
+}"""
+
+
+def name_first(page, email):
+    """A login in two parts: the name, then Next, then the password. Only a box that belongs to a login is filled (never a newsletter box)."""
+    try:
+        if not page.evaluate(NAME_JS):
+            return False
+        page.locator("[data-atlas-user]").first.fill(email)
+        page.locator("[data-atlas-user]").first.press("Enter")
+        page.locator('input[type="password"]:visible').first.wait_for(timeout=10000)
+        return True
+    except Exception:
+        return False
+
+
+def open_public(page, base):
+    """A site without a login: open it. False when it does not open or sends every visitor to a login page."""
+    r = page.goto((base or "") + (SITE.get(host_of(base), {}).get("start") or "") or "/", wait_until="domcontentloaded")
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)
+    except Exception:
+        pass
+    close_consent(page)
+    return (r is None or r.status < 400) and not is_login_page(page)
+
+
+LOGIN_AT = {}                # host -> the page where the login form was found last time: tried first, which is faster and does not depend on a slow start page
+REFUSED = re.compile(r"(invalid|incorrect|wrong|unknown|not (correct|recogni[sz]ed|valid|match)|failed|locked|does not match)", re.I)
+
+
 def ui_login(page, base, email, password):
     """Fill the login form. Tries the usual login addresses first and skips a sign-up form (it has 2 password boxes).
     Returns True when no password box is left on a non-login page."""
     def login_form():
         n = page.locator('input[type="password"]:visible').count()
         return n == 1 and "signup" not in page.url.lower() and "register" not in page.url.lower()
-    found = False
-    for p in ("/login", "/signin", "/sign-in", "/auth/login", ""):
-        page.goto(base + p, wait_until="domcontentloaded")
+    if email == NO_LOGIN:
+        return open_public(page, base)
+    found = two = False
+    start = SITE.get(host_of(base), {}).get("start") or ""
+    for p in ([LOGIN_AT[host_of(base)]] if host_of(base) in LOGIN_AT else []) + ([start] if start else []) + ["/login", "/signin", "/sign-in", "/auth/login", ""]:
+        go(page, base + p, wait_until="domcontentloaded")
         page.wait_for_timeout(900)
+        if (not p or p == LOGIN_AT.get(host_of(base))) and not login_form():                                      # the last try: a slow page may still be drawing its form
+            try:
+                page.locator('input[type="password"]:visible').first.wait_for(timeout=5000)
+            except Exception:
+                pass
         if login_form():
             found = True
             break
+        close_consent(page)
+        if p and name_first(page, email):
+            found = two = True
+            break
+    if not found:                                                           # the login has an address of its own: follow the link on the first page
+        try:
+            page.get_by_role("link", name=re.compile(r"^(log ?in|sign ?in)$", re.I)).or_(page.get_by_role("button", name=re.compile(r"^(log ?in|sign ?in)$", re.I))).first.click(timeout=8000)
+            try:
+                page.locator('input[type="password"]:visible').first.wait_for(timeout=6000)
+            except Exception:
+                pass
+        except Exception:
+            return False
+        found = login_form()
+        if not found:
+            found = two = name_first(page, email)
     if not found:
         return False
     pw = page.locator('input[type="password"]:visible').first
+    if not two and host_of(page.url) == host_of(base):
+        LOGIN_AT[host_of(base)] = place_of(page.url)
     em = page.locator('input[type="email"]:visible, input[name*="mail" i]:visible, input[name*="user" i]:visible, input[type="text"]:visible').first
-    em.fill(email)
+    if not two:
+        em.fill(email)
     pw.fill(password)
     pw.press("Enter")
     try:
         page.wait_for_load_state("networkidle", timeout=20000)
     except Exception:
         pass
+    for _ in range(40):                                                     # a single-page site asks its API and only then leaves the form: wait for that, not for a fixed time
+        try:
+            if not page.locator('input[type="password"]:visible').count() or page.evaluate(OTP_JS):
+                break
+            if _ > 3 and REFUSED.search(" ".join(page.locator("[role=alert]:visible, [class*=error i]:visible, [class*=alert i]:visible, [class*=invalid i]:visible").all_inner_texts())):
+                break
+        except Exception:                                                   # the page is changing right now
+            pass
+        page.wait_for_timeout(300)
     page.wait_for_timeout(900)
     if not code_step(page, base):
         return False
     return not is_login_page(page) and page.locator('input[type="password"]:visible').count() == 0
 
 
+STATIC_FILE = re.compile(r"\.(svg|html?|css|m?js|map|json|xml|txt|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|wasm|pdf|mp4|webm|lottie)$", re.I)
+
+
 def _links(page, origin):
     """(nav_links, content_links) as [(path, label)]. Menu links keep their text; a content link (a row, a card) is labelled by its path pattern."""
-    raw = page.evaluate("Array.from(document.querySelectorAll('a[href]')).map(a=>({h:a.getAttribute('href'),t:(a.innerText||'').trim().split('\\n')[0].slice(0,40),n:!!a.closest('nav,aside,[role=navigation]')}))")
+    raw = page.evaluate("Array.from(document.querySelectorAll('a[href]')).map(a=>({h:a.getAttribute('href').match(/^#(?!!?\\/\\w)/)?'':a.href,t:(b=>(b?(a.innerText||'').replace(b.innerText,''):(a.innerText||'')).trim().split('\\n')[0].trim().slice(0,40))([...a.querySelectorAll('*')].find(x=>!x.children.length&&/^\\d+\\+?$/.test((x.innerText||'').trim()))),n:!!a.closest('nav,aside,[role=navigation]')}))")
     seen, nav, other = set(), [], []
     for l in raw:
-        href = (l["h"] or "").split("#")[0]
+        href = l["h"] or ""
+        if not re.search(r"#!?/\w", href):                                    # /#/products is a page of its own, /page#top is not
+            href = href.split("#")[0]
         if not href or href.startswith(("mailto:", "tel:", "javascript:")) or SKIP_LINK.search(href):
             continue
         u = urlparse(href)
         if u.netloc and u.netloc.lower() != origin:
             continue
-        path = u.path or "/"
+        path = place_of(href)
         key = norm_path(path)
         if key in seen or key.startswith("/api/"):
             continue
@@ -188,8 +313,8 @@ def _links(page, origin):
 
 def pattern_label(path):
     """Label of a content link by its pattern: /playbooks/bugfix -> 'Playbooks › detail' (the last part is a record name, not a page)."""
-    segs = [s for s in norm_path(path).split("/") if s]
-    head = [s.replace("-", " ").replace("_", " ").title() for s in segs[:-1]]
+    segs = [s for s in norm_path(path).split("/") if s.strip("#!") and not re.fullmatch(r"index\.\w+", s, re.I)]
+    head = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", s).replace("-", " ").replace("_", " ").title() for s in segs[:-1]]
     return " › ".join(head + ["detail"]) if len(segs) > 1 else (segs[0].title() if segs else "Home")
 
 
@@ -199,8 +324,8 @@ def parent_of(path):
 
 def is_login_page(page):
     """Bounced to the login page? Judge by the address, not by a password box: Account and API-key pages have password boxes too."""
-    p = urlparse(page.url).path.lower()
-    return any(w in p for w in ("/login", "/signin", "/sign-in", "/auth"))
+    p = place_of(page.url).split("?")[0].lower()
+    return any(re.sub(r"\.\w+$", "", s) in ("login", "signin", "sign-in", "sign_in", "log-in", "auth") for s in p.split("/"))          # whole words: /authors is not a login page
 
 
 SURFACE_JS = """() => {
@@ -210,7 +335,7 @@ SURFACE_JS = """() => {
     let t = el.getAttribute('aria-label') || '';
     if (!t && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = l.innerText; }
     if (!t) { const l = el.closest('label'); if (l) t = l.innerText; }
-    for (let p = el.parentElement, i = 0; !t && p && i < 3; p = p.parentElement, i++) { const x = clean((p.innerText || '').split('\\n')[0]); if (x && x.length <= 80) t = x; }
+    for (let p = el.parentElement, i = 0; !t && p && i < 3; p = p.parentElement, i++) { const x = clean((p.innerText || '').split('\\n')[0]); if ([...p.querySelectorAll('option')].some(o => clean(o.text) === x) || [...p.querySelectorAll('h1')].some(h => clean(h.innerText) === x)) break; if (x && x.length <= 80) t = x; }
     return clean(t || el.name || el.placeholder || '').slice(0, 80);
   };
   const files = [...document.querySelectorAll('input[type=file]')].map(e => ({accept: e.accept || '', multiple: e.multiple, label: labelFor(e), name: e.name || e.id || ''}));
@@ -218,10 +343,17 @@ SURFACE_JS = """() => {
     tag: e.tagName.toLowerCase(), type: e.type || '', placeholder: clean(e.placeholder || e.getAttribute('aria-label') || e.getAttribute('data-placeholder') || '').slice(0, 80),
     name: e.name || e.id || '', label: labelFor(e), inForm: !!e.closest('form'), inDialog: !!e.closest('[role=dialog],dialog,.modal'), rows: e.rows || 0, required: !!e.required || e.getAttribute('aria-required') === 'true',
     readonly: !!e.readOnly || !!e.disabled, maxlength: e.maxLength > 0 ? e.maxLength : 0, pattern: e.pattern || '', min: e.min || '', max: e.max || '', options: e.tagName === 'SELECT' ? [...e.options].slice(0, 8).map(o => clean(o.text)) : []}));
-  const btns = [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(vis).map(b => ({
+  const rowOf = b => b.closest('tr,[role=row],li');
+  const grp = b => { const r = rowOf(b); if (!r || !r.parentElement || b.closest('nav,header,[role=navigation],[role=tablist]')) return '';
+    const q = 'button,[role=button]', i = [...r.querySelectorAll(q)].indexOf(b), like = [...r.parentElement.children].filter(x => x !== r && x.tagName === r.tagName && x.querySelectorAll(q)[i]);
+    if (like.length < 2) return '';
+    if (r.matches('tr,[role=row]') && like.length >= 4 && new Set([r, ...like].map(x => clean(x.querySelectorAll(q)[i].innerText))).size >= 4) return 'row:' + r.tagName + ':' + i + ':*';          // a column of record names in a table
+    const first = t => clean(t.innerText || t.getAttribute('aria-label') || '').split(' ')[0].toLowerCase(), w = first(b);
+    return like.filter(x => first(x.querySelectorAll(q)[i]) === w).length >= 2 ? 'row:' + r.tagName + ':' + i + ':' + w : ''; };
+  const btns = [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(vis).map(b => ({...(grp(b) ? {grp: grp(b)} : {}),
     text: clean(b.innerText || b.value || b.getAttribute('aria-label') || b.title).slice(0, 60), disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true',
     inNav: !!b.closest('nav,aside,header,[role=navigation]'), inDialog: !!b.closest('[role=dialog],dialog,.modal')}));
-  const chips = [...document.querySelectorAll('button,[role=button],a')].filter(b => vis(b) && !b.closest('nav,aside,header,[role=navigation]')).map(b => clean(b.innerText))
+  const chips = [...document.querySelectorAll('button,[role=button],a')].filter(b => vis(b) && !/^(https?:|\\/|#\\/|mailto:|tel:)/.test(b.getAttribute('href') || '') && !b.closest('nav,aside,header,[role=navigation]')).map(b => clean(b.innerText))
     .filter(t => t.length >= 25 && t.length <= 220 && t.split(' ').length >= 5).slice(0, 8);
   const checks = [...document.querySelectorAll('input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch]')].map(e => ({kind: e.type || e.getAttribute('role'), label: labelFor(e), inDialog: !!e.closest('[role=dialog],dialog,.modal')})).filter(c => c.label);
   return {files, boxes, btns, chips, checks};
@@ -282,7 +414,7 @@ def stage_walk(page, steps, snap):
     return out
 
 
-def tab_walk(page, path, base, snap, limit=8):
+def tab_walk(page, path, base, snap, limit=20):
     """Click each tab of a page (this only switches what is shown) and note what that tab offers. Read-only: never types, never submits."""
     out = []
     try:
@@ -295,15 +427,15 @@ def tab_walk(page, path, base, snap, limit=8):
             before = inspect_surfaces(page)
             page.get_by_role("tab", name=n, exact=True).first.click(timeout=3000)
             page.wait_for_timeout(700)
-            if urlparse(page.url).path.rstrip("/") != path.rstrip("/"):
-                page.goto(base + path, wait_until="domcontentloaded")
+            if place_of(page.url).rstrip("/") != path.rstrip("/"):
+                go(page, base + path, wait_until="domcontentloaded")
                 page.wait_for_timeout(500)
                 continue
             after = inspect_surfaces(page)
             seen = {json.dumps(x, sort_keys=True) for x in before["btns"] + before["boxes"] + before["files"]}
             fresh = lambda k: [x for x in after[k] if json.dumps(x, sort_keys=True) not in seen]                    # noqa: E731
-            out.append({"name": n, "buttons": [b["text"] for b in fresh("btns") if b["text"] and not b["inNav"]][:10],
-                        "fields": [b.get("label") or b.get("placeholder") for b in fresh("boxes")][:8], "files": [f.get("label") or "file" for f in fresh("files")][:4]})
+            out.append({"name": n, "buttons": [b["text"] for b in fresh("btns") if b["text"] and not b["inNav"]][:40],
+                        "fields": [b.get("label") or b.get("placeholder") for b in fresh("boxes")][:30], "files": [f.get("label") or "file" for f in fresh("files")][:4]})
         except Exception:
             continue
     if out:
@@ -334,49 +466,27 @@ def inspect_surfaces(page):
         return {"files": [], "boxes": [], "btns": [], "chips": [], "checks": []}
 
 
-def deep_inspect(page, path, base, snap, limit=6):
-    """OPTIONAL. Click buttons that open a form or dialog ('New tender', 'Upload') and read what is inside. Never submits anything.
-    A rare site creates an empty draft when 'New...' is clicked, so this is off unless the tester switches it on."""
-    out, before = [], inspect_surfaces(page)
-    names = []
-    for b in before["btns"]:
-        if LAUNCH.search(b["text"]) and not NO_LAUNCH.search(b["text"]) and not b["inNav"] and not b["disabled"] and b["text"] not in names:
-            names.append(b["text"])
-    for name in names[:limit]:
-        try:
-            page.get_by_role("button", name=name, exact=True).first.click(timeout=4000)
-            page.wait_for_timeout(900)
-            after = inspect_surfaces(page)
-            key = lambda it: json.dumps(it, sort_keys=True)                                            # noqa: E731
-            seen = {key(x) for x in before["files"] + before["boxes"] + before["btns"] + before.get("checks", [])}
-            new = {k: [x for x in after.get(k, []) if key(x) not in seen] for k in ("files", "boxes", "btns", "checks")}
-            if new["files"] or new["boxes"] or new["checks"]:
-                out.append({"via": name, **new})
-                snap(f"Looked inside '{name}'")
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(400)
-            if urlparse(page.url).path.rstrip("/") != path.rstrip("/"):                                  # it navigated: go back
-                page.goto(base + path, wait_until="domcontentloaded")
-                page.wait_for_timeout(600)
-        except Exception:
-            continue
-    return out
+def deep_inspect(page, path, base, snap, limit=12):
+    """The forms and dialogs that open from this page (see inside.py for how far it looks and what it never presses). Returns [{via, files, boxes, btns, checks}]."""
+    return inside.look_inside(page, path, base, snap, inspect_surfaces)["deep"][:limit]
 
 
-def browse(base, email, password, max_pages=30, progress=lambda m: None, headless=True, deep=False):
+def browse(base, email, password, max_pages=100, progress=lambda m: None, headless=True, deep=False):
     """Sign in and open pages. Returns {'screens': [...], 'endpoints': [...], 'login': {...}|None, 'signed_in': bool}."""
     from playwright.sync_api import sync_playwright
     origin, calls, login, cur = host_of(base), {}, {}, {"name": "(login page)"}
+    others = {}                                               # API hosts of another owner that the pages use: only listed, never called
     screens, signed_in = [], False
     with sync_playwright() as pw:
         br = pw.chromium.launch(headless=headless, slow_mo=0 if headless else 350)
-        ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        ctx = br.new_context(viewport={"width": 1440, "height": 900}, service_workers="block" if deep else "allow")          # a service worker would send requests past the guard
         page = ctx.new_page()
+        guard, nav_done, left_pages = inside.Guard(ctx), set(), []
         page.route("**/fonts.googleapis.com/**", lambda r: r.abort())
         page.route("**/fonts.gstatic.com/**", lambda r: r.abort())
 
         def on_request(req):
-            if req.method == "POST" and req.resource_type in ("fetch", "xhr") and host_of(req.url) == origin and not login:
+            if req.method == "POST" and req.resource_type in ("fetch", "xhr") and is_site_api(req.url, base) and not login:
                 try:
                     body = json.loads(req.post_data or "{}")
                 except ValueError:
@@ -385,19 +495,27 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                     pk = next((k for k in body if re.search(r"pass", k, re.I)), None)
                     ek = next((k for k in body if re.search(r"mail|user|login", k, re.I)), None)
                     if pk and ek:
-                        login.update({"path": urlparse(req.url).path, "method": "POST", "email_key": ek, "password_key": pk,
+                        login.update({"path": api_path(req.url, base), "method": "POST", "email_key": ek, "password_key": pk,
                                       "extra": {k: v for k, v in body.items() if k not in (pk, ek) and isinstance(v, (str, bool, int))}})
 
         def on_response(resp):
             req = resp.request
-            if req.resource_type not in ("fetch", "xhr") or host_of(resp.url) != origin:
+            if req.resource_type not in ("fetch", "xhr"):
                 return
-            u = urlparse(resp.url)
-            if req.method == "POST" and login and u.path == login.get("path"):
+            u, host, kind = urlparse(resp.url), host_of(resp.url), (resp.headers.get("content-type") or "").lower()
+            if not is_site_api(resp.url, base):
+                if "json" in kind and 200 <= resp.status < 300 and req.method in ("GET", "POST") and not THIRD_PARTY.search(host):
+                    o = others.setdefault(host, {"calls": 0, "example": f"{req.method} {u.path[:80]}"})
+                    o["calls"] += 1
+                return
+            if u.path.startswith(("/cdn-cgi/", "/_next/", "/_nuxt/")) or "_rsc=" in u.query or "x-component" in kind or (req.method == "GET" and (STATIC_FILE.search(u.path) or re.match(r"(image|font|text/css|text/html|application/javascript|text/javascript)", kind))):
+                return                                   # Cloudflare's own traffic, files and pieces of pages: not the product's API
+            path = api_path(resp.url, base)
+            if req.method == "POST" and login and path == login.get("path"):
                 return                                   # the login call is stored separately
-            key = (req.method, norm_path(u.path))
+            key = (req.method, norm_path(path))
             e = calls.setdefault(key, {"method": req.method, "path": key[1], "sources": ["browser"], "screens": [], "statuses": [],
-                                       "sample_path": u.path + (("?" + u.query) if u.query else ""), "shape": None, "params": [],
+                                       "sample_path": path + (("?" + u.query) if u.query else ""), "shape": None, "params": [],
                                        "tag": None, "summary": "", "has_body": req.method != "GET"})
             ct = (resp.headers.get("content-type") or "").lower()
             if "event-stream" in ct:
@@ -408,6 +526,8 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                 e["screens"].append(cur["name"])
             if resp.status not in e["statuses"]:
                 e["statuses"].append(resp.status)
+            if 200 <= resp.status < 300 and "json" not in e:
+                e["json"] = "json" in ct
             if e["shape"] is None and 200 <= resp.status < 300 and "json" in (resp.headers.get("content-type") or ""):   # never learn a shape from an error reply
                 try:
                     e["shape"] = _shape(resp.json())
@@ -431,18 +551,20 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
         snap("Signed in" if signed_in else "Login did not work")
         if signed_in:
             progress("Signed in - reading the menu")
-            land = urlparse(page.url).path or "/"
+            if deep:
+                inside.settle(page)
+            land = place_of(page.url)
             nav, other = _links(page, origin)
             links = nav
-            land_label = next((t for lp, t in nav if norm_path(lp) == norm_path(land)), None) or "Home"
+            land_label = next((t for lp, t in nav if norm_path(lp) == norm_path(land)), None) or ("Home" if land in ("/", "/home", "/index.html") else pattern_label(land))
             for e in calls.values():                          # calls made while the landing page loaded belong to it
                 e["screens"] = [land_label if x == "(login page)" else x for x in e["screens"]]
-            queue, content_budget, seen_parents = [(land, land_label)] + links, 8, set()
+            queue, content_budget, seen_parents = [(land, land_label)] + links, 40 if deep else 8, set()
             for lp, lt in other:
-                if parent_of(lp) not in seen_parents and len(queue) < 40:
+                if parent_of(lp) not in seen_parents and len(queue) < max_pages:
                     queue.append((lp, lt))
                     seen_parents.add(parent_of(lp))
-            done = set()
+            done, retried = set(), set()
             while queue and len(screens) < max_pages:
                 path, label = queue.pop(0)
                 k = norm_path(path)
@@ -452,12 +574,14 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                 cur["name"] = label if label and len(label) > 1 else path
                 progress(f"Opening {cur['name']} ({len(screens) + 1})")
                 try:
-                    page.goto(base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
+                    go(page, base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
                     try:
                         page.wait_for_load_state("networkidle", timeout=15000)
                     except Exception:
                         pass
                     page.wait_for_timeout(600)
+                    if deep:
+                        inside.settle(page)
                     if not any(cur["name"] in e["screens"] for e in calls.values()) and not is_login_page(page):
                         progress(f"{cur['name']}: no call was seen, loading it once more, slowly")      # a slow page can finish after the first wait: do not record a thin map
                         page.reload(wait_until="domcontentloaded", timeout=30000)
@@ -467,8 +591,17 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                             pass
                         page.wait_for_timeout(2500)
                 except Exception as exc:
+                    if k not in retried:                              # a slow moment of the site: once more, at the end
+                        retried.add(k)
+                        done.discard(k)
+                        queue.append((path, label))
+                        continue
                     screens.append({"name": cur["name"], "path": path, "error": redact(str(exc).split(chr(10))[0], 120)})
                     continue
+                if is_login_page(page) and email != NO_LOGIN and ui_login(page, base.rstrip("/"), email, password):          # the site signed Atlas out on the way: sign in again, once per page
+                    progress(f"Signed in again, opening {cur['name']} once more")
+                    go(page, base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
+                    page.wait_for_timeout(1200)
                 if is_login_page(page):                                          # bounced back to login
                     screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
                     continue
@@ -476,16 +609,23 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                 stp = stepper_info(page)
                 if stp:                                                       # a staged workflow (for example a tender): read every stage
                     screens[-1]["stepper"] = stp
-                    screens[-1]["stages"] = stage_walk(page, stp, snap)
+                    with guard:                                              # a stage button can act at once: nothing that saves gets out
+                        screens[-1]["stages"] = stage_walk(page, stp, snap)
                     progress(f"{cur['name']}: read {len(stp)} stages")
+                pressed_to, early = [], _links(page, origin)          # read the links now, while the page is as it was drawn
                 if deep:
-                    screens[-1]["deep"] = deep_inspect(page, path, base.rstrip("/"), snap)
-                    screens[-1]["tabs"] = tab_walk(page, path, base.rstrip("/"), snap)
+                    with guard:
+                        screens[-1]["tabs"] = tab_walk(page, path, base.rstrip("/"), snap)
+                    got = inside.look_inside(page, path, base.rstrip("/"), snap, inspect_surfaces, guard, nav_done)
+                    screens[-1].update({k: got[k] for k in ("deep", "inside", "left", "thin") if k in got})
+                    pressed_to = got["found"]
                 snap(f"{cur['name']}  ·  {len(calls)} APIs so far")
                 if hasattr(progress, "emit"):
                     progress.emit({"kind": "page", "label": cur["name"], "path": path, "apis": len(calls)})
-                nav2, other2 = _links(page, origin)
-                for lp, lt in nav2 + (other2 if content_budget > 0 else []):
+                late = _links(page, origin)
+                nav2, other2 = (early[n] + [x for x in late[n] if x not in early[n]] for n in (0, 1))
+                by_press = [(lp, pattern_label(lp)) for lp, _ in pressed_to if not SKIP_LINK.search(lp)]
+                for lp, lt in nav2 + (other2 + by_press if content_budget > 0 else []):
                     is_nav = (lp, lt) in nav2
                     if norm_path(lp) in done or any(norm_path(q[0]) == norm_path(lp) for q in queue):
                         continue
@@ -495,20 +635,65 @@ def browse(base, email, password, max_pages=30, progress=lambda m: None, headles
                     if not is_nav:
                         seen_parents.add(parent_of(lp))
                         content_budget -= 1
+            left_pages = [{"path": p, "label": t, "why": f"the limit of {max_pages} pages was reached"} for p, t in {norm_path(q[0]): q for q in queue if norm_path(q[0]) not in done}.values()]
             if signed_in and len([x for x in screens if not x.get("error")]) <= 2:           # the menu has no links with addresses (buttons in a single-page app): click through it
                 try:
                     from driver import never_press
-                    page.goto(base.rstrip("/") + land, wait_until="domcontentloaded", timeout=30000)
+                    go(page, base.rstrip("/") + land, wait_until="domcontentloaded", timeout=30000)
                     try:
                         page.wait_for_load_state("networkidle", timeout=15000)
                     except Exception:
                         pass
                     page.wait_for_timeout(1000)
-                    menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press)
+                    with guard:
+                        menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press, guard)
                 except Exception as exc:                                  # noqa: BLE001
                     progress("Could not walk the menu: " + redact(str(exc).split(chr(10))[0], 120))
+        area = False
+        if signed_in and email != NO_LOGIN:
+            progress("Looking at the same pages as a visitor, to know which data is public on purpose")
+            try:
+                area = visitor_walk(br, base, screens, calls)
+            except Exception as exc:                          # noqa: BLE001
+                progress("Could not look as a visitor: " + redact(str(exc).split(chr(10))[0], 120))
         br.close()
-    return {"screens": screens, "endpoints": list(calls.values()), "login": login or None, "signed_in": signed_in}
+    return {"screens": screens, "left_pages": left_pages, "endpoints": list(calls.values()), "login": login or None, "signed_in": signed_in, "public_area": area, "other_hosts": others}
+
+
+def visitor_walk(br, base, screens, calls, limit=14):
+    """Open the pages again without signing in. A call that a page makes for every visitor and that answers is public on purpose (the catalogue of a shop): marked visitor = open.
+    On a site with public pages, a call nobody could check like this is marked visitor = unseen. Only pages are opened. Returns True when the site has pages for visitors."""
+    page = br.new_context(viewport={"width": 1440, "height": 900}).new_page()
+    answered, where, area, looked = set(), {}, False, set()
+
+    def on_resp(r):
+        q = r.request
+        if q.resource_type in ("fetch", "xhr") and is_site_api(r.url, base) and 200 <= r.status < 300:
+            answered.add((q.method, norm_path(api_path(r.url, base))))
+    page.on("response", on_resp)
+    good, bounced = [s for s in screens if not s.get("error") and s.get("path") and not s.get("via")], 0
+    for s in good[:limit]:
+        try:
+            go(page, base.rstrip("/") + s["path"], wait_until="domcontentloaded", timeout=30000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=8000)
+            except Exception:
+                pass
+            page.wait_for_timeout(500)
+            login = is_login_page(page) or page.locator('input[type="password"]:visible').count() > 0
+        except Exception:
+            continue
+        looked.add(s["name"])
+        area, bounced = area or not login, bounced + login
+        if bounced >= 4 and not area:                                  # every page asks to sign in: nothing here is for visitors
+            break
+    page.context.close()
+    for k, e in calls.items():
+        if k in answered:
+            e["visitor"] = "open"
+        elif area and not (set(e["screens"]) & looked):
+            e["visitor"] = "unseen"
+    return area
 
 
 TOKEN_JS = """() => {
@@ -519,6 +704,9 @@ TOKEN_JS = """() => {
   }
   return out;
 }"""
+
+
+KEEP_HEADER = re.compile(r"^(authorization|apikey|api-key|x-(?!requested-with|playwright|forwarded)[\w-]+)$", re.I)
 
 
 def browser_session(base, email, password, headless=True):
@@ -532,7 +720,7 @@ def _browser_session(base, email, password, headless=True):
     """Sign in the way a person does (password, then the second step if the site has one) and return the headers that make API calls signed in:
     {"Authorization": ..., "Cookie": ...}. None when the sign-in did not work. Used when the plain API login cannot do the second step."""
     from playwright.sync_api import sync_playwright
-    origin, seen = host_of(base), {}
+    origin, seen, other = host_of(base), {}, {}
     with sync_playwright() as pw:
         br = pw.chromium.launch(headless=headless)
         try:
@@ -541,6 +729,9 @@ def _browser_session(base, email, password, headless=True):
 
             def on_req(r):
                 try:
+                    if host_of(r.url) != origin and r.resource_type in ("fetch", "xhr") and is_site_api(r.url, base):        # an API on another host: what the page sends there, kept for that host only
+                        mine = other.setdefault(host_of(r.url), {"_url": r.url})
+                        mine.update({k: v for k, v in r.headers.items() if KEEP_HEADER.match(k)})
                     a = r.headers.get("authorization")
                     if a and host_of(r.url) == origin and "auth" not in seen:
                         seen["auth"] = a
@@ -562,6 +753,13 @@ def _browser_session(base, email, password, headless=True):
                         break
             if auth:
                 headers["Authorization"] = auth
+            for host, h in other.items():
+                jar = "; ".join(f"{c['name']}={c['value']}" for c in ctx.cookies(h.pop("_url")))
+                if jar:
+                    h["Cookie"] = jar
+            other = {k: v for k, v in other.items() if v}
+            if other:
+                headers["_hosts"] = other                              # core.Http sends each part only to its own host
             return headers or None
         finally:
             br.close()
@@ -583,7 +781,7 @@ MENU_JS = """() => {
 DENIED = re.compile(r"not allowed|no access|(do not|don.t|does not|doesn.t|cannot|can.t) (have|get) (access|permission)|not authori[sz]ed|access (is )?(denied|required)|permission|locked|restricted|forbidden|unauthori[sz]ed|upgrade", re.I)
 
 
-def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press):
+def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_label, never_press, guard=None):
     """A site whose menu is made of buttons (no links with an address): click every menu item, read-only, and record what each one shows and calls."""
     labels = [t for t in page.evaluate(MENU_JS) if t != land_label]
     if not labels:
@@ -595,6 +793,7 @@ def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_l
             continue
         cur["name"] = label
         progress(f"Opening {label} ({len(screens) + 1})")
+        stopped = len(guard.held) if guard else 0
         try:
             side = page.locator("nav, aside, [role=navigation], [class*=sidebar i], [class*=sidenav i]")
             try:
@@ -620,7 +819,8 @@ def menu_walk(page, base, cur, calls, screens, progress, snap, max_pages, land_l
         denied = bool(DENIED.search(body[:1500])) and len(body) < 900
         shows = page_words(page)                                                                # the real words on the page, so the AI never has to guess what it says
         route = urlparse(page.url).fragment
-        screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "title": page.title()[:80], "shows": shows, **({"route": "#" + route} if route else {}), "surfaces": inspect_surfaces(page), **({"denied": True} if denied else {})})
+        screens.append({"name": label, "path": urlparse(page.url).path or "/", "via": label, "title": page.title()[:80], "shows": shows, **({"route": "#" + route} if route else {}), "surfaces": inspect_surfaces(page), **({"denied": True} if denied else {}),
+                        **({"thin": "opening it sends a request that could save data, which Atlas stopped, so the page may be incomplete"} if guard and len(guard.held) > stopped else {})})
         snap(f"{label}  ·  {len(calls)} APIs so far")
         if hasattr(progress, "emit"):
             progress.emit({"kind": "page", "label": label, "path": urlparse(page.url).path or "/", "apis": len(calls)})
@@ -638,6 +838,7 @@ def merge(openapi_eps, browser_eps):
             e = by[k]
             e["screens"], e["sample_path"], e["shape"] = b["screens"], b["sample_path"], b["shape"]
             e["statuses"] = b.get("statuses", [])
+            e.update({k: b[k] for k in ("json", "visitor") if k in b})
             e["stream"], e["multipart"] = b.get("stream", False), b.get("multipart", False)
             e["sources"] = ["openapi", "browser"]
             for p in b["params"]:
