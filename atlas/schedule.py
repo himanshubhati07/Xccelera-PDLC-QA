@@ -89,6 +89,7 @@ def loop(project_ids, folder_of, run, stop=lambda: False, every=30, name="schedu
                     ok, why = run(cid)
                     if ok or why == "no suite":
                         mark_ran(f, None, name)                     # no suite: nothing to run, do not retry every 30 seconds
-            except Exception:                                      # noqa: BLE001
+            except Exception as exc:                                      # noqa: BLE001
+                __import__("core").log_problem("schedule.loop", "a scheduled run", exc, cid)
                 pass
         time.sleep(every)

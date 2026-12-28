@@ -163,10 +163,15 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
         seen[href] = path
         count += 1
         if same:
-            try:
-                code = page.context.request.get(href, timeout=15000, max_redirects=5).status
-            except Exception:                                          # noqa: BLE001
-                code = 0
+            code = 0
+            for attempt in range(2):                                   # a moment's hiccup is not a broken link: a failure is tried once more before it is reported
+                try:
+                    code = page.context.request.get(href, timeout=15000, max_redirects=5).status
+                except Exception:                                      # noqa: BLE001
+                    code = 0
+                if 0 < code < 500 or attempt:
+                    break
+                page.wait_for_timeout(2000)
             if code >= 400 or code == 0:
                 cards.append(_card("s_link", path, f"the link \"{l['text'] or href.split('/')[-1]}\" ({urllib.parse.urlparse(href).path or '/'}) answers {code or 'nothing'}", name))
         else:

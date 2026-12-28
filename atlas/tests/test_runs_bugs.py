@@ -27,10 +27,10 @@ def test_a_run_record_is_written_at_the_start_and_a_lost_run_is_marked_interrupt
     cid, _ = _project(tmp_path, monkeypatch)
     run = {"id": "r1", "no": 1, "kind": "full", "name": "Run 1 · First full run", "state": "running", "started": 1000, "results": [{"item": "S1", "title": "x", "status": "passed"}], "scope": "all"}
     studio._save_run(cid, run)
-    assert json.loads((tmp_path / "studio_runs" / "r1.json").read_text(encoding="utf-8"))["name"] == "Run 1 · First full run"
+    assert studio.store.run(tmp_path, "r1")["name"] == "Run 1 · First full run"
     monkeypatch.setattr(studio, "DATA", tmp_path.parent)
     studio.recover_runs()
-    got = json.loads((tmp_path / "studio_runs" / "r1.json").read_text(encoding="utf-8"))
+    got = studio.store.run(tmp_path, "r1")
     assert got["state"] == "interrupted" and got["results"][0]["status"] == "passed" and got["ended"]      # what it did stays
     assert studio.last_status(cid)["S1"]["status"] == "passed"                                         # and counts as the latest result
 
@@ -43,8 +43,7 @@ def test_run_kinds_have_plain_names():
 def test_a_bug_is_retested_in_place_without_the_chat(tmp_path, monkeypatch):
     import pytest
     cid, _ = _project(tmp_path, monkeypatch, [_flow(1, [{"do": "goto", "value": "/"}])])
-    (tmp_path / "bugs.json").write_text(json.dumps([{"id": "BUG-001", "item": "S1", "status": "open", "key": "k"}]), encoding="utf-8")
-    monkeypatch.setattr(studio, "_bugs_file", lambda c: tmp_path / "bugs.json")
+    studio.store.save_bugs(tmp_path, [{"id": "BUG-001", "item": "S1", "status": "open", "key": "k"}])
     started = []
     monkeypatch.setattr(studio, "_start", lambda c, k, fn, label, echo=True: started.append((label, echo)))
     assert studio.retest_bug(cid, "BUG-001") == {"started": True, "item": "S1"}
@@ -53,7 +52,7 @@ def test_a_bug_is_retested_in_place_without_the_chat(tmp_path, monkeypatch):
         studio.retest_bug(cid, "BUG-999")
     st = studio.retest_status(cid, "BUG-001")
     assert st["running"] is False and st["status"] == "open"
-    (tmp_path / "bugs.json").write_text(json.dumps([{"id": "BUG-002", "item": "GONE", "status": "open", "key": "k2"}]), encoding="utf-8")
+    studio.store.save_bugs(tmp_path, [{"id": "BUG-002", "item": "GONE", "status": "open", "key": "k2"}])
     with pytest.raises(ValueError, match="not in the suite"):
         studio.retest_bug(cid, "BUG-002")
 

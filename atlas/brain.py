@@ -23,6 +23,9 @@ LOCK = threading.Lock()
 _LOCAL = threading.local()
 LIMIT_CHECK = None                            # fn(project_id): raises BrainError when the project used up its AI budget
 RECORD = None                                 # fn(project_id, usage dict): remembers what one call used
+CACHE = None                                  # (get(project_id, key) -> text|None, put(project_id, key, text)): reused answers
+CACHED_JOBS = ("judge",)                      # only the judge: the same question, expected answer and product answer always deserve the same verdict.
+                                              # Writing and page work are never reused: a rebuilt suite or a repaired test must be thought out again.
 
 
 @contextlib.contextmanager
@@ -50,11 +53,20 @@ class BrainBlocked(BrainError):
 BLOCK_HOOK = None                             # fn(project_id, provider, job, kind, message) -> "retry" | "stop": asks the tester what to do and waits
 
 
-def available():
-    return IMPL is not None or bool(shutil.which("claude"))
+def available(job="write"):
+    """True when the provider chosen for this job can be called: a saved OpenAI/OpenRouter key works over the web, the
+    Claude providers need the claude program. (It used to ask only for the claude program, so an OpenAI-only setup looked
+    like “no AI”.) Nothing is sent: only the settings are read."""
+    if IMPL is not None:
+        return True
+    try:
+        prov, _model, _key = modelcfg.route(job)
+    except RuntimeError:
+        return False
+    return prov in ("openai", "openrouter") or bool(shutil.which("claude"))
 
 
-JOB_OF = {"aieval.ai_judge": "judge", "driver": "pages", "pageread": "pages", "explorer_ext": "pages", "playbooks": "judge", "studio.repair_item": "pages", "studio._diagnose": "pages"}
+JOB_OF = {"aieval.ai_judge": "judge", "judge.judge": "judge", "driver": "pages", "pageread": "pages", "explorer_ext": "pages", "playbooks": "judge", "studio.repair_item": "pages", "studio._diagnose": "pages"}
 
 
 def _job():
@@ -125,6 +137,23 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
     if IMPL:
         return IMPL(prompt, system)
     job = _job()
+    ckey = None
+    if CACHE and cid and job in CACHED_JOBS:
+        try:
+            prov0, model0, _k = modelcfg.route(job)
+            import hashlib
+            ckey = "ai:" + hashlib.sha256("\x00".join((job, prov0, model0, system, prompt)).encode("utf-8")).hexdigest()
+            hit = CACHE[0](cid, ckey)
+        except Exception:                                             # noqa: BLE001  no cache is fine: the call is simply made
+            ckey, hit = None, None
+        if hit is not None:
+            with LOCK:
+                USAGE["cache_hits"] = USAGE.get("cache_hits", 0) + 1
+            if RECORD:
+                RECORD(cid, {"model": model0 or prov0, "models": [], "what": "reused an earlier verdict (same question and same answer)", "prompt": prompt.strip()[:600],
+                             "ms": 0, "api_ms": 0, "turns": 0, "stop": "reused", "session": "", "asked_model": model0, "job": job, "provider": prov0, "cost_usd": 0.0,
+                             "tokens_in": 0, "tokens_out": 0, "reused": True})
+            return hit
     for _round in range(20):                                          # a blocked provider pauses the job here; after the tester's answer the SAME call is tried again
         try:
             prov, model, key = modelcfg.route(job)
@@ -151,6 +180,11 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
     if RECORD and cid:
         RECORD(cid, {"model": used, "models": meta["models"], "what": what, "prompt": prompt.strip()[:600], "ms": meta["ms"], "api_ms": meta["api_ms"], "turns": meta["turns"], "stop": meta["stop"],
                      "session": meta["session"], "asked_model": model, "job": job, "provider": prov, "cost_usd": meta["cost_usd"], "tokens_in": meta["tokens_in"], "tokens_out": meta["tokens_out"]})
+    if ckey and text.strip():
+        try:
+            CACHE[1](cid, ckey, text)
+        except Exception:                                             # noqa: BLE001
+            pass
     return text
 
 

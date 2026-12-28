@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
 import brain, covlist, modelcfg                          # noqa: E402,E401
+import core, store                                       # noqa: E402,E401
 import agentrun, agents, aieval, apiagent, apidoc, discover, explain, judge, schedule, studio, testgen, vault   # noqa: E402,E401
 from core import DATA, NO_LOGIN, ROOT, SITE, Progress, creds_from_env, host_of, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
@@ -315,7 +316,30 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return {}
 
+    def refused(self):
+        """Only Atlas's own page (and tools on this computer) may talk to Atlas.
+
+        - The Host must be this computer (stops “DNS rebinding”: a web site that renames itself to 127.0.0.1).
+        - A browser request sent by ANOTHER web site is refused (stops a page you happen to have open from starting runs or
+          reading saved passwords). Browsers mark such requests with Origin / Sec-Fetch-Site; curl, ci.py and tests send neither.
+        - Opening the Atlas page from a link elsewhere is still fine (a plain navigation, not an /api call)."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"} | {h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()}
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in hosts:
+            return self.send(403, {"error": "Atlas only answers on this computer (open it at http://127.0.0.1:%d/)" % port}) or True
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        is_api = urlparse(self.path).path.startswith("/api/")
+        if origin and origin not in {"http://" + h for h in hosts}:            # "null" (sandboxed frames, files) is refused too
+            return self.send(403, {"error": "refused: the request came from another web site"}) or True
+        if is_api and site == "cross-site":
+            return self.send(403, {"error": "refused: the request came from another web site"}) or True
+        return False
+
     def do_GET(self):
+        if self.refused():
+            return None
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
@@ -406,7 +430,7 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             sch = schedule.read(cdir(q["id"]))
-            return self.send(200, {**sch, "next": schedule.next_run(sch)})
+            return self.send(200, {**sch, "next": schedule.next_run(sch), "warnings": studio.schedule_warnings(q["id"]) if sch.get("enabled") else []})
         if p == "/api/studio/ci/status":
             if not ci_ok(q.get("token", "")) or not conn(q.get("id", "")):
                 return self.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
@@ -499,8 +523,11 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/studio/ailog":
             return self.send(200, studio.ai_log(q.get("id", "")))
         if p == "/api/studio/runs":
-            f = cdir(q.get("id", "x")) / "studio_runs"
-            return self.send(200, sorted((load_json(x, {}) for x in f.glob("*.json")), key=lambda r: -r.get("started", 0)) if f.exists() else [])
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, store.runs(cdir(q["id"]), newest_first=True))
+        if p == "/api/problems":
+            return self.send(200, core.problems(int(q.get("limit") or 200), q.get("id") or None))
         c = conn(q.get("id", ""))
         if p == "/api/job":
             j = JOBS.get(q.get("id", ""))
@@ -584,6 +611,8 @@ class H(BaseHTTPRequestHandler):
         return self.send(200, {"file": name, "bytes": n})
 
     def do_POST(self):
+        if self.refused():
+            return None
         u = urlparse(self.path)
         if u.path == "/api/upload-raw":
             return self.upload_raw({k: v[0] for k, v in parse_qs(u.query).items()})
@@ -709,7 +738,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "project not found"})
             sch = schedule.write(cdir(b["id"]), b)
             studio.audit(b["id"], "schedule_saved", f"{'on' if sch['enabled'] else 'off'} {sch['every']} {sch['time']}", "tester")
-            return self.send(200, {**sch, "next": schedule.next_run(sch)})
+            return self.send(200, {**sch, "next": schedule.next_run(sch), "warnings": studio.schedule_warnings(b["id"]) if sch.get("enabled") else []})
         if p == "/api/studio/ci":
             if not ci_ok(b.get("token", "")) or not conn(b.get("id", "")):
                 return self.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
@@ -791,11 +820,22 @@ class H(BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
 
+def backup_loop(every=6 * 3600):
+    """One copy of every project's database per day in data/_backups/<date>/, the last 14 days kept."""
+    while True:
+        try:
+            store.backup_all(DATA)
+        except Exception as exc:                                                 # noqa: BLE001
+            core.log_problem("server.backup_loop", "making the daily backup", exc)
+        time.sleep(every)
+
+
 def main():
     studio.API = _studio_api()
     studio.recover_runs()                                                      # a run the last server lost is shown as interrupted, with a button to go on from where it stopped
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_ai_scheduled(cid)), kwargs={"name": "ai_schedule"}, daemon=True).start()
+    threading.Thread(target=backup_loop, daemon=True, name="backups").start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"QA Atlas on http://127.0.0.1:{PORT}/  (data in {DATA})")
     srv.serve_forever()

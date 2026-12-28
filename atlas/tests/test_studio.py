@@ -256,17 +256,15 @@ def _proj(tmp_path, saved):
 
 
 def test_quality_score_test_data_replay_and_environments(tmp_path):
-    import json
     import studio
     saved = {"c": {"id": "x", "name": "Shop", "url": "https://shop-staging.example.com"}}
     cid = _proj(tmp_path, saved)
     st = studio.state(cid)
     st["suite"] = [{"id": "a", "title": "A", "type": "flow", "tc": "TC-A-001", "steps": [{"do": "fill", "target": "Name", "value": "{{Tender name}}"}]}, {"id": "b", "title": "B", "type": "api", "cases": []}]
     # --- quality: two runs, B flips back and forth, one open High bug
-    (tmp_path / "studio_runs").mkdir()
     for n, (sa, sb) in enumerate([("passed", "failed"), ("passed", "passed"), ("passed", "failed")]):
-        (tmp_path / "studio_runs" / f"r{n}.json").write_text(json.dumps({"id": f"r{n}", "started": 1000 + n, "state": "done", "results": [{"item": "a", "title": "A", "status": sa}, {"item": "b", "title": "B", "status": sb}]}), encoding="utf-8")
-    (tmp_path / "bugs.json").write_text(json.dumps([{"id": "BUG-001", "severity": "High", "status": "open", "item": "b", "affected": ["b"]}]), encoding="utf-8")
+        studio.store.save_run(tmp_path, {"id": f"r{n}", "started": 1000 + n, "state": "done", "results": [{"item": "a", "title": "A", "status": sa}, {"item": "b", "title": "B", "status": sb}]})
+    studio.store.save_bugs(tmp_path, [{"id": "BUG-001", "severity": "High", "status": "open", "item": "b", "affected": ["b"]}])
     q = studio.quality(cid)
     assert q["pass_rate"] == 50 and q["open_bugs"] == 1 and q["severity"]["High"] == 1 and q["unstable"][0]["item"] == "b" and len(q["trend"]) == 3
     assert q["score"] == studio.quality_score(0.5, q["coverage"] / 100, [{"severity": "High"}]) and 0 <= q["score"] <= 100
@@ -1344,8 +1342,9 @@ def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_t
     import types
     import studio
     cid = "x1"
-    src = open(__import__("pathlib").Path(studio.__file__), encoding="utf-8").read()
-    assert 'btn("Open the page", "open_url", "pri", url=link)' in src and "How to approve:" in src and "Page: {link}" in src
+    here = __import__("pathlib").Path(studio.__file__).parent
+    src = "\n".join(open(here / f"{m}.py", encoding="utf-8").read() for m in ("studio", "suitebuild", "checks", "runner", "reports", "bugtrack", "chatflow"))
+    assert 'btn("Open the page", "open_url", "pri", url=link)' in src.replace("S.btn(", "btn(") and "How to approve:" in src and "Page: {link}" in src
     chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
     assert "b.url && /^(https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) or Atlas-own /api/ one"
     assert "/^mailto:/.test(b.url)" in chat and "javascript:" not in chat.split("function")[0], "a mail link opens the mail app; no script link is ever opened"

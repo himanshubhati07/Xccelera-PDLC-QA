@@ -18,7 +18,7 @@ import uuid
 
 import core
 
-KINDS = ("login", "password", "api key", "token", "otp / pin", "authenticator key", "other")
+KINDS = ("login", "password", "api key", "token", "otp / pin", "authenticator key", "test inbox", "other")
 LOCK = threading.Lock()
 MEMORY = {}                                                            # (project, id) -> secret, when .env was not writable
 STOP = {"the", "a", "an", "of", "for", "your", "enter", "type", "please", "field", "input", "box", "new", "current", "confirm"}

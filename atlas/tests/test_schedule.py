@@ -53,9 +53,7 @@ def test_ci_status_exit_code(tmp_path):
     cid = tmp_path.name
     studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
     assert studio.ci_status(cid)["state"] == "never run" and studio.ci_status(cid)["exit"] == 1
-    (tmp_path / "studio_runs").mkdir()
-    import json
-    (tmp_path / "studio_runs" / "r1.json").write_text(json.dumps({"id": "r1", "started": 1, "results": [{"status": "passed"}, {"status": "skipped"}]}), encoding="utf-8")
+    studio.store.save_run(tmp_path, {"id": "r1", "started": 1, "results": [{"status": "passed"}, {"status": "skipped"}]})
     assert studio.ci_status(cid)["exit"] == 0
-    (tmp_path / "studio_runs" / "r2.json").write_text(json.dumps({"id": "r2", "started": 2, "results": [{"status": "passed"}, {"status": "failed"}]}), encoding="utf-8")
+    studio.store.save_run(tmp_path, {"id": "r2", "started": 2, "results": [{"status": "passed"}, {"status": "failed"}]})
     assert studio.ci_status(cid)["exit"] == 1 and studio.ci_status(cid)["failed"] == 1

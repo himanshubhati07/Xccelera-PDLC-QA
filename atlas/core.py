@@ -22,6 +22,38 @@ REPO = ROOT.parent
 DATA = Path(os.environ["ATLAS_DATA"]) if os.environ.get("ATLAS_DATA") else ROOT / "data"       # git-ignored: connections, atlases, results, run records (tests point ATLAS_DATA at a temporary folder)
 DATA.mkdir(exist_ok=True)
 
+PROBLEMS = DATA / "_logs" / "problems.jsonl"
+_PLOCK = threading.Lock()
+
+
+def log_problem(where, what, exc=None, project=""):
+    """Something went wrong and Atlas carried on. It is never silent: one line with where, what Atlas was doing, and the
+    reason, in data/_logs/problems.jsonl (shown in Settings > Problems Atlas hit). Never raises."""
+    import traceback
+    try:
+        rec = {"at": int(time.time()), "project": project or "", "where": where, "what": what,
+               "error": (f"{type(exc).__name__}: {exc}" if exc is not None else "")[:600],
+               "trace": (traceback.format_exc(limit=8)[-2000:] if exc is not None else "")}
+        with _PLOCK:
+            PROBLEMS.parent.mkdir(parents=True, exist_ok=True)
+            if PROBLEMS.exists() and PROBLEMS.stat().st_size > 5_000_000:          # keep the last ~5 MB
+                PROBLEMS.replace(PROBLEMS.with_suffix(".old.jsonl"))
+            with open(PROBLEMS, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:                                                              # noqa: BLE001  logging must never break the work
+        pass
+
+
+def problems(limit=200, project=None):
+    """The latest problems, newest first (optionally of one project)."""
+    try:
+        rows = [json.loads(x) for x in PROBLEMS.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        return []
+    if project:
+        rows = [r for r in rows if r.get("project") == project]
+    return rows[-limit:][::-1]
+
 ID_SEG = re.compile(r"^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|[A-Za-z]{1,6}[-_]\d{3,}|(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,})$", re.I)
 SECRET = re.compile(r"(eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|"
                     r"(?i:(password|passwd|secret|token|api[_-]?key|authorization)\"?\s*[:=]\s*\"?)[^\s\",}]{4,})")

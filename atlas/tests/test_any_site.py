@@ -104,3 +104,24 @@ def test_only_a_www_or_https_forward_changes_the_address(public, monkeypatch):
         to["url"], c = now, {"id": "x", "name": "x", "url": was}
         server.move_to_real_address(c)
         assert c["url"] == want
+
+
+def test_a_cut_off_build_goes_on_without_exploring_again(public, monkeypatch):
+    srv, base, cid = public
+    studio.submit_access(cid, {"url": base, "public": True, "allowed": True})
+    explored, real_explore, real_hosts = [], studio._explore, studio.ask_other_hosts
+    monkeypatch.setattr(studio, "_explore", lambda *a: explored.append(1) or real_explore(*a))
+    calls = {"n": 0}
+
+    def cut_once(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise core.JobStopped("Stopped by you")                                 # the server stops right after exploring
+        return real_hosts(*a, **k)
+    monkeypatch.setattr(studio, "ask_other_hosts", cut_once)
+    with pytest.raises(core.JobStopped):
+        studio.build_suite(cid, Quiet())
+    assert studio.build_checkpoint(cid)["stage"] == "explored" and explored == [1]
+    studio.build_suite(cid, Quiet(), resume=True)
+    assert explored == [1], "the site is not explored again"
+    assert studio.state(cid)["suite"] and studio.build_checkpoint(cid) is None, "the suite is built and nothing is left to go on with"

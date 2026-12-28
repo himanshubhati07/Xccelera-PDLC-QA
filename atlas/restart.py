@@ -65,10 +65,25 @@ def stop():
         time.sleep(0.25)
 
 
+def _spawn():
+    """Start the server so that it outlives this script AND the window or tool that ran it.
+
+    On Windows a terminal or an editor runs its programs inside a “job”; when it closes, every program of that job is
+    closed too, including a server started from it. CREATE_BREAKAWAY_FROM_JOB takes the server out of that job. Some jobs
+    do not allow that: then the server is started without it (it then lives as long as the window that started it)."""
+    args = dict(cwd=str(HERE.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cmd = [sys.executable, str(HERE / "server.py")]
+    if os.name != "nt":
+        return subprocess.Popen(cmd, start_new_session=True, **args)
+    base = 0x00000008 | 0x00000200 | 0x08000000                         # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+    try:
+        return subprocess.Popen(cmd, creationflags=base | 0x01000000, **args)     # | CREATE_BREAKAWAY_FROM_JOB
+    except OSError:
+        return subprocess.Popen(cmd, creationflags=base, **args)
+
+
 def start():
-    flags = 0x00000008 | 0x00000200 | 0x08000000 if os.name == "nt" else 0          # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-    subprocess.Popen([sys.executable, str(HERE / "server.py")], cwd=str(HERE.parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     creationflags=flags, start_new_session=os.name != "nt")
+    _spawn()
     for _ in range(60):
         try:
             if _get("/api/health", timeout=3).get("ok"):

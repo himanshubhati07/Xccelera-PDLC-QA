@@ -23,7 +23,8 @@ from urllib.parse import urlparse
 from core import api_path, go, is_site_api, place_of
 
 DESTRUCTIVE = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|publish|archive|cancel subscription|transfer|invite", re.I)   # never pressed
-GATE = re.compile(r"approve|sign.?off", re.I)                                                                                            # the tester decides
+GATE = re.compile(r"approve|sign.?off", re.I)
+SIGN_BTN = re.compile(r"\b(log\s*-?\s*(in|out|off)|sign\s*-?\s*(in|out|up|off)|register|join now|forgot)\b", re.I)                       # never pressed to look for something                                                                                            # the tester decides
 WRITE = re.compile(r"create|new\b|add\b|save|submit|confirm|upload|import|continue to|proceed|run\b|start\b|analy[sz]e|generate", re.I)       # only when test data is allowed
 ROLES = ("button", "link", "tab", "menuitem", "checkbox", "radio", "combobox", "option")
 
@@ -318,7 +319,8 @@ def find_field(page, tgt):
 OPENERS = re.compile(r"^\W*(filters?|filter by|sort( by)?|menu|more|more options|options|refine|refine by|settings|advanced( search)?|show (more|filters|all)|categories|view options|☰|⋯|…|\.\.\.)\W*$", re.I)
 OPENER_JS = """() => [...document.querySelectorAll('button,a,[role=button],[role=tab],summary,[aria-haspopup],[aria-expanded]')].filter(e => {
   const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && e.getAttribute('aria-expanded') !== 'true'
-  && (e.tagName !== 'A' || e.getAttribute('role') === 'button' || !e.getAttribute('href') || e.getAttribute('href').startsWith('#') || e.getAttribute('href').startsWith('javascript')); })
+  && (e.tagName !== 'A' || e.getAttribute('role') === 'button' || !e.getAttribute('href') || e.getAttribute('href').startsWith('#') || e.getAttribute('href').startsWith('javascript'))
+  && !(e.tagName === 'BUTTON' && e.form && (e.getAttribute('type') || 'submit').toLowerCase() === 'submit' && !e.hasAttribute('aria-expanded') && !e.hasAttribute('aria-haspopup')); })
   .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 40)).filter(Boolean)"""
 
 
@@ -339,6 +341,8 @@ def reveal(page, tgt, field=False, hooks=None, look=None):
     """The thing is not on the page: maybe it sits behind a button that opens a panel (Filters, Sort, Menu, More), and maybe inside one of that panel's own tabs
     (Filters > Price). Press such buttons (never a risky one) and look again. Returns (locator, how) or (None, why). A panel that did not help is closed again."""
     try:
+        if page.locator('input[type="password"]:visible').count():      # a login page: nothing worth finding sits behind its buttons, and pressing one signs in or out
+            return None, "this is a login page, so no menu was opened"
         names = page.evaluate(OPENER_JS)
     except Exception:                                                  # noqa: BLE001
         return None, "no menu to open"
@@ -354,7 +358,7 @@ def reveal(page, tgt, field=False, hooks=None, look=None):
         return True
 
     for n in sorted(names, key=lambda x: 0 if OPENERS.match(x) else 1):
-        if n.lower() in seen or DESTRUCTIVE.search(n) or GATE.search(n) or WRITE.search(n):
+        if n.lower() in seen or DESTRUCTIVE.search(n) or GATE.search(n) or WRITE.search(n) or SIGN_BTN.search(n):
             continue
         seen.add(n.lower())
         if not OPENERS.match(n) and len(tried) >= 2:                 # only the usual panel buttons, plus two unknown ones that say they open something
@@ -376,7 +380,7 @@ def reveal(page, tgt, field=False, hooks=None, look=None):
                 if hooks is not None:
                     hooks["revealed_now"] = {"was": str(tgt), "after": n}
                 return loc, how + f" (it was behind “{n}”, which I opened)"
-            for tab in [x for x in _panel_names(page) if x not in before and not PANEL_SKIP.match(x) and not (DESTRUCTIVE.search(x) or GATE.search(x) or WRITE.search(x))][:8]:
+            for tab in [x for x in _panel_names(page) if x not in before and not PANEL_SKIP.match(x) and not (DESTRUCTIVE.search(x) or GATE.search(x) or WRITE.search(x) or SIGN_BTN.search(x))][:8]:
                 if page.url != start:
                     break
                 if not press(tab):                                     # the panel's own tabs (Sort by, Category, Subject, Price): look inside each

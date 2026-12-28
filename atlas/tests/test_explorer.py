@@ -155,8 +155,7 @@ def test_a_bug_is_not_called_fixed_by_the_run_that_found_it(monkeypatch):
     import studio
     bugs = [{"id": "B1", "key": "page:s_h1", "item": "SITE", "runs": ["r1"], "status": studio.OPEN_STATES[0]}]
     monkeypatch.setattr(studio, "bugs_of", lambda cid: bugs)
-    monkeypatch.setattr(studio, "save_json", lambda *a: None)
-    monkeypatch.setattr(studio, "_bugs_file", lambda cid: "")
+    monkeypatch.setattr(studio, "_save_bugs", lambda *a: None)
     monkeypatch.setattr(studio, "audit", lambda *a, **k: None)
     done = lambda rid: studio._mark_fixed("c", {"id": rid, "results": [{"item": "SITE", "status": "passed"}]})      # noqa: E731
     assert done("r1") == [] and done("r2") == ["B1"]

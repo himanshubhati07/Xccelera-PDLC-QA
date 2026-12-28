@@ -138,7 +138,8 @@ def _code_for(cid, email):
         if key and key.get("username") and attempt == 0:
             try:
                 return vault.totp(vault.secret_of(cid, S.API.cdir(cid), key["id"]))
-            except Exception:                                                  # noqa: BLE001
+            except Exception as exc:                                                  # noqa: BLE001
+                S.log_problem(cid, "making the code from the saved authenticator key", exc)
                 pass
         return None if S.unattended(cid) else S.need_secret(cid, f"{label or '6-digit code'} for {email}")
     return fn
@@ -542,7 +543,8 @@ def _menu(cid, ctx, a, progress):
         with concurrent.futures.ThreadPoolExecutor(1) as ex:
             b = ex.submit(discover.browse, ctx["c"]["url"], a["email"], a["pw"], 15, lambda t: progress(f"{a['role']}: {t}"), True, False).result(timeout=420)
         return {x["name"] for x in b["screens"] if not x.get("error") and not x.get("denied")} if b["signed_in"] else None
-    except Exception:                                                          # noqa: BLE001
+    except Exception as exc:                                                          # noqa: BLE001
+        S.log_problem(cid, "opening the site as another role", exc)
         return None
     finally:
         if old:
