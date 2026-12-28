@@ -3,7 +3,8 @@
    Loaded after index.html's own script: it replaces chat() and drawChat() and wraps drawLive(); polling, events and the message cards stay as they were. */
 (function () {
   const SLASH = [
-    {c: "/build", d: "Explore the site and build the test suite", ev: {type: "action", action: "build"}},
+    {c: "/build", d: "Build the test suite, or add what is new to the one you have", ev: {type: "action", action: "build"}},
+    {c: "/startover", d: "Throw the tests away and rebuild them all (many AI calls)", ev: {type: "action", action: "build_fresh"}},
     {c: "/run", d: "Start testing everything", ev: {type: "action", action: "run"}},
     {c: "/new", d: "Is anything new on the site?", ev: {type: "action", action: "check_changes"}},
     {c: "/docs", d: "Compare the documents with the application", ev: {type: "action", action: "gap_report"}},
@@ -48,9 +49,11 @@
     if (PID === HOME) return [{l: "Create a new project", fill: "Create a project called "}];
     if (S.resume && !live) return [{l: "✅ I approved it: continue from where it is", ev: {type: "action", action: "wf_resume"}, strong: true}, {l: "Run the workflow again from the start", ev: {type: "text", text: "run the workflow"}}];
     if (live) return [st === "paused_by_user" ? {l: "▶ Resume", ev: {type: "action", action: "resume"}} : {l: "⏸ Pause", ev: {type: "action", action: "pause"}}, {l: "■ Stop", ev: {type: "action", action: "stop"}, confirm: "Stop this run? The results so far are saved."}, {l: "What is it doing?", ev: {type: "text", text: "what are you doing right now?"}}];
+    if (S.resume_run > 0 && !live && !(S.op && !S.op.ended)) return [{l: `▶ Continue the stopped run (${S.resume_run} left)`, ev: {type: "action", action: "resume_run"}, strong: true}, {l: "Run the whole suite again", ev: {type: "action", action: "run"}}];
+    if (S.op && !S.op.ended) return [{l: "■ Stop", ev: {type: "action", action: "stop"}, confirm: "Stop this now? What is already saved is kept."}];
     if (!(S.suite > 0)) return [{l: "Explore the site and build my test suite", ev: {type: "action", action: "build"}}, {l: "📎 Add documents", docs: true}];
     return [{l: "Start testing everything", ev: {type: "action", action: "run"}}, {l: "Is anything new on the site?", ev: {type: "action", action: "check_changes"}}, {l: "Run the workflow", ev: {type: "text", text: "run the workflow"}},
-      {l: "Compare documents with the app", ev: {type: "action", action: "gap_report"}}, {l: "Rebuild the test suite", ev: {type: "action", action: "build"}, confirm: "Explore the site again and write a new test suite?\n\nIt uses AI calls and takes a few minutes. The bugs and past results are kept."}, {l: "Open bugs", go: "projects"}];
+      {l: "Compare documents with the app", ev: {type: "action", action: "gap_report"}}, {l: "Update the test suite", ev: {type: "action", action: "build"}}, {l: "Update the suite and run", ev: {type: "action", action: "update_run"}}, {l: "Open bugs", go: "projects"}];
   }
   function drawChips() {
     const box = $("#chips");
@@ -162,7 +165,7 @@
     const open = liveOpen(), p = $("#glive"), b = $("#livetoggle");
     if (!p) return;
     p.classList.toggle("open", open);
-    b.textContent = open ? "Hide live view" : "Watch live";
+    b.textContent = open ? "Hide live" : "Watch live";
     b.classList.toggle("on", open);
   }
   const baseDrawLive = window.drawLive;

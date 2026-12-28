@@ -11,6 +11,10 @@ import re
 
 import discover
 
+RECORD = re.compile(r"/(\d{1,12}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?=/|$)")      # a path that names one record: /orders/123, /docs/<uuid>
+NOT_FOUND = re.compile(r"not found|\b404\b|does ?n.?t exist|does not exist|no longer available|no such|could not find|cannot find", re.I)
+MAX_RECORDS = 12
+LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => { try { const u = new URL(a.href, location.href); return u.origin === location.origin ? u.pathname : ''; } catch (e) { return ''; } }).filter(Boolean)"""
 ADMIN_WORDS = re.compile(r"admin|users?|roles?|team|billing|audit|company|settings|permission|security|api keys?|access", re.I)
 MAX_SCREENS = 25
 
@@ -55,12 +59,48 @@ def probe_screen(page, base, s):
         return "broken", str(exc).split("\n")[0][:100]
 
 
-def probe_user(page, base, screens, progress=lambda m: None):
+def record_links(page):
+    """Paths of single records this user is shown on the open page (links such as /orders/123)."""
+    try:
+        return {p.rstrip("/") for p in page.evaluate(LINKS_JS) if RECORD.search(p)}
+    except Exception:                                                                      # noqa: BLE001
+        return set()
+
+
+def probe_user(page, base, screens, progress=lambda m: None, links=None):
+    """{screen key: (state, note)}. With `links` (a set), the record links this user is shown are added to it, for the IDOR check."""
     out = {}
     for i, s in enumerate(screens):
         progress(f"{i + 1}/{len(screens)} {s.get('name') or s['path']}")
         out[key_of(s)] = probe_screen(page, base, s)
+        if links is not None and out[key_of(s)][0] == "open":
+            links |= record_links(page)
     return out
+
+
+def idor(page, base, foreign, own, progress=lambda m: None):
+    """Records another user is shown but this user is not: can this user open them by typing the address? Each one that opens is a possible IDOR
+    (Insecure Direct Object Reference: one user reads another user's record just by changing a number in the address). Returns [(path, note)]."""
+    found = []
+    for path in sorted(foreign - own)[:MAX_RECORDS]:
+        progress(f"Typing the address of a record this user is not shown: {path}")
+        try:
+            page.goto(base.rstrip("/") + path, wait_until="domcontentloaded", timeout=20000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=6000)
+            except Exception:                                                              # noqa: BLE001
+                pass
+            if discover.is_login_page(page):
+                continue
+            body = page.inner_text("body")[:3000]
+            if discover.DENIED.search(body[:1500]) or NOT_FOUND.search(body[:1500]) or len(body.strip()) < 40:
+                continue
+            if not page.url.split("?")[0].rstrip("/").endswith(path):                     # sent somewhere else: the record was not shown
+                continue
+            found.append((path, body.strip().splitlines()[0][:80]))
+        except Exception:                                                                  # noqa: BLE001
+            continue
+    return found
 
 
 def matrix(per_user, screens):

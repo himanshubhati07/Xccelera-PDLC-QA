@@ -9,7 +9,7 @@ import io
 import re
 import time
 
-from core import go, redact
+from core import go, redact, snap
 import discover
 import pagecheck
 
@@ -79,6 +79,7 @@ def run_cross(pw, base, email, password, screens, progress=lambda m: None):
                 progress(f"{name} {i + 1}/{len(todo)} {s['path']}")
                 try:
                     sigs[(name, s["path"])] = _signature(page, base, s["path"])
+                    snap(progress, page, f"{name}: {s['path']}")
                 except Exception as exc:                               # noqa: BLE001
                     sigs[(name, s["path"])] = {"error": redact(str(exc).splitlines()[0], 100)}
         finally:
@@ -152,6 +153,7 @@ def run_visual(page, base, screens, folder, progress=lambda m: None):
             go(page, base + s["path"], wait_until="load", timeout=30000)
             page.wait_for_timeout(900)
             now = page.screenshot(type="png", animations="disabled")
+            snap(progress, page, f"Visual comparison: {s['path']}")
         except Exception as exc:                                       # noqa: BLE001
             rows.append({"path": s["path"], "state": "error", "detail": redact(str(exc).splitlines()[0], 100)})
             continue

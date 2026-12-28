@@ -136,3 +136,22 @@ def test_a_button_that_appears_a_moment_after_the_click_is_found_not_asked_about
         b.close()
     srv.shutdown()
     assert loc is not None and not asked
+
+
+def test_words_split_over_two_lines_or_hidden_behind_a_panel_are_found():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    html = """<body><h1>Find your next<br>set of notes</h1><button onclick="document.getElementById('p').hidden=false">Filters</button>
+    <div id=p hidden><b>Sort by</b><label><input type=radio name=s> Price: low to high</label></div></body>"""
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        pg = b.new_page()
+        pg.route("http://x.test/**", lambda r: r.fulfill(body=html, content_type="text/html"))
+        pg.goto("http://x.test/")
+        one = flowrun.do_step(pg, "http://x.test", {"do": "expect_text", "value": "Find your next set of notes"}, 1500, {})
+        two = flowrun.do_step(pg, "http://x.test", {"do": "expect_text", "value": "Sort by"}, 1500, {})
+        three = flowrun.do_step(pg, "http://x.test", {"do": "expect_text", "value": "Nothing like this anywhere"}, 800, {})
+        b.close()
+    assert one[0] == "passed" and "more than one line" in one[1], one
+    assert two[0] == "passed" and "Filters" in two[1], two
+    assert three[0] == "failed" and "not behind a menu" in three[1], three

@@ -4,7 +4,7 @@ Read-only: pages are only opened and looked at. Findings come back as cards in t
 """
 import time
 
-from core import go, is_site_api, redact
+from core import go, is_site_api, redact, snap
 
 PHONE, TABLET, DESKTOP = (390, 800), (768, 900), (1366, 800)
 SLOW_MS = 4000
@@ -126,6 +126,59 @@ CAUSES = {
 }
 
 
+CAUSES.update({
+    "p_lcp": ("product bug", "The main content of the page appears late (Largest Contentful Paint), so the visitor waits for a blank or half-drawn page.", "",
+              ["A large picture or font", "Content that waits for an API call", "Render-blocking scripts"], "Frontend", "Low", "The main content is drawn within 2.5 seconds (Core Web Vitals)"),
+    "p_cls": ("product bug", "Things jump around while the page loads (Cumulative Layout Shift), so a visitor can click the wrong thing.", "",
+              ["Pictures or ads without a fixed size", "Content inserted above what is already shown", "Late fonts"], "Frontend", "Low", "Layout shift stays under 0.1 (Core Web Vitals)"),
+    "p_axe_critical": ("product bug", "A serious accessibility rule is broken (WCAG), so some people cannot use this part of the page at all.", "",
+                       ["Found by axe-core, the standard accessibility checker"], "Frontend", "High", "No critical WCAG 2.1 A/AA violation (axe-core)"),
+    "p_axe_serious": ("product bug", "An accessibility rule is broken (WCAG), which makes the page hard to use with a keyboard, a screen reader or low vision.", "",
+                      ["Found by axe-core, the standard accessibility checker"], "Frontend", "Medium", "No serious WCAG 2.1 A/AA violation (axe-core)"),
+})
+LCP_MS, CLS_MAX = 2500, 0.1                     # Google's "good" limits for Core Web Vitals
+VITALS = {}                                     # path -> {"lcp": ms, "cls": n, "axe": count} of the last check, for the proof lines
+VITALS_JS = """() => new Promise(res => {
+  let lcp = 0, cls = 0;
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) lcp = Math.max(lcp, e.renderTime || e.loadTime || e.startTime); }).observe({type: 'largest-contentful-paint', buffered: true}); } catch (e) {}
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) cls += e.value; }).observe({type: 'layout-shift', buffered: true}); } catch (e) {}
+  setTimeout(() => res({lcp: Math.round(lcp), cls: Math.round(cls * 1000) / 1000}), 400);
+})"""
+AXE_COVERED = {"image-alt", "label", "button-name", "link-name", "html-has-lang", "document-title"}        # already reported by the checks above, in plainer words
+AXE_JS = """async () => {
+  const r = await window.axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}, resultTypes: ['violations']});
+  return r.violations.filter(v => v.impact === 'critical' || v.impact === 'serious')
+    .map(v => ({id: v.id, impact: v.impact, help: v.help, n: v.nodes.length, where: ((v.nodes[0] || {}).target || []).join(' ').slice(0, 80)}));
+}"""
+_AXE = None
+
+
+def axe_source():
+    """The axe-core script (from the axe-playwright-python package). '' when it is not installed: the accessibility deep check is then skipped, the rest still runs."""
+    global _AXE
+    if _AXE is None:
+        try:
+            import axe_playwright_python
+            from pathlib import Path
+            _AXE = (Path(axe_playwright_python.__file__).parent / "axe.min.js").read_text(encoding="utf-8")
+        except Exception:                                         # noqa: BLE001
+            _AXE = ""
+    return _AXE
+
+
+def axe_violations(page):
+    """Serious and critical WCAG 2.1 A/AA violations on the page as axe-core sees them. [] when axe is not available or the page refuses it."""
+    src = axe_source()
+    if not src:
+        return []
+    try:
+        if not page.evaluate("() => !!window.axe"):
+            page.evaluate(src + "\n;0")                       # run through the browser's devtools channel, so the page's own script rules cannot block it
+        return [v for v in page.evaluate(AXE_JS) if v["id"] not in AXE_COVERED]
+    except Exception:                                             # noqa: BLE001
+        return []
+
+
 def _card(key, path, detail, name=""):
     klass, en, hi, causes, owner, sev, exp = CAUSES[key]
     steps = {"p_overflow": [f"Open {path} in a browser", "Make the window as narrow as a phone or tablet (390 or 768 pixels wide)", "Look for sideways scrolling or cut-off content"],
@@ -175,6 +228,19 @@ def check_page(page, base, path, name=""):
         pass
     page.wait_for_timeout(500)
     look = page.evaluate(LOOK_JS)
+    try:
+        vit = page.evaluate(VITALS_JS)
+    except Exception:                                             # noqa: BLE001
+        vit = {"lcp": 0, "cls": 0}
+    if vit["lcp"] > LCP_MS and vit["lcp"] <= 60000:
+        cards.append(_card("p_lcp", path, f"the main content appeared after {vit['lcp']} ms (good is under {LCP_MS} ms)", name))
+    if vit["cls"] > CLS_MAX:
+        cards.append(_card("p_cls", path, f"layout shift {vit['cls']} (good is under {CLS_MAX})", name))
+    axe = axe_violations(page)
+    for v in axe[:5]:
+        cards.append(_card("p_axe_critical" if v["impact"] == "critical" else "p_axe_serious", path,
+                           f"{v['help']} ({v['id']}, {v['n']} place(s){', for example ' + v['where'] if v['where'] else ''})", name))
+    VITALS[path] = {**vit, "axe": len(axe)}
     if ms > SLOW_MS:
         cards.append(_card("p_slow", path, f"it took {ms} ms to load", name))
     if errs:
@@ -232,7 +298,8 @@ def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
                     raise
             if again:
                 c, ms = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""))
-            rows.append({"path": s["path"], "ms": ms, "findings": len(c)})
+            rows.append({"path": s["path"], "ms": ms, "findings": len(c), **VITALS.get(s["path"] + (s.get("route") or ""), {})})
+            snap(progress, page, f"Page quality: {s['path']}")
             cards += c
         except RuntimeError as exc:
             rows.append({"path": s["path"], "error": str(exc), "findings": 0})

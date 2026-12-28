@@ -118,6 +118,8 @@ def step_line(st):
         return "expect(page.locator('[role=dialog], [aria-invalid=true], :invalid').first).to_be_visible()   # the empty form must be refused"
     if do == "expect_invalid":
         return f"assert not page.get_by_label({py(tgt)}).first.evaluate('e => e.validity.valid')   # the browser marks the value invalid"
+    if do == "expect_valid":
+        return f"assert page.get_by_label({py(tgt)}).first.evaluate('e => e.validity.valid')   # a value exactly at the limit must be accepted"
     if do == "upload":
         ext = str(st.get("file") or "pdf").lstrip(".")
         return f"page.get_by_label({py(tgt)}).set_input_files('path/to/sample.{ext}')   # give a real .{ext} file"

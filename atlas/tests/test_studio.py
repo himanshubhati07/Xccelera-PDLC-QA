@@ -183,6 +183,7 @@ def test_guardrails_count_limit_and_log(tmp_path, monkeypatch):
     assert not studio.looks_live("https://pdlc-staging.xccelera.ai") and not studio.looks_live("http://127.0.0.1:8000") and not studio.looks_live("https://studio-demo.test.io")
     monkeypatch.setattr(brain, "IMPL", lambda p, s: "{}")
     monkeypatch.setattr(studio, "MAX_AI_CALLS", 2)
+    monkeypatch.setattr(studio.modelcfg, "CFG", tmp_path / "no_model_config.json")      # the real limit on this computer must not change the test
     with brain.project(cid):
         brain.ask("a")
         studio._ai_record(cid, {"cost_usd": 0.5, "tokens_in": 100, "tokens_out": 20})          # what a real call reports

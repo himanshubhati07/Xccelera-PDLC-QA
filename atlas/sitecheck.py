@@ -5,11 +5,12 @@ Nothing is submitted. A link that could change state (log out, delete, pay, ...)
 same shape as the page-quality cards, so bugs, reports and developer copy work unchanged.
 """
 import re
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from core import go, redact
+from core import go, redact, snap
 import driver
 
 MAX_PAGES = 10
@@ -35,6 +36,20 @@ CAUSES = {
     "s_view": ("product bug", "The page has no viewport setting, so phones show it as a tiny desktop page.", ["Missing <meta name=viewport>"], "Frontend", "Medium", "A viewport meta tag is set"),
     "s_mail": ("product bug", "An email field accepts any text because it is not an email field.", ["The input type is text, not email", "No browser-side check on the field"],
                "Frontend", "Low", "An email field rejects text that is not an email"),
+    "s_https": ("security", "The site is opened over plain http, so everything a visitor types and reads can be seen by others on the same network.", ["The site has no HTTPS certificate", "http is not forwarded to https"],
+                "DevOps", "High", "The site opens over https"),
+    "s_hsts": ("security", "The site does not tell browsers to always use https (no Strict-Transport-Security header).", ["The header is not set on the server"], "DevOps", "Low",
+               "Strict-Transport-Security is sent"),
+    "s_csp": ("security", "The site has no Content-Security-Policy, so a script injected by an attacker is not held back by the browser.", ["The header is not set on the server"], "DevOps", "Low",
+              "Content-Security-Policy is sent"),
+    "s_frame": ("security", "Other websites may show this site inside their own page (clickjacking): no X-Frame-Options and no frame-ancestors rule.", ["The header is not set on the server"],
+                "DevOps", "Medium", "X-Frame-Options or frame-ancestors is sent"),
+    "s_sniff": ("security", "The browser may guess a file's type instead of trusting the server (no X-Content-Type-Options: nosniff).", ["The header is not set on the server"], "DevOps", "Low",
+                "X-Content-Type-Options: nosniff is sent"),
+    "s_cookie": ("security", "A cookie is set without the protections that keep it away from scripts and other sites.", ["Cookie set without Secure / HttpOnly / SameSite"], "Backend", "Medium",
+                 "Cookies are Secure, HttpOnly and SameSite"),
+    "s_mixed": ("security", "A secure (https) page loads something over plain http, which weakens the whole page.", ["A script, picture or style is linked with an http:// address"], "Frontend", "Medium",
+                "A secure page loads only secure files"),
     "s_menu": ("product bug", "On a phone the menu links are hidden and no button opens them.", ["The menu button is missing on small screens", "The button has no name"],
                "Frontend", "Medium", "On a phone a menu button shows the links"),
 }
@@ -62,14 +77,14 @@ MENU_JS = """() => {
 }"""
 
 
-def _card(key, path, detail, name=""):
-    klass, en, causes, owner, sev, exp = CAUSES[key]
+def _card(key, path, detail, name="", table=None, feature="site health"):
+    klass, en, causes, owner, sev, exp = (table or CAUSES)[key]
     steps = {"s_link": [f"Open {path}", "Click the link named in the detail", "See that the page does not open"],
              "s_ext": [f"Open {path}", "Click the link named in the detail", "See that the other site does not answer"],
              "s_img": [f"Open {path}", "Scroll to the picture named in the detail", "See the broken picture"],
              "s_menu": [f"Open {path} on a phone-sized window (390 pixels wide)", "Look for the menu links", "No button shows them"]}.get(
         key, [f"Open {path}", "Inspect the page source (developer tools)", "Look for the item named in the detail"])
-    where = {"tab": name or path, "feature": "site health", "endpoint": path}
+    where = {"tab": name or path, "feature": feature, "endpoint": path}
     copy = "\n".join([f"[P2] {en}", f"Class: {klass}   Owner: {owner}   Severity: {sev}", f"Where: page {path}", f"What: {detail}", "Likely causes: " + "; ".join(causes[:2]),
                       "Steps: " + "  ".join(f"{i + 1}. {s}" for i, s in enumerate(steps)), f"Expected: {exp}"])
     return {"key": key, "class": klass, "tester": en + " " + detail, "causes": causes, "owner": owner, "severity": sev, "where": where,
@@ -84,16 +99,32 @@ def safe_link(href, text=""):
     return True
 
 
-def fetch_status(href, timeout=8):
-    """HTTP status of a plain GET with no cookies, or 0 when nothing answers."""
-    req = urllib.request.Request(href, headers={"User-Agent": "QA-Atlas link check"})
+BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 QA-Atlas-link-check"
+
+
+def _get(href, timeout, ctx=None):
+    req = urllib.request.Request(href, headers={"User-Agent": BROWSER_UA, "Accept": "text/html,*/*"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:        # noqa: S310
-            return r.status
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:   # noqa: S310
+            return r.status, ""
     except urllib.error.HTTPError as e:
-        return e.code
-    except Exception:                                                  # noqa: BLE001
-        return 0
+        return e.code, ""
+    except Exception as exc:                                           # noqa: BLE001
+        return 0, str(getattr(exc, "reason", exc))
+
+
+def fetch_status(href, timeout=8):
+    """HTTP status of a plain GET with no cookies, or 0 when nothing answers.
+
+    Only a real “no answer” counts as 0. A certificate this computer cannot check (a company network or antivirus that
+    inspects https, or a missing middle certificate that browsers fetch by themselves) is not the site's fault: the link
+    is tried again without that check, because a visitor's browser opens it. A slow site gets one more, longer try."""
+    code, why = _get(href, timeout)
+    if code == 0 and re.search(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed|SSL", why, re.I):
+        code, why = _get(href, max(timeout, 15), ssl._create_unverified_context())     # noqa: S323  read-only status check, nothing is sent
+    if code == 0 and re.search(r"timed out|timeout|reset|aborted|refused", why, re.I):
+        code, why = _get(href, 20, ssl._create_unverified_context())                   # noqa: S323
+    return code
 
 
 def check_page(page, base, path, name, seen_int, seen_ext, first):
@@ -153,6 +184,54 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
     return cards, count
 
 
+SESSION_COOKIE = re.compile(r"sess|token|auth|jwt|sid|login|csrf|xsrf", re.I)
+
+
+def security_checks(page, base, path="/"):
+    """Read-only browser-side security look at the front page: https, the browser-protection headers, cookies and mixed content. Nothing is sent but the same GETs a browser makes."""
+    cards = []
+    url = base.rstrip("/") + (path if path.startswith("/") else "/" + path)
+    https = url.startswith("https://")
+    local = bool(re.match(r"https?://(localhost|127\.|0\.0\.0\.0|\[::1\])", url))                  # a computer testing itself has no certificate: not a finding
+    if not https and not local:
+        cards.append(_card("s_https", path, f"{base} is opened over plain http"))
+    try:
+        hdr = {k.lower(): v for k, v in page.context.request.get(url, timeout=15000, max_redirects=5).headers.items()}
+    except Exception:                                                              # noqa: BLE001
+        hdr = None
+    if hdr is not None:
+        if https and "strict-transport-security" not in hdr:
+            cards.append(_card("s_hsts", path, "the header Strict-Transport-Security is missing"))
+        csp = hdr.get("content-security-policy", "")
+        if not csp:
+            cards.append(_card("s_csp", path, "the header Content-Security-Policy is missing"))
+        if "x-frame-options" not in hdr and "frame-ancestors" not in csp:
+            cards.append(_card("s_frame", path, "neither X-Frame-Options nor frame-ancestors is sent"))
+        if hdr.get("x-content-type-options", "").lower() != "nosniff":
+            cards.append(_card("s_sniff", path, "the header X-Content-Type-Options: nosniff is missing"))
+    weak = []
+    try:
+        for c in page.context.cookies():
+            if not SESSION_COOKIE.search(c.get("name", "")):
+                continue
+            miss = [n for n, ok in (("Secure", c.get("secure") or not https), ("HttpOnly", c.get("httpOnly")), ("SameSite", (c.get("sameSite") or "None") != "None")) if not ok]
+            if miss:
+                weak.append(f"{c['name']} lacks {', '.join(miss)}")
+    except Exception:                                                              # noqa: BLE001
+        pass
+    if weak:
+        cards.append(_card("s_cookie", path, "; ".join(weak[:4])))
+    if https:
+        try:
+            page.goto(url, wait_until="load", timeout=20000)
+            bad = page.evaluate("() => [...new Set(performance.getEntriesByType('resource').map(r => r.name).filter(n => n.startsWith('http://')))].slice(0, 4)")
+        except Exception:                                                          # noqa: BLE001
+            bad = []
+        if bad:
+            cards.append(_card("s_mixed", path, "loaded over http: " + ", ".join(redact(b, 80) for b in bad)))
+    return cards
+
+
 def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
     """Check up to MAX_PAGES pages. Returns (cards, per_page_rows). signed_out() tells whether the site ended the session (and signs in again): what was seen then is not judged, the page is opened again."""
     todo, seen_paths = [], set()
@@ -176,10 +255,15 @@ def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
             if again:
                 c, n = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""), seen_int, seen_ext, i == 0)
             rows.append({"path": s["path"], "links": n, "findings": len(c)})
+            snap(progress, page, f"Site health: {s['path']}")
             cards += c
         except RuntimeError as exc:
             rows.append({"path": s["path"], "error": str(exc), "findings": 0})
         if hasattr(progress, "emit"):
             progress.emit({"kind": "test", "id": f"SH-{i + 1}", "check": "SITE", "endpoint": s["path"], "status": "passed" if not rows[-1]["findings"] else "failed", "ms": None,
                            "http": None, "detail": f"{rows[-1]['findings']} finding(s)", "i": i + 1, "of": len(todo)})
+    try:
+        cards += security_checks(page, base, (todo[0]["path"] if todo else "/") or "/")
+    except Exception:                                                              # noqa: BLE001
+        pass
     return cards, rows

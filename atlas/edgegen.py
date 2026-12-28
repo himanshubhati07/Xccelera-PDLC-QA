@@ -65,12 +65,31 @@ def make_items(discovery, taken=0):
                 bad.append(("below the lowest allowed number", str(int(b["min"]) - 1)))
             for what, val in bad:
                 s2 = base + [{"do": "fill", "target": lab, "value": val}, {"do": "press", "value": "Tab"}, {"do": "expect_invalid", "target": lab}]
-                out.append(_item(sc, lab, what, s2, f"The field refuses a value that is {what}.", b.get("inForm")))
+                out.append(_item(sc, lab, what, s2, f"The field refuses a value that is {what}.", b.get("inForm"),
+                                 technique="Boundary value" if "highest" in what or "lowest" in what else "Equivalence partitioning (invalid group)"))
+            good = []                                                      # the valid group and the values exactly on the border
+            if t == "email":
+                good.append(("a normal e-mail address", "atlas.test@example.com", "Equivalence partitioning (valid group)"))
+            if t == "url":
+                good.append(("a normal web address", "https://example.com", "Equivalence partitioning (valid group)"))
+            lo, hi = str(b.get("min") or "").lstrip("-"), str(b.get("max") or "").lstrip("-")
+            if t == "number" and lo.isdigit() and hi.isdigit():
+                good.append(("a number in the middle of the range", str((int(b["min"]) + int(b["max"])) // 2), "Equivalence partitioning (valid group)"))
+            if t == "number" and lo.isdigit():
+                good.append(("exactly the lowest allowed number", str(int(b["min"])), "Boundary value"))
+            if t == "number" and hi.isdigit():
+                good.append(("exactly the highest allowed number", str(int(b["max"])), "Boundary value"))
+            ml = int(b.get("maxlength") or 0)
+            if t in ("", "text", "search", "tel") and 1 <= ml <= 200:
+                good.append((f"exactly {ml} characters (the longest allowed)", "x" * ml, "Boundary value"))
+            for what, val, tech in good:
+                s3 = base + [{"do": "fill", "target": lab, "value": val}, {"do": "press", "value": "Tab"}, {"do": "expect_valid", "target": lab, "value": val}]
+                out.append(_item(sc, lab, what, s3, f"The field accepts {what}.", b.get("inForm"), technique=tech, variant="positive" if tech.startswith("Equiv") else "edge"))
     return out[:EDGE_MAX]
 
 
-def _item(sc, lab, what, steps, expected, in_form=False):
-    return {"type": "flow", "variant": "edge", "title": f"{sc.get('name')}: the field “{lab}” with {what}", "area": sc.get("name") or "General", "promise": expected,
+def _item(sc, lab, what, steps, expected, in_form=False, technique="Error guessing (awkward values)", variant="edge"):
+    return {"technique": technique, "type": "flow", "variant": variant, "title": f"{sc.get('name')}: the field “{lab}” with {what}", "area": sc.get("name") or "General", "promise": expected,
             "writes": False, "steps": steps, "priority": "P2", "preconditions": "Logged in with the test account", "test_data": "typed only, never saved", "expected": expected, "generated": "edge", "form_typing": bool(in_form)}
 
 
@@ -91,6 +110,14 @@ def make_role_items(discovery):
 
 
 OPENER = re.compile(r"^\+?\s*(new|add|create)\b", re.I)
+SHORT_OPENER = re.compile(r"^\+?\s*(new|add|create)(\s+[a-z][\w-]*){0,3}\s*\+?$", re.I)     # "New tender", "Add user", "+ Create project": a short command, not a sentence or a heading
+READING_PAGE = re.compile(r"/(blog|blogs|article|articles|post|posts|news|guide|guides|learn|docs?|help|faq|story|stories)(/|$)", re.I)
+
+
+def is_form_opener(text, screen_path=""):
+    """A button that most likely opens a form to fill in. Article buttons ("Add & Norm", "Add the result to the history") are not."""
+    t = (text or "").strip()
+    return bool(OPENER.match(t) and SHORT_OPENER.match(t) and not NOT_A_FORM.search(t) and not READING_PAGE.search(screen_path or ""))
 NOT_A_FORM = re.compile(r"chat|conversation|import|upload|logo|file|document|photo|image", re.I)
 
 
@@ -103,7 +130,7 @@ def make_negative_items(discovery):
         seen = set()
         for b in (sc.get("surfaces") or {}).get("btns", []):
             t = (b.get("text") or "").strip()
-            if b.get("inNav") or b.get("inDialog") or b.get("disabled") or not OPENER.match(t) or NOT_A_FORM.search(t) or t in seen:
+            if b.get("inNav") or b.get("inDialog") or b.get("disabled") or not is_form_opener(t, sc.get("path")) or t in seen:
                 continue
             seen.add(t)
             steps = _open(sc) + [{"do": "click", "target": t}, {"do": "submit_form"}, {"do": "expect_refused"}]

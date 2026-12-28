@@ -103,6 +103,8 @@ def start_job(cid, kind, fn):
 
 # ------------------------------------------------------------------ studio glue
 def save_conn(c, password=""):
+    if studio.cancelled(c.get("id")):
+        return                                                                 # the project was deleted while this job ran: a late save must not bring it back
     if password:
         PASSWORDS[c["id"]] = password
     save_json(CONN_FILE, [x for x in conns() if x["id"] != c["id"]] + [c])
@@ -120,11 +122,20 @@ def ci_ok(token):
     return bool(want) and len(want) >= 16 and hmac.compare_digest(str(token or ""), want)
 
 
+def job_stop(cid):
+    """Ask the job of this project to stop at its next step. False when no job is running."""
+    j = JOBS.get(cid)
+    if not (j and j["state"] == "running"):
+        return False
+    j["stop"] = True
+    return True
+
+
 def _studio_api():
     from types import SimpleNamespace
     return SimpleNamespace(conn=conn, creds=creds, cdir=cdir, start_job=start_job, do_discover=do_discover, usage_paths=usage_paths,
                            resolve_inputs=resolve_inputs, save_conn=save_conn, drop_conn=drop_conn,
-                           job_state=lambda cid: (JOBS.get(cid) or {}).get("state"))
+                           job_state=lambda cid: (JOBS.get(cid) or {}).get("state"), job_stop=job_stop)
 
 
 def move_to_real_address(c):
@@ -380,6 +391,17 @@ class H(BaseHTTPRequestHandler):
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
             return self.send(200, studio.manual_view(q["id"], q.get("api") == "1"))
+        if p == "/api/studio/bug/retest_status":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.retest_status(q["id"], q.get("bug", "")))
+            except ValueError as exc:
+                return self.send(404, {"error": str(exc)})
+        if p == "/api/studio/write_setting":
+            if not conn(q.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            return self.send(200, studio.write_setting(q["id"]))
         if p == "/api/studio/schedule":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -458,7 +480,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/studio/bugs":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.bugs_of(q["id"]))
+            return self.send(200, studio.bugs_view(q["id"]))
         if p == "/api/studio/bugs.csv":
             if not conn(q.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -668,6 +690,20 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:                                           # noqa: BLE001
                 return self.send(400, {"error": modelcfg.explain(redact(str(e).splitlines()[0], 300))})
             return self.send(404, {"error": "unknown"})
+        if p == "/api/studio/bug/retest":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.retest_bug(b["id"], b.get("bug", "")))
+            except ValueError as exc:
+                return self.send(400, {"error": str(exc)})
+        if p == "/api/studio/write_setting":
+            if not conn(b.get("id", "")):
+                return self.send(404, {"error": "project not found"})
+            try:
+                return self.send(200, studio.set_write_setting(b["id"], b.get("mode", ""), bool(b.get("confirm")), bool(b.get("test_site"))))
+            except ValueError as exc:
+                return self.send(400, {"error": str(exc)})
         if p == "/api/studio/schedule":
             if not conn(b.get("id", "")):
                 return self.send(404, {"error": "project not found"})
@@ -757,6 +793,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     studio.API = _studio_api()
+    studio.recover_runs()                                                      # a run the last server lost is shown as interrupted, with a button to go on from where it stopped
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_ai_scheduled(cid)), kwargs={"name": "ai_schedule"}, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)

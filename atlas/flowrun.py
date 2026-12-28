@@ -32,6 +32,21 @@ def _pat(t):
     return re.compile(re.escape(str(t).strip()), re.I)
 
 
+def _squash(t):
+    return re.sub(r"\s+", " ", str(t or "")).strip().lower()
+
+
+def page_says(page, t):
+    """The visible text of the page contains these words, whatever line breaks or styling split them ("Find your next<br>set of notes")."""
+    want = _squash(t)
+    if len(want) < 3:
+        return False
+    try:
+        return want in _squash(page.evaluate("() => document.body ? document.body.innerText : ''"))
+    except Exception:                                                  # noqa: BLE001
+        return False
+
+
 def seen_text(page, t):
     """Every VISIBLE place that shows the text. The same words often stand in a closed menu too, before the ones a person sees."""
     return page.get_by_text(_pat(t)).locator("visible=true")
@@ -300,7 +315,96 @@ def find_field(page, tgt):
     return page.locator('[data-atlas-field="1"]').first, f"field '{tgt}' ({label})"
 
 
+OPENERS = re.compile(r"^\W*(filters?|filter by|sort( by)?|menu|more|more options|options|refine|refine by|settings|advanced( search)?|show (more|filters|all)|categories|view options|☰|⋯|…|\.\.\.)\W*$", re.I)
+OPENER_JS = """() => [...document.querySelectorAll('button,a,[role=button],[role=tab],summary,[aria-haspopup],[aria-expanded]')].filter(e => {
+  const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && e.getAttribute('aria-expanded') !== 'true'
+  && (e.tagName !== 'A' || e.getAttribute('role') === 'button' || !e.getAttribute('href') || e.getAttribute('href').startsWith('#') || e.getAttribute('href').startsWith('javascript')); })
+  .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 40)).filter(Boolean)"""
+
+
+PANEL_JS = """() => [...document.querySelectorAll('[role=tab], [role=dialog] button, dialog button, aside button, [role=dialog] [role=button], aside [role=button]')].filter(e => {
+  const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && e.getAttribute('aria-selected') !== 'true' && !e.querySelector('input'); })
+  .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 30)).filter(Boolean)"""
+PANEL_SKIP = re.compile(r"^\W*(close|clear|reset|apply|done|cancel|ok|show \d+|view \d+|x|×)(\W.*)?$", re.I)
+
+
+def _panel_names(page):
+    try:
+        return page.evaluate(PANEL_JS)
+    except Exception:                                                  # noqa: BLE001
+        return []
+
+
+def reveal(page, tgt, field=False, hooks=None, look=None):
+    """The thing is not on the page: maybe it sits behind a button that opens a panel (Filters, Sort, Menu, More), and maybe inside one of that panel's own tabs
+    (Filters > Price). Press such buttons (never a risky one) and look again. Returns (locator, how) or (None, why). A panel that did not help is closed again."""
+    try:
+        names = page.evaluate(OPENER_JS)
+    except Exception:                                                  # noqa: BLE001
+        return None, "no menu to open"
+    seen, tried = set(), []
+    look = look or (lambda: _try(page, tgt, field))                    # what counts as found: a control by name (default), or some text (expect_text)
+
+    def press(name):
+        btn, _ = locate(page, name)
+        if not btn:
+            return False
+        btn.click(timeout=3000)
+        page.wait_for_timeout(600)
+        return True
+
+    for n in sorted(names, key=lambda x: 0 if OPENERS.match(x) else 1):
+        if n.lower() in seen or DESTRUCTIVE.search(n) or GATE.search(n) or WRITE.search(n):
+            continue
+        seen.add(n.lower())
+        if not OPENERS.match(n) and len(tried) >= 2:                 # only the usual panel buttons, plus two unknown ones that say they open something
+            continue
+        if len(tried) >= 5:
+            break
+        tried.append(n)
+        try:
+            before = set(_panel_names(page))
+            start = page.url
+            if not press(n):
+                continue
+            if page.url != start:                                      # it was a link to another page: go back and carry on
+                page.go_back(wait_until="domcontentloaded")
+                page.wait_for_timeout(800)
+                continue
+            loc, how = look()
+            if loc:
+                if hooks is not None:
+                    hooks["revealed_now"] = {"was": str(tgt), "after": n}
+                return loc, how + f" (it was behind “{n}”, which I opened)"
+            for tab in [x for x in _panel_names(page) if x not in before and not PANEL_SKIP.match(x) and not (DESTRUCTIVE.search(x) or GATE.search(x) or WRITE.search(x))][:8]:
+                if page.url != start:
+                    break
+                if not press(tab):                                     # the panel's own tabs (Sort by, Category, Subject, Price): look inside each
+                    continue
+                loc, how = look()
+                if loc:
+                    if hooks is not None:
+                        hooks["revealed_now"] = {"was": str(tgt), "after": f"{n} › {tab}"}
+                    return loc, how + f" (it was behind “{n}” › “{tab}”, which I opened)"
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+        except Exception:                                              # noqa: BLE001
+            continue
+    return None, "nothing behind the menus either"
+
+
 def _try(page, label, field):
+    if " › " in str(label):                                            # "Filters › Free only": press Filters first, then look for Free only
+        *first, last = [x.strip() for x in str(label).split(" › ")]
+        for f in first:
+            op, _ = locate(page, f)
+            if op:
+                try:
+                    op.click(timeout=3000)
+                    page.wait_for_timeout(700)
+                except Exception:                                      # noqa: BLE001
+                    pass
+        label = last
     if field:
         loc, how = find_field(page, label)
         if loc:
@@ -328,6 +432,9 @@ def _find(page, tgt, hooks, field=False):
         loc2, how2 = _try(page, learned[str(tgt)], field)
         if loc2:
             return loc2, how2 + f" (as you told me earlier: '{learned[str(tgt)]}')"
+    loc3, how3 = reveal(page, tgt, field, hooks)
+    if loc3:
+        return loc3, how3
     alt = heal(page, tgt, field)
     if alt:
         loc2, how2 = locate(page, alt)
@@ -414,6 +521,9 @@ def _busy(page):
         return bool(page.evaluate(BUSY_JS))
     except Exception:                                                  # noqa: BLE001
         return False
+
+
+NOT_A_FORM_TEXT = "the button did not open a form (no boxes to fill in), so there is nothing to send empty: this check does not apply here"
 
 
 def do_step(page, base, st, wait_ms=8000, hooks=None):
@@ -547,12 +657,27 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
                 extra += 1
                 if readable(page, val).count():
                     return "passed", f"'{val}' is on the page (it appeared after {wait_ms // 1000 + extra} s, the page was still loading)"
-            return "failed", f"the text '{val}' did not appear within {wait_ms // 1000 + extra} s" + (" (the page was still loading)" if extra >= 12 else "")
+            if page_says(page, val):                                                    # the words are there, only broken over two lines or split by styling
+                return "passed", f"'{val}' is on the page (shown over more than one line)"
+
+            def text_found():
+                loc = readable(page, val)
+                return (loc.first, f"'{val}' is shown") if loc.count() or page_says(page, val) else (None, "")
+            loc, how = reveal(page, val, hooks=hooks, look=text_found)
+            if loc:
+                return "passed", how
+            return "failed", f"the text '{val}' did not appear within {wait_ms // 1000 + extra} s" + (" (the page was still loading)" if extra >= 12 else "") + ", also not behind a menu or panel"
     if do == "submit_form":
         if not (hooks or {}).get("allow_write"):
             return "skipped", "sending a form writes data and test data is not allowed (read-only)"
         box = page.locator("[role=dialog],[role=alertdialog],dialog,[aria-modal=true]")
         scope = box.last if box.count() else page.locator("form").first
+        try:
+            fields = scope.locator("input:not([type=hidden]):visible,textarea:visible,select:visible,[contenteditable=true]:visible").count() if (box.count() or page.locator("form").count()) else 0
+        except Exception:                                              # noqa: BLE001
+            fields = 0
+        if not fields:
+            return "skipped", NOT_A_FORM_TEXT
         cands = scope.locator("button:visible,input[type=submit]:visible,[role=button]:visible")
         pick, label = None, ""
         for i in range(cands.count() - 1, -1, -1):                     # the main action sits last (to the right of Cancel)
@@ -618,9 +743,25 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         except Exception as exc:                                       # noqa: BLE001
             return "failed", f"could not read the field: {str(exc).splitlines()[0][:80]}"
         return ("passed", f"the field refuses it ({why or 'marked invalid'})") if bad else ("failed", f"{how} accepted this value without complaint")
+    if do == "expect_valid":
+        loc, how = _find(page, tgt, hooks, field=True)
+        if not loc:
+            return "failed", f"could not find {how}"
+        try:
+            bad = loc.evaluate("e => !!e.validity && !e.validity.valid || e.getAttribute('aria-invalid') === 'true'")
+            why = loc.evaluate("e => e.validationMessage || ''")
+            kept = loc.evaluate("e => (e.value || '').length")
+        except Exception as exc:                                       # noqa: BLE001
+            return "failed", f"could not read the field: {str(exc).splitlines()[0][:80]}"
+        want = len(val or "")
+        if bad:
+            return "failed", f"{how} refused a value that is exactly at the allowed limit ({why or 'marked invalid'})"
+        if want and kept < want:
+            return "failed", f"{how} cut the value short: it kept {kept} of {want} characters, although this length is allowed"
+        return "passed", "the value at the limit is accepted"
     if do == "expect_no_text":
         if seen_text(page, val).count():
-            return "failed", f"the page shows '{val}' but it should not"
+            return "failed", f"the page still shows “{val}”, but after this step it should not"
         return "passed", f"'{val}' is not shown"
     if do == "expect_url":
         deadline = time.time() + wait_ms / 1000
@@ -725,6 +866,8 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             status, detail = do_step(page, base, st, hooks=hooks)
         except Exception as exc:                                              # noqa: BLE001
             status, detail = "failed", str(exc).split("\n")[0][:200]
+        if status in ("failed", "passed") and any(NOT_A_FORM_TEXT in x["detail"] for x in out):     # there was no form: what comes after says nothing about the product
+            status, detail = "skipped", "not judged: there was no form to send"
         if status == "failed" and any(READ_ONLY in x["detail"] for x in out):         # it needed what a skipped step would have done: that says nothing about the product
             status, detail = "skipped", "not judged: an earlier step was not allowed, and this one builds on it"
         rec = {"n": i + 1, "do": st.get("do"), "target": st.get("target"), "value": st.get("value"), "status": status, "detail": detail, "ms": int((time.time() - t0) * 1000), **({"at": at} if at else {})}

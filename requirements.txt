@@ -9,3 +9,4 @@ python-dotenv==1.2.4
 openpyxl==3.1.5   # Atlas: Excel export
 pypdf==7.4.2      # Atlas: reading PDF documents
 pillow==13.0.0    # Atlas: visual comparison
+axe-playwright-python==0.1.10   # Atlas: axe-core accessibility rules (only its axe.min.js is used)

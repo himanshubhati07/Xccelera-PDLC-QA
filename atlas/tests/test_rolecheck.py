@@ -63,3 +63,19 @@ def test_a_lower_role_opening_an_admin_screen_is_a_warning_and_a_change_is_a_fai
     problems, warns = rolecheck.judge(rows2, "Main user", base)
     assert any("Users and roles" in x and "closed" in x and "open" in x for x in problems)
     assert any("Users and roles" in w for w in warns)
+
+
+def test_idor_finds_a_record_that_opens_by_address_but_not_one_that_is_refused(page):
+    """The other user is not shown these records. One opens anyway (possible IDOR); one says not found; one says no access; one is the user's own."""
+    pages = {"/orders/101": "<h1>Order 101</h1><p>Customer: Meera, total 52,000. Delivery to Pune.</p>",
+             "/orders/102": "<h1>Not found</h1><p>This order does not exist.</p>",
+             "/orders/103": "<h1>Access denied</h1><p>You do not have access to this page.</p>",
+             "/list": '<a href="/orders/101">a</a><a href="/orders/104">b</a><a href="/about">c</a>'}
+    pg = page                                                                          # its own made-up host, so the other tests' site is not touched
+    pg.route("http://x.test/**", lambda r: r.fulfill(body="<html><body>" + pages.get(r.request.url.replace("http://x.test", ""), "<p>other page with enough words to count</p>") + "</body></html>", content_type="text/html"))
+    pg.goto("http://x.test/list")
+    assert rolecheck.record_links(pg) == {"/orders/101", "/orders/104"}                # /about names no record
+    found = rolecheck.idor(pg, "http://x.test", {"/orders/101", "/orders/102", "/orders/103", "/orders/104"}, {"/orders/104"})
+    pg.unroute("http://x.test/**")
+    assert [x[0] for x in found] == ["/orders/101"], found
+    assert "Order 101" in found[0][1]

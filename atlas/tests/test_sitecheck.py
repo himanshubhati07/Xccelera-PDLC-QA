@@ -52,7 +52,7 @@ def test_a_careless_page_is_reported_and_a_clean_one_is_not():
     assert "/gone" in link["tester"] and "404" in link["tester"] and link["owner"] == "Frontend"
     assert "/logout" not in HITS, "a log-out link must never be fetched"
     clean, rows = _run("/good")
-    assert clean == [] and rows[0]["findings"] == 0
+    assert [c for c in clean if c["class"] != "security"] == [] and rows[0]["findings"] == 0      # the test server sends no protection headers: those cards are judged in the security test below
 
 
 def test_only_plain_links_are_ever_fetched():
@@ -82,3 +82,40 @@ def test_a_heading_that_comes_late_is_not_missing():
         pg.route("**/*", lambda r: r.fulfill(content_type="text/html", body="<html lang=en><meta name=description content='A long enough description'><meta name=viewport content=x><body><script>setTimeout(()=>document.body.innerHTML='<h1>Rentals</h1>',2000)</script>"))
         cards, _ = sitecheck.check_page(pg, "http://x.test", "/rentals", "Rentals", {}, {}, False)
         assert "s_h1" not in [c["key"] for c in cards]
+
+
+def test_security_look_names_missing_headers_unsafe_cookies_and_plain_http():
+    """A page that sends no protection headers and sets a session cookie with no flags: each gap is one card. A page that sends them all gives none."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from playwright.sync_api import sync_playwright
+
+    def serve(safe):
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Set-Cookie", "session_id=abc" + ("; HttpOnly; SameSite=Lax" if safe else ""))
+                if safe:
+                    for k, v in (("Content-Security-Policy", "default-src 'self'"), ("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff")):
+                        self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(b"<html><body>hello</body></html>")
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+    out = {}
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        for name, safe in (("weak", False), ("safe", True)):
+            srv = serve(safe)
+            pg = b.new_page()
+            pg.goto(f"http://127.0.0.1:{srv.server_port}/")
+            out[name] = {c["key"] for c in sitecheck.security_checks(pg, f"http://127.0.0.1:{srv.server_port}", "/")}
+            srv.shutdown()
+        b.close()
+    assert {"s_csp", "s_frame", "s_sniff", "s_cookie"} <= out["weak"] and "s_https" not in out["weak"], out      # a local server is never reported for lacking https
+    assert out["safe"] == set(), out

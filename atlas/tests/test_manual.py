@@ -134,6 +134,6 @@ def test_release_readiness_names_blockers_and_the_report_has_every_section(tmp_p
     names = {c["name"]: c for c in r["checks"]}
     assert names["No open Critical bug"]["status"] == "fail" and names["No failed manual test"]["status"] == "fail" and r["blockers"] >= 3
     html = studio.report_html(cid)
-    for h in ("Release readiness: NOT READY", "Manual testing", "Requirements", "AI testing", "Open bugs (1)"):
+    for h in ("Release readiness: NOT READY", "Manual testing", "Requirements", "AI testing", "Bugs ("):
         assert h in html
     assert studio.aieval.cites("According to the user guide, 25 cameras.", "ai: guide.pdf") and not studio.aieval.cites("25 cameras.", "ai: guide.pdf")

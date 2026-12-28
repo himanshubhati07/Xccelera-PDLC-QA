@@ -105,3 +105,19 @@ def test_layout_checks_still_find_what_is_really_wrong():
       <h2 style="width:90px;overflow:hidden;white-space:nowrap">Everything for the garden</h2>""")
     assert set(got) == {"p_smalltext", "p_crooked", "p_clipped"} and "Save / Cancel" in got["p_crooked"]
     assert set(_keys("<p>words without any heading</p>")) == {"p_noheading"}
+
+
+SHAKY = """<html lang="en"><head><title>Team</title></head><body><h1>Team</h1>
+<p style="color:#bbb;background:#fff">Grey text that is hard to read on white</p>
+<div id="slot"></div><div style="height:600px;background:#eef">Read this</div>
+<script>setTimeout(() => { const d = document.getElementById('slot'); d.style.height = '400px'; d.textContent = 'late banner'; }, 300);</script></body></html>"""
+
+
+def test_core_web_vitals_and_axe_find_shifting_layout_and_unreadable_contrast():
+    cards, rows = _run(SHAKY)
+    keys = {c["key"] for c in cards}
+    assert "p_cls" in keys, keys                                                 # content pushed down after load
+    assert "p_axe_serious" in keys or "p_axe_critical" in keys, keys            # grey on white fails WCAG colour contrast
+    axe = next(c for c in cards if c["key"].startswith("p_axe"))
+    assert "color-contrast" in axe["actual"]
+    assert rows[0].get("cls", 0) > 0.1 and rows[0].get("axe", 0) >= 1

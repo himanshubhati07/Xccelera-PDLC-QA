@@ -22,7 +22,7 @@ def test_items_come_from_the_fields_and_know_the_browser_rules():
     assert any("not an e-mail address" in t for t in titles)
     assert any("above the highest" in t for t in titles) and any("below the lowest" in t for t in titles)
     odd = [i for i in items if "odd values" in i["title"]]
-    assert len(odd) == 3 and all(i["variant"] == "edge" for i in items)
+    assert len(odd) == 3 and all(i["variant"] == "edge" for i in odd)
     assert [i["form_typing"] for i in odd] == [True, False, True]            # only fields inside a form can save by themselves
 
 
@@ -121,3 +121,57 @@ def test_an_empty_form_is_refused_or_the_scenario_fails():
         srv.shutdown()
     assert out["disabled"][-1] == "passed" and out["message"][-1] == "passed" and out["accepts"][-1] == "failed", out
     assert flowrun.do_step(None, "", {"do": "submit_form"}, 1000, {"allow_write": False})[0] == "skipped"
+
+
+BOUNDS = {"screens": [{"name": "Order", "path": "/", "surfaces": {"boxes": [
+    {"tag": "input", "type": "number", "label": "Seats", "min": "1", "max": "10", "inForm": True},
+    {"tag": "input", "type": "text", "label": "Code", "maxlength": 8, "inForm": True},
+    {"tag": "input", "type": "email", "label": "Work email", "inForm": True}]}}]}
+BOUND_PAGE = """<form><label>Seats <input type=number min=1 max=10 aria-label="Seats"></label>
+<label>Code <input type=text maxlength=8 aria-label="Code"></label><label>Work email <input type=email aria-label="Work email"></label></form>"""
+WRONG_PAGE = BOUND_PAGE.replace("max=10", "max=5")                           # the page really allows 5, the form advertises 10: the boundary test must notice
+
+
+def test_boundaries_and_equivalence_groups_are_named_and_checked_on_a_real_page():
+    items = edgegen.make_items(BOUNDS)
+    tech = {i["title"]: i["technique"] for i in items}
+    assert any("exactly the lowest" in t and v == "Boundary value" for t, v in tech.items())
+    assert any("exactly the highest" in t and v == "Boundary value" for t, v in tech.items())
+    assert any("exactly 8 characters" in t and v == "Boundary value" for t, v in tech.items())
+    assert any("in the middle of the range" in t and v == "Equivalence partitioning (valid group)" for t, v in tech.items())
+    assert any("normal e-mail address" in t for t in tech) and any(v == "Equivalence partitioning (invalid group)" for v in tech.values())
+    assert all(i["technique"] for i in items)
+    res = _run(BOUND_PAGE, items)
+    assert all(s == ["passed"] * len(s) for s in res.values()), res
+    wrong = _run(WRONG_PAGE, [i for i in items if "exactly the highest" in i["title"]])
+    assert "failed" in list(wrong.values())[0], wrong
+
+
+def test_a_field_that_cuts_a_value_at_its_limit_is_caught():
+    cut = BOUND_PAGE.replace("maxlength=8", "maxlength=5")
+    items = [i for i in edgegen.make_items(BOUNDS) if "exactly 8 characters" in i["title"]]
+    assert "failed" in list(_run(cut, items).values())[0]
+
+
+def test_article_buttons_are_not_form_openers_and_get_no_empty_form_check():
+    assert edgegen.is_form_opener("New tender", "/tenders") and edgegen.is_form_opener("+ Create project", "/") and edgegen.is_form_opener("Add user", "/team")
+    for text, path in (("Add & Norm", "/x"), ("Add the result to the history", "/x"), ("New vectors", "/blog/transformer"), ("Add them up", "/blog/self-attention"), ("Adds up to 1", "/x")):
+        assert not edgegen.is_form_opener(text, path), text
+    d = {"screens": [{"name": "Article", "path": "/blog/a", "surfaces": {"btns": [{"text": "New vectors"}, {"text": "Add & Norm"}]}},
+                     {"name": "Tenders", "path": "/tenders", "surfaces": {"btns": [{"text": "New tender"}]}}]}
+    assert [i["title"] for i in edgegen.make_negative_items(d)] == ["Tenders: “New tender” refuses an empty form"]
+
+
+def test_a_button_that_opens_no_form_is_skipped_not_failed():
+    page = """<body><h1>Article</h1><button id=b onclick="document.getElementById('s').textContent='Step shown'">Add &amp; Norm</button><p id=s></p></body>"""
+    item = {"title": "x", "steps": [{"do": "goto", "value": "/"}, {"do": "click", "target": "Add & Norm"}, {"do": "submit_form"}, {"do": "expect_refused"}]}
+    srv = _serve(page)
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            r = flowrun.run_flow(b.new_page(), f"http://127.0.0.1:{srv.server_port}", item["steps"], hooks={"allow_write": True})
+            b.close()
+    finally:
+        srv.shutdown()
+    assert [x["status"] for x in r["steps"]] == ["passed", "passed", "skipped", "skipped"], r["steps"]
+    assert flowrun.NOT_A_FORM_TEXT in r["steps"][2]["detail"] and "no form" in r["steps"][3]["detail"]

@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
-DATA = ROOT / "data"                     # git-ignored: connections, atlases, results, run records
+DATA = Path(os.environ["ATLAS_DATA"]) if os.environ.get("ATLAS_DATA") else ROOT / "data"       # git-ignored: connections, atlases, results, run records (tests point ATLAS_DATA at a temporary folder)
 DATA.mkdir(exist_ok=True)
 
 ID_SEG = re.compile(r"^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|[A-Za-z]{1,6}[-_]\d{3,}|(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,})$", re.I)
@@ -126,6 +126,16 @@ NOT_API_HOST = re.compile(r"^(analytics|metrics|telemetry|track(ing|er)?|sentry|
 THIRD_PARTY = re.compile(r"(google|gstatic|doubleclick|facebook|fbcdn|twitter|linkedin|tiktok|bing|clarity|hotjar|segment|mixpanel|amplitude|posthog|sentry|datadog|newrelic|nr-data|bugsnag|logrocket|fullstory|intercom|zendesk|"
                          r"drift|crisp|hubspot|hs-scripts|onetrust|cookiebot|cookielaw|usercentrics|stripe|paypal|braintree|adyen|klarna|razorpay|checkout\.com|auth0|okta|microsoftonline|appleid|clerk|recaptcha|hcaptcha|"
                          r"cloudflareinsights|jsdelivr|unpkg|cdnjs|launchdarkly|optimizely|algolia|mapbox|openstreetmap|youtube|vimeo|gravatar|matomo|plausible|yandex|criteo|taboola)", re.I)
+
+
+def snap(progress, page, label):
+    """Send the page's picture to the 'Watch live' panel. Never raises: a missing picture must not break a test."""
+    send = getattr(progress, "shot", None)
+    if send:
+        try:
+            send(page.screenshot(type="jpeg", quality=55), label)
+        except Exception:                                              # noqa: BLE001
+            pass
 
 
 def host_of(url: str) -> str:
@@ -261,6 +271,10 @@ class Http:
         return 200 <= res["status"] < 300, res
 
 
+class JobStopped(RuntimeError):
+    """The tester pressed Stop while a job (building, updating, exploring) was working."""
+
+
 class Progress:
     """What a background job reports to the UI: a status line, a live feed of events, and the latest browser screenshot."""
 
@@ -268,9 +282,13 @@ class Progress:
         self.job, self.shot_path = job, shot_path
 
     def __call__(self, msg):
+        if self.job.get("stop"):
+            raise JobStopped("Stopped by you")
         self.job["msg"] = str(msg)
 
     def emit(self, event):
+        if self.job.get("stop"):
+            raise JobStopped("Stopped by you")
         ev = self.job.setdefault("events", [])
         seq = self.job.get("seq", 0)                                   # the running number of the event; "n" belongs to the event itself (step 3 of 5, item 2 of 29)
         self.job["seq"] = seq + 1
