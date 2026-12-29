@@ -162,7 +162,7 @@ def _run_item_once(cid, item, ctx, progress):
                 box["res"] = S.EXEC[item["type"]](cid, item, ctx, progress)
         except Exception as exc:                                      # noqa: BLE001
             box["res"] = {"status": "failed", "summary": "the test itself broke", "cards": [], "error": S.redact(str(exc).split("\n")[0], 200)}
-    if item["type"] in ("agent", "workflow", "golden", "aisec", "aiqual"):
+    if item["type"] in ("agent", "workflow", "wffault", "golden", "aisec", "aiqual"):
         t = threading.Thread(target=work, daemon=True)
         t.start()
         t.join()
@@ -231,7 +231,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "explore": "Explorer agent", "pagecheck": "Page quality", "sitecheck": "Site health", "authcheck": "Login security", "signupcheck": "Sign-up", "loadcheck": "Load", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow", **studio_ext.LABELS}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "wffault": "Workflow broken-file check", "explore": "Explorer agent", "pagecheck": "Page quality", "sitecheck": "Site health", "authcheck": "Login security", "signupcheck": "Sign-up", "loadcheck": "Load", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", **S.secext.LABELS, "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow", **studio_ext.LABELS}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -243,7 +243,9 @@ def _announce(cid, item, i, n):
         lines.append(f"{item.get('n', 0)} read-only checks: login needed, open to visitors, JSON, shape, speed, leaks")
     if item["type"] == "apidoc":
         lines.append(f"{len(item.get('eps', []))} API calls that the technical document names: does each exist, need a login, answer JSON, answer fast (read-only)")
-    if item["type"] == "apiwrite":
+    if item["type"] == "apiwrite" and item.get("own_cases"):
+        lines.append(f"{item.get('n', 0)} data-call tests Atlas thought of for this product" + (". Test records are marked ATLAS-TEST" if item.get("writes") else " (read-only)"))
+    elif item["type"] == "apiwrite":
         lines.append(f"{item.get('n', 0)} requests that save data: a correct one, missing field, wrong type, empty, very long, script text, no login. Test records are marked ATLAS-TEST")
     S.say(cid, f"{i}/{n}  {item['title']}", "now", label=kind, lines=lines)
 
@@ -420,7 +422,7 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
                 skip_reason = "it creates test data and you chose read-only"
             elif item.get("form_typing") and not s.get("allow_write"):
                 skip_reason = "it types awkward values into a form (some forms save by themselves when you leave a field) and you chose read-only"
-            elif item["type"] in ("agent", "workflow", "golden", "aisec", "aiqual"):
+            elif item["type"] in ("agent", "workflow", "wffault", "golden", "aisec", "aiqual"):
                 if agents_ok is None:
                     agents_ok = S._ok_agents(cid)
                 if not agents_ok:
@@ -452,7 +454,7 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
             except Exception as exc:                                         # noqa: BLE001
                 S.log_problem(cid, "remembering the test data this test created", exc)
                 pass
-            if item["type"] in ("pagecheck", "sitecheck", "crossbrowser", "visual", "authcheck", "signupcheck", "loadcheck") and res.get("cards") and res["status"] != "failed":
+            if item["type"] in ("pagecheck", "sitecheck", "crossbrowser", "visual", "authcheck", "signupcheck", "loadcheck", *S.secext.TYPES) and res.get("cards") and res["status"] != "failed":
                 try:
                     got = S.record_api_bugs(cid, item, res["cards"], rid, c["url"])
                     res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
@@ -479,7 +481,7 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
                         b = S.record_flow_bug(cid, item, res, rid)
                         saved = [b] if b else []
                     elif res.get("cards"):
-                        if item["type"] in ("agent", "workflow"):                # judged by general rules and seen once: a person confirms them
+                        if item["type"] in ("agent", "workflow", "wffault"):                # judged by general rules and seen once: a person confirms them
                             for x in res["cards"]:
                                 x["confidence"] = "unverified"
                         saved = [x for x in S.record_api_bugs(cid, item, res["cards"], rid, c["url"])]

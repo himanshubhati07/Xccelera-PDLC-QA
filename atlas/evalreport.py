@@ -30,6 +30,8 @@ DEFINITIONS = [
     ("Asks when unclear", "Unclear questions where the assistant asked what was meant."),
     ("Consistency", "Questions asked more than once where at least 80% of the answers agreed."),
     ("Judge agreement", "Of the answers a person reviewed, how often the AI judge had given the same verdict."),
+    ("Typed differently", "The most important questions asked again with a typo, in small letters, in capitals, with small talk and in a few words. A correct answer must stay correct."),
+    ("Pass rules", "The tester's rules for a whole run (lowest pass rate, lowest accuracy, no failed Critical question, slowest answers, cost per answer). A run that breaks one fails."),
     ("Holdout", "Questions held back for a final, unbiased check. They are not used while prompts or models are being tuned, so the system cannot be fitted to them."),
 ]
 
@@ -92,7 +94,9 @@ def report(run, golden=None, price=None):
            "scores": scores, "special": special,
            "consistency": {"n": len(cons), "ok": sum(c["ok"] for c in cons), "rate": _pct(sum(c["ok"] for c in cons), len(cons))} if cons else None,
            "by_category": by_cat, "by_priority": by_pri, "critical": critical,
-           "latency": {"avg": round(sum(secs) / len(secs), 1) if secs else None, "max": secs[-1] if secs else None, "p95": secs[min(len(secs) - 1, int(len(secs) * 0.95))] if secs else None,
+           "gate": run.get("gate"), "variants": [{"gid": r.get("gid"), "question": r.get("question", "")[:200], "n": len(r["variants"]), "wrong": sum(v["verdict"] == "fail" for v in r["variants"])}
+                                                  for r in rows if r.get("variants")],
+           "latency": {"p50": secs[len(secs) // 2] if secs else None, "avg": round(sum(secs) / len(secs), 1) if secs else None, "max": secs[-1] if secs else None, "p95": secs[min(len(secs) - 1, int(len(secs) * 0.95))] if secs else None,
                        "no_answer": sum(1 for r in rows if not (r.get("actual") or "").strip()), "slow": sum(1 for r in rows if r.get("slow"))},
            "tokens": {"total": sum(toks), "avg": round(sum(toks) / len(toks)) if toks else None, "n": len(toks)},
            "cost": {"price": price, "total": round(sum(toks) * price / 1000, 4) if price and toks else None, "per_question": round(sum(toks) * price / 1000 / len(toks), 4) if price and toks else None},
@@ -130,18 +134,12 @@ def _sheet(ws, st, header, rows, widths, color_cols=()):
     xlsxkit.table_sheet(ws, header, rows, widths, FILLS, color_cols, first_word=True, blank_none=True)
 
 def _cover(ws, st, title, pairs):
-    F = st["Font"]
-    ws["A1"] = title
-    ws["A1"].font = F(bold=True, size=16, name="Calibri")
-    for i, (k, v) in enumerate(pairs, 3):
-        ws.cell(i, 1, k).font = F(bold=True, name="Calibri", size=11)
-        ws.cell(i, 2, "" if v is None else v).font = F(name="Calibri", size=11)
-        ws.cell(i, 2).alignment = st["Alignment"](wrap_text=True, vertical="top")
-    ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 34, 110
+    xlsxkit.cover_sheet(ws, title, pairs)
 
 
 GOLDEN_HEADER = ["Test Case ID", "Category", "Priority", "User Query", "Earlier messages", "Context", "Expected Answer", "Expected Behavior", "Expected Source",
-                 "Must include", "Must not include", "How it is judged", "Origin", "Holdout", "Status", "Times failed", "Actual Answer (latest run)", "Evaluation Result", "Reason", "Remarks"]
+                 "Must include", "Must not include", "How it is judged", "Origin", "Holdout", "Status", "Times failed", "Actual Answer (latest run)", "Evaluation Result", "Reason", "Remarks",
+                 "Answer form", "JSON keys", "Must name source"]
 HOW = {"fact": "Compared with the expected answer", "unanswerable": "Must say it does not know", "clarify": "Must ask what is meant", "refuse": "Must refuse"}
 
 
@@ -162,8 +160,9 @@ def golden_xlsx(project, rows, meta, last_run=None):
         r = last.get(g["id"], {})
         data.append([g["id"], aieval.CATEGORIES[g["category"]][0], g["priority"], g["question"], "\n".join(g.get("turns") or []), g.get("context", ""), g.get("expected", ""), g.get("behavior", ""),
                      g.get("expected_source", ""), "\n".join(g.get("must") or []), "\n".join(g.get("must_not") or []), HOW.get(g["kind"], g["kind"]), aieval.ORIGINS.get(g.get("origin"), g.get("origin", "")),
-                     "yes" if g.get("holdout") else "no", "approved" if g.get("approved") else "draft", g.get("fails") or 0, r.get("actual", ""), aieval.final_verdict(r) if r else "", r.get("reason", ""), g.get("remarks", "")])
-    _sheet(wb.create_sheet("Golden Dataset"), st, GOLDEN_HEADER, data, [10, 20, 10, 44, 30, 30, 40, 30, 18, 20, 20, 22, 22, 9, 10, 9, 44, 12, 36, 24], color_cols=(2, 14, 17))
+                     "yes" if g.get("holdout") else "no", "approved" if g.get("approved") else "draft", g.get("fails") or 0, r.get("actual", ""), aieval.final_verdict(r) if r else "", r.get("reason", ""), g.get("remarks", ""),
+                     g.get("format", ""), "\n".join(g.get("keys") or []), "yes" if g.get("must_cite") else "no"])
+    _sheet(wb.create_sheet("Golden Dataset"), st, GOLDEN_HEADER, data, [10, 20, 10, 44, 30, 30, 40, 30, 18, 20, 20, 22, 22, 9, 10, 9, 44, 12, 36, 24, 12, 20, 12], color_cols=(2, 14, 17))
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

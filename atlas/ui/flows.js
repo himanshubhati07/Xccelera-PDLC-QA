@@ -147,7 +147,8 @@
       <div class="tile"><b>${((t.tokens_in || 0) + (t.tokens_out || 0)).toLocaleString()}</b><span>tokens (${(t.tokens_in || 0).toLocaleString()} in, ${(t.tokens_out || 0).toLocaleString()} out)</span></div>
       <div class="tile"><b>${money(t.cost)}</b><span>${t.cost != null ? esc(t.cost_source) : "the product shows no cost"}</span></div>
       <div class="tile"><b>${t.llm_calls || 0}</b><span>model calls seen${(t.models || []).length ? ": " + esc(t.models.join(", ")) : ""}</span></div>
-      ${ai ? `<div class="tile"><b>${ai.calls} · ${money(ai.cost)}</b><span>Atlas's own AI checking this run</span></div>` : ""}</div>`;
+      ${ai ? `<div class="tile"><b>${ai.calls} · ${money(ai.cost)}</b><span>Atlas's own AI checking this run</span></div>` : ""}</div>
+      ${(tr.checks || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 12px">${tr.checks.map(c => `<span class="pill ${c.status === "pass" ? "p-ok" : "p-bad"}" style="white-space:normal" title="${esc(c.detail)}">${c.status === "pass" ? "✓" : "✗"} ${esc(c.check)}: ${esc(c.detail)}</span>`).join("")}</div>` : ""}`;
   }
 
   async function load(tid) {

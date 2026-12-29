@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
 import covlist, modelcfg                                 # noqa: E402,E401
 import core, store                                       # noqa: E402,E401
-import flowview, mapflow  # noqa: E402,E401
+import compreport, flowview, mapflow  # noqa: E402,E401
 import agentrun, agents, aieval, apiagent, apidoc, discover, explain, judge, schedule, studio, testgen, vault   # noqa: E402,E401
 from core import DATA, NO_LOGIN, ROOT, SITE, Progress, creds_from_env, host_of, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
@@ -733,6 +733,16 @@ def get_studio_bugs_jira_csv(h, q, p):
     return h.send(200, studio.bugs_jira_csv(q["id"]).encode("utf-8"), "text/csv")
 
 
+def get_studio_compliance(h, q, p):
+    c = conn(q.get("id", ""))
+    if not c:
+        return h.send(404, {"error": "project not found"})
+    rep = compreport.build(q["id"], studio)
+    if p.endswith(".xlsx"):
+        return h.send(200, compreport.xlsx(c.get("name", q["id"]), rep), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return h.send(200, rep)
+
+
 def get_studio_export_xlsx(h, q, p):
     if not conn(q.get("id", "")):
         return h.send(404, {"error": "project not found"})
@@ -892,7 +902,7 @@ def post_studio_ai_any(h, b, p):
     what = p.rsplit("/", 1)[1]
     try:
         if what == "start":
-            return h.send(200, {"item": studio.ai_start(b["id"], b.get("kind") if b.get("kind") in ("security", "quality") else "golden", max(1, min(5, int(b.get("repeat") or (2 if b.get("twice") else 1)))), bool(b.get("holdout")))})
+            return h.send(200, {"item": studio.ai_start(b["id"], b.get("kind") if b.get("kind") in ("security", "quality", "redteam") else "golden", max(1, min(5, int(b.get("repeat") or (2 if b.get("twice") else 1)))), bool(b.get("holdout")))})
         return h.send(200, studio.ai_do(b["id"], what, b))
     except (ValueError, KeyError) as e:
         return h.send(400, {"error": str(e)})
@@ -1120,6 +1130,8 @@ GET = {
     "/api/studio/bugs.csv": get_studio_bugs_csv,
     "/api/studio/bugs.jira.csv": get_studio_bugs_jira_csv,
     "/api/studio/export.xlsx": get_studio_export_xlsx,
+    "/api/studio/compliance": get_studio_compliance,
+    "/api/studio/compliance.xlsx": get_studio_compliance,
     "/api/studio/evidence": get_studio_evidence,
     "/api/studio/ailog": get_studio_ailog,
     "/api/studio/runs": get_studio_runs,

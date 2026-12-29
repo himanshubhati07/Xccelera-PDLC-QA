@@ -68,6 +68,10 @@ def one(cid, tid):
             if n["status"] == "running":
                 n["status"], n["note"] = "failed", "the run was stopped while this step was going on"
         flowtrace.save(S.API.cdir(cid), flowtrace.finish(tr, "stopped"))
+    if tr:
+        import aiextra
+        lim = S.state(cid).get("agent_limits") or {}
+        tr["checks"] = aiextra.budget_checks(tr, lim.get("max_cost"), lim.get("max_steps"))
     return tr
 
 

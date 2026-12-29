@@ -59,6 +59,12 @@
     return `<div class="seg">${opts.map(([k, l]) => `<button data-cview="${k}" class="${V.view === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
   }
 
+  function hid(rows) {
+    const n = st => rows.filter(r => st.includes(r.status)).length, parts = [[n(["tested"]), "tested"], [n(["planned"]), "in the suite, not run yet"], [n(["missing", "needs"]), "still to do"],
+      [n(["inside", "atlas", "n/a", "concept"]), "need no test here (do not apply, only from inside the product, or Atlas does it itself)"]];
+    return parts.filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(", ");
+  }
+
   function kindsView() {
     const m = V.map;
     if (!m) return `<div class="kcard muted">This list appears once Atlas has worked out what the site is.</div>`;
@@ -68,12 +74,14 @@
     m.rows.forEach(r => { let g = groups.find(x => x.id === r.group); if (!g) groups.push(g = {id: r.group, name: r.group_name, rows: []}); g.rows.push(r); });
     const body = groups.map(g => {
       const shown = g.rows.filter(pick); if (!shown.length) return "";
+      const hidden = g.rows.length - shown.length, tile = (KIND_TILES.find(t => t[0] === V.kf) || [, ""])[1];
       const fit = g.rows.filter(r => r.applies !== "no" && !["n/a", "concept", "atlas", "inside"].includes(r.status)), done = fit.filter(r => r.status === "tested").length;
       return `<details class="kgrp" ${V.kf !== "all" ? "open" : ""}><summary><b class="ar">${esc(g.name)}</b>${fit.length ? bar([[done, C.tested], [fit.length - done, C.grey]], fit.length, "sm") : "<span></span>"}
-          <span class="muted" style="font-size:var(--fs-xs,12px);text-align:right">${fit.length ? `${done} of ${fit.length} tested` : "nothing to test"}</span></summary>
+          <span class="muted" style="font-size:var(--fs-xs,12px);text-align:right">${fit.length ? `${done} of ${fit.length} tested` : "nothing to test"}${hidden ? ` · showing ${shown.length}` : ""}</span></summary>
         ${shown.map(r => `<div class="row"><div><b>${esc(r.name)}</b>${r.applies === "likely" ? '<span class="tag" title="Exploring only saw a hint of this">may apply</span>' : ""}
             <div class="sub">${esc(r.what)}</div>${r.detail ? `<div class="sub">${esc(r.detail)}</div>` : ""}</div>
-          <div><span class="pill ${(KIND_ST[r.status] || [, ""])[1]}">${esc((KIND_ST[r.status] || [r.status])[0])}</span></div></div>`).join("")}</details>`;
+          <div><span class="pill ${(KIND_ST[r.status] || [, ""])[1]}">${esc((KIND_ST[r.status] || [r.status])[0])}</span></div></div>`).join("")}
+        ${hidden ? `<div class="row hiddenrow"><div class="sub">Only “${esc(tile)}” is shown. Hidden here: ${hid(g.rows.filter(r => !pick(r)))}.</div><div><button class="btn sm" data-ckf="all">Show all</button></div></div>` : ""}</details>`;
     }).join("");
     return `<div class="tiles">${KIND_TILES.map(([k, l, d]) => `<button class="tile ${V.kf === k ? "on" : ""}" data-ckf="${k}"><b>${count[k]}</b>${esc(l)}<small>${esc(d)}</small></button>`).join("")}</div>
       ${body || '<div class="kcard muted">Nothing here.</div>'}`;
@@ -104,7 +112,7 @@
   function ideasView() {
     const ideas = (V.map || {}).ideas || [];
     if (!ideas.length) return `<div class="kcard"><h3>No ideas yet</h3><p class="muted" style="margin:6px 0 10px">Atlas reads what the site is and what is already tested, then suggests tests nobody wrote yet. They are added to the suite for you to check.</p><button class="btn pri" data-cact="ideas">Think of more tests</button></div>`;
-    const how = {scenario: "Atlas runs it in the browser", question: "A question for the site's AI", manual: "A person tests it by hand"};
+    const how = {scenario: "Atlas runs it in the browser", check: "A check Atlas has built in", api: "Atlas sends a data call", question: "A question for the site's AI", manual: "A person tests it by hand"};
     return `<div class="kcard"><table><thead><tr><th>Test</th><th>Why it matters</th><th>How it is tested</th><th>Priority</th></tr></thead><tbody>${ideas.slice(0, 60).map(x => `<tr><td><b>${esc(x.title)}</b></td><td>${esc(x.why)}</td><td>${esc(how[x.how] || x.how)}</td><td>${esc(x.priority)}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
@@ -132,3 +140,31 @@
     };
   };
 })();
+
+// Compliance report: every Atlas check placed against OWASP, privacy laws, WCAG and AI rules, with what was found.
+async function complianceModal(pid) {
+  const bg = document.createElement("div");
+  bg.className = "modalbg";
+  bg.innerHTML = `<div class="modal kit" style="max-width:980px;width:96vw;max-height:92vh;overflow:auto"><h3>Compliance report</h3><p style="color:var(--mut)">Working it out…</p></div>`;
+  document.body.appendChild(bg);
+  const box = bg.querySelector(".modal");
+  const close = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) close(); };
+  let rep;
+  try { rep = await api(`/api/studio/compliance?id=${encodeURIComponent(pid)}`); }
+  catch (e) { box.innerHTML = `<h3>Compliance report</h3><p>Could not make the report: ${esc(e.message)}</p><button class="btn" id="cpx">Close</button>`; box.querySelector("#cpx").onclick = close; return; }
+  const CLS = {"Problem found": "p-bad", "Passed": "p-ok", "Not run yet": "p-warn", "Skipped": "p-warn", "A person checks": ""};
+  const t = rep.totals || {};
+  const group = g => `<details class="kgrp" ${g.counts["Problem found"] ? "open" : ""}>
+    <summary><b class="ar">${esc(g.name)}</b> <span style="color:var(--mut)">· ${Object.entries(g.counts).map(([k, v]) => `${v} ${esc(k.toLowerCase())}`).join(", ")}</span></summary>
+    <table><tr><th style="width:90px">Rule</th><th>What it means</th><th style="width:130px">Result</th><th>What was found</th></tr>
+      ${g.rows.map(r => `<tr><td style="white-space:nowrap">${esc(r.ref)}</td><td><b>${esc(r.rule)}</b><div style="color:var(--mut)">${esc(r.how)}</div></td>
+        <td><span class="pill ${CLS[r.status] || ""}">${esc(r.status)}</span></td><td>${esc(r.detail)}</td></tr>`).join("")}
+    </table></details>`;
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">Compliance report</h3>
+      <div style="display:flex;gap:8px"><a class="btn pri" style="text-decoration:none" href="/api/studio/compliance.xlsx?id=${encodeURIComponent(pid)}" download="${esc(pid)}-compliance-report.xlsx">⬇ Download (Excel)</a><button class="btn" id="cpx">Close</button></div></div>
+    <p style="background:var(--soft, #f5f3ef);border-radius:8px;padding:8px 10px;margin:10px 0">${esc(rep.note)}</p>
+    <div class="tiles">${Object.keys(CLS).map(k => `<div class="tile"><b>${t[k] || 0}</b><span>${esc(k.toLowerCase())}</span></div>`).join("")}</div>
+    ${rep.groups.map(group).join("")}`;
+  box.querySelector("#cpx").onclick = close;
+}

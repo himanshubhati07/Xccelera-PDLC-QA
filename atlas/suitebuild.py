@@ -207,6 +207,63 @@ def _ckpt(cid, stage, **extra):
     S.save(cid)
 
 
+def fault_item(wf):
+    """The broken-file check of a staged workflow whose first stage takes files; None when it takes none."""
+    if not any(i["kind"] == "file" for i in agents.plan(wf)["inputs"]):
+        return None
+    return {"id": "AGENT-workflow-fault", "type": "wffault", "title": "Workflow: a broken file at the first stage is caught, not passed on",
+            "area": wf["tab"], "entry": wf["id"], "writes": True,
+            "expected": "The first stage refuses the broken file or says it cannot be read; the next stage does not start with it"}
+
+
+# ------------------------------------------------------------------ the checks Atlas has built in (one item each for the whole site)
+BUILTIN_ORDER = ("pagecheck", "sitecheck", "seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "crossbrowser", "visual")
+BUILTIN_WHAT = {"pagecheck": "page quality: fits phone and tablet, accessibility, speed (Core Web Vitals), console errors",
+                "sitecheck": "site health and browser security: broken links and pictures, headings, https, security headers, cookies",
+                "authcheck": "login security: wrong passwords again and again, wrong second-step codes, blocking of guessing (asks permission before it runs)",
+                "signupcheck": "sign-up: weak passwords and bad e-mail addresses refused, a real account gets its e-mail (asks permission before it runs)",
+                "loadcheck": "load: many people at the same time, the site stays fast and error-free (asks permission before it runs)",
+                "rolecheck": "roles: every saved login opens the same screens and nobody sees more than they should (needs a second login)",
+                "crossbrowser": "cross-browser: pages look and behave the same in Firefox and Safari",
+                "visual": "visual comparison: a page that suddenly looks different is caught",
+                "seccheck": "security extras: secret keys in the page or scripts, server details in errors, other websites reading data (CORS), the login ends on sign-out, upload boxes refuse program files, floods of requests are slowed down",
+                "compliance": "privacy and compliance: tracking cookies only after a yes, privacy policy and terms links, full card / Aadhaar / PAN numbers not shown, download own data and delete account, the AI chat says it is an AI"}
+
+
+def builtin_item(cid, d, kind):
+    """The suite item of one built-in check, or None when it cannot be made (no page could be opened; roles without a second login)."""
+    shown = [sc for sc in (d or {}).get("screens", []) if not sc.get("error") and sc.get("path")]
+    if not shown or kind not in BUILTIN_ORDER:
+        return None
+    if kind == "pagecheck":
+        return {"id": "PAGE-quality", "type": "pagecheck", "title": "Page quality: fits phone and tablet, accessibility (axe-core), Core Web Vitals, load time, console errors", "area": "Whole site",
+                "n": min(len(shown), pagecheck.MAX_PAGES), "promise": "every page works on small screens and for screen readers, loads fast and has a clean console"}
+    if kind == "sitecheck":
+        return {"id": "SITE-health", "type": "sitecheck", "title": "Site health and browser security: broken links, pictures, headings, email fields, phone menu, https, security headers, cookies", "area": "Whole site",
+                "n": min(len(shown), sitecheck.MAX_PAGES), "promise": "no link leads nowhere, every picture loads, pages have a heading and a description, and the menu works on a phone; the site uses https, sends the browser-protection headers and keeps its cookies safe"}
+    if kind == "authcheck":
+        return {"id": "AUTH-security", "type": "authcheck", "title": "Login security: wrong passwords again and again, and wrong second-step codes", "area": "Whole site",
+                "n": authcheck.MAX_WRONG + authcheck.MAX_CODES + 4, "promise": "a wrong password or a wrong code never lets anybody in, never crashes the sign-in, and repeated guessing gets slowed down or blocked"}
+    if kind == "signupcheck":
+        return dict(S.SIGNUP_ITEM)
+    if kind == "loadcheck":
+        return dict(S.LOAD_ITEM)
+    if kind == "seccheck":
+        return dict(S.SEC_ITEM)
+    if kind == "compliance":
+        return dict(S.COMP_ITEM)
+    if kind == "rolecheck":
+        if not S.role_logins(cid, (S.API.creds(S.API.conn(cid)) or ("",))[0]):
+            return None
+        return {"id": "ROLES-compare", "type": "rolecheck", "title": "Role comparison: every saved user opens the same screens, and nobody sees more than they should", "area": "Whole site",
+                "n": min(len(shown), rolecheck.MAX_SCREENS), "promise": "a lower role cannot open admin screens, and no role gains or loses a screen without anyone noticing"}
+    if kind == "crossbrowser":
+        return {"id": "XB-compare", "type": "crossbrowser", "title": "Cross-browser: pages look and behave the same in Firefox and Safari (WebKit)", "area": "Whole site",
+                "n": min(len(shown), crossbrowser.MAX_PAGES) * 2, "promise": "no page works only in Chrome"}
+    return {"id": "VIS-compare", "type": "visual", "title": "Visual comparison: pages look the same as last time", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES),
+            "promise": "an unplanned change in how a page looks is caught"}
+
+
 def build_suite(cid, progress, resume=False):
     """Explore, read the documents with the AI, write the suite. After each slow stage a checkpoint is saved, so a build
     cut off by a restart or a stop goes on from there (resume=True) instead of exploring and paying for the AI again."""
@@ -289,27 +346,10 @@ def build_suite(cid, progress, resume=False):
             wc = apiagent.make_cases([e for f in t["features"] for e in f["endpoints"] if e["key"] in eps])
             suite.append({"id": f"APIW-{S.slug(t['name'])}", "type": "apiwrite", "title": f"API create/update tests: {t['name']}", "area": t["name"], "endpoints": eps, "n": len(wc),
                           "writes": True, "promise": "calls that save data refuse bad input politely" + ("" if d.get("public") else " and need a login")})
-    shown = [sc for sc in d["screens"] if not sc.get("error") and sc.get("path")]
-    if shown:
-        suite.append({"id": "PAGE-quality", "type": "pagecheck", "title": "Page quality: fits phone and tablet, accessibility (axe-core), Core Web Vitals, load time, console errors", "area": "Whole site",
-                      "n": min(len(shown), pagecheck.MAX_PAGES), "promise": "every page works on small screens and for screen readers, loads fast and has a clean console"})
-    if shown:
-        suite.append({"id": "SITE-health", "type": "sitecheck", "title": "Site health and browser security: broken links, pictures, headings, email fields, phone menu, https, security headers, cookies", "area": "Whole site",
-                      "n": min(len(shown), sitecheck.MAX_PAGES), "promise": "no link leads nowhere, every picture loads, pages have a heading and a description, and the menu works on a phone; the site uses https, sends the browser-protection headers and keeps its cookies safe"})
-    if shown:
-        suite.append({"id": "AUTH-security", "type": "authcheck", "title": "Login security: wrong passwords again and again, and wrong second-step codes", "area": "Whole site",
-                      "n": authcheck.MAX_WRONG + authcheck.MAX_CODES + 4, "promise": "a wrong password or a wrong code never lets anybody in, never crashes the sign-in, and repeated guessing gets slowed down or blocked"})
-    if shown:
-        suite.append(dict(S.SIGNUP_ITEM))
-        suite.append(dict(S.LOAD_ITEM))
-    if shown and S.role_logins(cid, S.API.creds(S.API.conn(cid))[0]):
-        suite.append({"id": "ROLES-compare", "type": "rolecheck", "title": "Role comparison: every saved user opens the same screens, and nobody sees more than they should", "area": "Whole site",
-                      "n": min(len(shown), rolecheck.MAX_SCREENS), "promise": "a lower role cannot open admin screens, and no role gains or loses a screen without anyone noticing"})
-    if shown:
-        suite.append({"id": "XB-compare", "type": "crossbrowser", "title": "Cross-browser: pages look and behave the same in Firefox and Safari (WebKit)", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES) * 2,
-                      "promise": "no page works only in Chrome"})
-        suite.append({"id": "VIS-compare", "type": "visual", "title": "Visual comparison: pages look the same as last time", "area": "Whole site", "n": min(len(shown), crossbrowser.MAX_PAGES),
-                      "promise": "an unplanned change in how a page looks is caught"})
+    for kind in BUILTIN_ORDER:
+        it = builtin_item(cid, d, kind)
+        if it:
+            suite.append(it)
     suite += S._items_from_brief(brief, "", d)
     suite += S.edge_items(cid, d, suite)
     chat = next((e for e in entries if e["kind"] == "chat"), None)
@@ -321,6 +361,9 @@ def build_suite(cid, progress, resume=False):
         suite.append({"id": "AGENT-chat", "type": "agent", "title": f"Agent chat: {chat['label']} ({len(prompts)} prompts)", "area": chat["tab"], "entry": chat["id"], "prompts": prompts})
     for n, wf in enumerate([e for e in entries if e["kind"] == "workflow"][:6]):               # every staged workflow of the site is its own test, not only the first
         suite.append({"id": "AGENT-workflow" if n == 0 else f"AGENT-workflow-{n + 1}", "type": "workflow", "title": f"Workflow: {wf['label'][:70]}", "area": wf["tab"], "entry": wf["id"]})
+    first_wf = next((e for e in entries if e["kind"] == "workflow"), None)
+    if first_wf and fault_item(first_wf):
+        suite.append(fault_item(first_wf))
     try:
         more, said = studio_ext.suite_items(cid, {"c": c, "d": d, "email": email, "pw": pw}, progress)
         suite += more
@@ -569,13 +612,18 @@ def update_suite(cid, progress):
         S.op_step(cid, 2, f"{new_n} new thing(s)" + (f", {len(new_docs)} new document(s)" if new_docs else ""))
         s["pending_new"] = {"pages": dff["added_pages"], "eps": dff["added_eps"], "gone": dff["gone_pages"], "impacted": []}
         added = S.build_new_items(cid, progress, new_docs)
-    if not any(x.get("id") == "AUTH-security" for x in s["suite"]) and any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):       # a check added after this suite was built: no AI needed
-        s["suite"].append({"id": "AUTH-security", "type": "authcheck", "title": "Login security: wrong passwords again and again, and wrong second-step codes", "area": "Whole site",
-                           "n": authcheck.MAX_WRONG + authcheck.MAX_CODES + 4, "promise": "a wrong password or a wrong code never lets anybody in, never crashes the sign-in, and repeated guessing gets slowed down or blocked", "new": True})
-    if not any(x.get("id") == "AUTH-signup" for x in s["suite"]) and any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):
-        s["suite"].append({**S.SIGNUP_ITEM, "new": True})
-    if not any(x.get("id") == "LOAD-basic" for x in s["suite"]) and any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):
-        s["suite"].append({**S.LOAD_ITEM, "new": True})
+    if any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):         # checks added to Atlas after this suite was built: no AI needed
+        have = {x["type"] for x in s["suite"]}
+        for kind in ("seccheck", "compliance", "authcheck", "signupcheck", "loadcheck"):
+            it = builtin_item(cid, new, kind) if kind not in have else None
+            if it:
+                s["suite"].append({**it, "new": True})
+    if not any(x["type"] == "wffault" for x in s["suite"]):                 # the broken-file check was added to Atlas after this suite was built
+        wf = next((x for x in s["suite"] if x["type"] == "workflow"), None)
+        e = S._entry(cid, wf["entry"])[0] if wf else None
+        it = fault_item(e) if e else None
+        if it:
+            s["suite"].append({**it, "new": True})
     s["doc_sig"] = sig
     touched = sorted({x["item"] for x in changed})
     s["last_update"] = {"at": int(time.time()), "added": added, "changed": touched, "stale": stale}

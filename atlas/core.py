@@ -174,6 +174,11 @@ def host_of(url: str) -> str:
     return urlparse(url).netloc.lower()
 
 
+def hostname_of(url: str) -> str:
+    """The host without its port: cookies are matched on this."""
+    return host_of(url).split(":")[0]
+
+
 def site_root(host):
     """shop.com for www.shop.com, api.shop.com:8443 and shop.com; shop.co.uk for api.shop.co.uk. On shared hosting (x.vercel.app) every name is its own owner. A bare number address or localhost is itself."""
     h = host.lower().rsplit("@", 1)[-1].split(":")[0].strip(".")

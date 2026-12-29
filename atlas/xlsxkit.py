@@ -38,3 +38,15 @@ def table_sheet(ws, header, rows, widths, fills=None, color_cols=(), freeze="A2"
     ws.print_title_rows = "1:1"
     ws.oddFooter.center.text = "&A  -  page &P of &N"
     ws.sheet_view.zoomScale = 90
+
+
+def cover_sheet(ws, title, pairs, key_width=34):
+    """A cover page: a big title, then one bold name and its value per row (from row 3)."""
+    from openpyxl.styles import Alignment, Font
+    ws["A1"] = title
+    ws["A1"].font = Font(bold=True, size=16, name="Calibri")
+    for i, (k, v) in enumerate(pairs, 3):
+        ws.cell(i, 1, k).font = Font(bold=True, name="Calibri", size=11)
+        ws.cell(i, 2, "" if v is None else v).font = Font(name="Calibri", size=11)
+        ws.cell(i, 2).alignment = Alignment(wrap_text=True, vertical="top")
+    ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = key_width, 110

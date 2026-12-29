@@ -100,6 +100,9 @@ CAUSES = {
     "agent_mismatch": ("product bug", "The page reports something different from what was given to it.", "",
                        ["The file reader dropped or double-counted rows (parser bug)", "The header or a total row is counted as an item (or the other way round)",
                         "The page shows a count from an older upload (stale data)"], "Backend developer (file parsing)"),
+    "agent_bad_input_passed": ("product bug", "The workflow accepted a broken file at the first stage and passed it on to the next stage, without saying it could not be read.", "",
+                               ["The first stage does not check that the file has usable content", "A reading error is swallowed and an empty result is passed on",
+                                "The next stage does not check what it receives"], "Agent/platform developer (input checks)"),
     "unknown": ("product bug", "The check failed.", "", ["Compare the raw response below with what the screen expects"], "QA to triage"),
 }
 

@@ -41,6 +41,9 @@ CAUSES = {
     "w_valid_5xx": ("product bug", "A correct request was answered with a server error.",
                     "",
                     ["The create/update code path throws an exception", "A dependency (database, service) is failing"], "Backend", "High"),
+    "w_idea_ok": ("product bug", "The API accepted a request it should have refused (a test Atlas thought of for this product).",
+                  "",
+                  ["The server does not check this input", "The check exists only in the browser, not on the server"], "Backend", "High"),
     "w_slow": ("flaky", "The call is very slow.", "", ["A slow query or a slow dependency", "A cold start"], "Backend", "Low"),
 }
 

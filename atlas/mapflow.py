@@ -1,5 +1,6 @@
 """Glue between the studio and understand.py / testmap.py: work out what the site is, show where testing stands on every kind of testing,
 and let the AI think of more tests (added to the suite, the golden dataset or the manual cases, so nothing that was thought of is lost)."""
+import re
 import time
 
 import aieval
@@ -7,6 +8,7 @@ import agents
 import brain
 import core
 import manual as manual_mod
+import quality as gen_quality
 import schedule as sched_mod
 import testmap
 import understand
@@ -14,6 +16,11 @@ from core import load_json
 import studio as S
 
 IDEAS_MAX = 20
+IDEA_MODULE = re.compile(r"^Ideas \(([A-Z]\.\d+)\)$")
+CHECK_NAMES = {"pagecheck": "Page quality", "sitecheck": "Site health", "authcheck": "Login security", "signupcheck": "Sign-up",
+               "loadcheck": "Load", "rolecheck": "Roles", "crossbrowser": "Cross-browser", "visual": "Visual comparison",
+               "seccheck": "Security extras", "compliance": "Privacy and compliance"}
+API_CHECK = {"ok": "VALID", "refuse": "REFUSE", "safe": "SAFE", "noauth": "NOAUTH"}
 
 
 def _d(cid):
@@ -118,7 +125,8 @@ def test_map(cid):
     runs = _ai_run_files(cid)
     meta = aieval.golden_version(cdir, golden, save=False) if golden else {}
     extra = {"versions": bool((meta or {}).get("history")), "ai_schedule": bool(sched_mod.read(cdir, "ai_schedule").get("enabled")),
-             "schedule": bool(sched_mod.read(cdir).get("enabled")), "reviewed": any((r.get("human") or {}).get("verdict") for run in runs for r in run.get("rows", []))}
+             "schedule": bool(sched_mod.read(cdir).get("enabled")), "reviewed": any((r.get("human") or {}).get("verdict") for run in runs for r in run.get("rows", [])),
+             "manual_topics": [m.group(1) for c in manual_mod.load(cdir).get("own", []) for m in [IDEA_MODULE.match(c.get("module") or "")] if m]}
     have = testmap.coverage_keys(s["suite"], results, golden, runs, s, extra)
     out = testmap.build(u["flags"], have, _project(cid))
     out["at"] = int(time.time())
@@ -178,7 +186,10 @@ def think(cid, progress=lambda m: None):
     s = S.state(cid)
     progress("The AI is thinking of tests nobody listed yet")
     try:
-        found = testmap.ideas(brain, understand.brief_text(u), _pages_text(d), missing, [i.get("title", "") for i in s["suite"]], S.STEPS_HELP, IDEAS_MAX)
+        import suitebuild
+        eps = [(e.get("method", "GET"), e.get("path", "")) for e in d.get("endpoints", []) if e.get("path")]
+        found = testmap.ideas(brain, understand.brief_text(u), _pages_text(d), missing, [i.get("title", "") for i in s["suite"]], S.STEPS_HELP, IDEAS_MAX,
+                              endpoints=eps, checks=suitebuild.BUILTIN_WHAT)
     except core.JobStopped:
         raise
     except Exception as exc:                                              # noqa: BLE001
@@ -188,26 +199,96 @@ def think(cid, progress=lambda m: None):
     return add_ideas(cid, found, d)
 
 
+def _mark_test(body):
+    """A body that would save something carries ATLAS-TEST in its first text, so the record can be found and removed later."""
+    if not body or any("ATLAS-TEST" in str(v) for v in body.values()):
+        return body
+    k = next((k for k, v in body.items() if isinstance(v, str)), None)
+    return {**body, k: f"ATLAS-TEST {body[k]}"[:300]} if k else body
+
+
+def _api_body(x):
+    return _mark_test(x["body"]) if x["method"] != "GET" and x["expect"] == "ok" else x["body"]
+
+
+def _api_cases(found, start):
+    out = []
+    for n, x in enumerate(found, start):
+        m, p, ex = x["method"], x["path"], x["expect"]
+        body = _api_body(x)
+        signed = x["auth"] and ex != "noauth"
+        out.append({"id": f"IDEA-API-{n:03d}", "check": API_CHECK[ex], "title": x["title"], "expected": x["expected"] or {"ok": "it works (2xx)", "refuse": "refused politely (4xx)", "safe": "no crash (never 5xx)", "noauth": "refused without a login (401/403)"}[ex],
+                    "body": body, "auth": signed, "expect": ex, "symptom": "w_idea_ok", "method": m, "path": p, "endpoint": f"{m} {p}", "tab": "Ideas", "feature": x["title"][:80],
+                    "priority": x["priority"], "topic": x["topic"], "skip": "", "writes": m != "GET",
+                    "steps": ["Sign in." if signed else "Do not sign in.", f"Send {m} {p}" + (f" with {str(body)[:160]}" if body else "") + ".", (x["expected"] or "Check the answer.")[:200]]})
+    return out
+
+
 def add_ideas(cid, found, d=None):
+    """Put every idea where it can run: browser scenarios join the suite (not the same journey twice), a built-in check is switched on,
+    data-call tests go into one item IDEA-API, questions go to the golden dataset as drafts, the rest become manual test cases.
+    Topics the AI says cannot be tested are listed with the reason. Then the card says, per kind, what was added and what is still not covered."""
+    import suitebuild
     d = d or _d(cid) or {}
     s = S.state(cid)
     cdir = S.API.cdir(cid)
-    scen = [x for x in found if x["how"] == "scenario"]
-    n0 = sum(1 for i in s["suite"] if str(i["id"]).startswith("IDEA-"))
+    old_sigs = [gen_quality.signature(i["steps"]) for i in s["suite"] if i.get("type") == "flow" and i.get("steps")]
+    scen, same = [], []
+    for x in (x for x in found if x["how"] == "scenario"):
+        (same if any(gen_quality.similar(gen_quality.signature(x["steps"]), o) for o in old_sigs) else scen).append(x)
+    n0 = sum(1 for i in s["suite"] if str(i["id"]).startswith("IDEA-S"))
     brief = {"scenarios": [{"id": f"S{n0 + k + 1}", "title": x["title"], "promise": x["why"], "steps": x["steps"], "writes": x["writes"], "priority": x["priority"], "kind": x["kind"],
                             "area": "Ideas"} for k, x in enumerate(scen)]}
     items = S._items_from_brief(brief, "IDEA-", d) if scen else []
     have = {i["id"] for i in s["suite"]}
+    topic_of = {x["title"]: x["topic"] for x in scen}
     items = [i for i in items if i["id"] not in have]
-    for i, x in zip(items, scen):
-        i["topic"] = x["topic"]
+    for i in items:
+        i["topic"] = topic_of.get(i["title"], "NEW")
     s["suite"] += items
+    # built-in checks
+    on, already, need_login, cannot_on = [], [], [], []
+    for x in (x for x in found if x["how"] == "check"):
+        kind = x["check"]
+        if any(i.get("type") == kind for i in s["suite"]):
+            already.append(kind)
+            continue
+        it = suitebuild.builtin_item(cid, d, kind)
+        if not it:
+            (need_login if kind == "rolecheck" else cannot_on).append(kind)
+            continue
+        s["suite"].append({**it, "topic": x["topic"], "new": True})
+        on.append(it)
+    # data calls
+    api_x = [x for x in found if x["how"] == "api"]
+    api_item, api_new = next((i for i in s["suite"] if i["id"] == "IDEA-API"), None), []
+    if api_x:
+        seen = {(c["method"], c["path"], c["expect"], str(c.get("body"))) for c in (api_item or {}).get("own_cases", [])}
+        keep = []
+        for x in api_x:                                                  # never the same call twice, not even inside one answer
+            k = (x["method"], x["path"], x["expect"], str(_api_body(x)))
+            if k not in seen:
+                seen.add(k)
+                keep.append(x)
+        api_x = keep
+        api_new = _api_cases(api_x, len((api_item or {}).get("own_cases", [])) + 1)
+        if api_new and not api_item:
+            api_item = {"id": "IDEA-API", "type": "apiwrite", "title": "Data-call tests Atlas thought of", "area": "Ideas", "own_cases": [], "n": 0, "writes": False, "new": True,
+                        "promise": "every data call answers the way the test expects: works, refuses bad input politely, never crashes, needs a login"}
+            s["suite"].append(api_item)
+        if api_new:
+            api_item["own_cases"] += api_new
+            api_item["n"] = len(api_item["own_cases"])
+            api_item["writes"] = any(c["writes"] for c in api_item["own_cases"])
+    # questions for the site's AI
     q_added, m_added = 0, 0
     golden = aieval.golden_load(cdir)
     for x in [x for x in found if x["how"] == "question"]:
         try:
-            aieval.golden_add(golden, x["question"], x["expected"], "", "ai", category=x["category"] if x["category"] in aieval.CATEGORIES else "normal",
-                              priority={"P0": "Critical", "P1": "High", "P2": "Medium"}.get(x["priority"], "Low"), remarks=f"Idea for {x['topic']}: {x['why']}"[:300])
+            g = aieval.golden_add(golden, x["question"], x["expected"], "", "ai", category=x["category"] if x["category"] in aieval.CATEGORIES else "normal",
+                                  priority={"P0": "Critical", "P1": "High", "P2": "Medium"}.get(x["priority"], "Low"), remarks=f"Idea for {x['topic']}: {x['why']}"[:300])
+            if isinstance(g, dict):
+                g["topic"] = x["topic"]
             q_added += 1
         except Exception:                                                 # noqa: BLE001  (already in the dataset, or not valid)
             pass
@@ -219,18 +300,42 @@ def add_ideas(cid, found, d=None):
             md = manual_mod.load(cdir)
             for x in manual_rows:
                 try:
-                    manual_mod.add_own(md, {"title": x["title"], "steps": x["manual_steps"], "expected": x["why"], "priority": x["priority"], "module": f"Ideas ({x['topic']})"}, "Atlas")
+                    manual_mod.add_own(md, {"title": x["title"], "steps": x["manual_steps"], "expected": x["why"], "priority": x["priority"], "module": f"Ideas ({x['topic']})",
+                                            "preconditions": x.get("note") and f"Atlas could not run this by itself: {x['note']}"}, "Atlas")
                     m_added += 1
                 except ValueError:
                     pass
             manual_mod.save(cdir, md)
-    s["ideas"] = ([{"at": int(time.time()), **x} for x in found] + (s.get("ideas") or []))[:60]
+    cannot = [x for x in found if x["how"] == "cannot"]
+    s["ideas"] = ([{"at": int(time.time()), **x} for x in found if x["how"] != "cannot"] + (s.get("ideas") or []))[:60]
     S.save(cid)
-    S.audit(cid, "ideas_added", f"{len(items)} scenarios, {q_added} questions, {m_added} manual", "atlas")
-    lines = [f"• {x['title']}: {x['why']}" for x in found[:12]]
-    tail = [f"{len(items)} new scenario(s) added to the suite (named IDEA-…), not run yet." if items else "",
-            f"{q_added} question(s) added to the golden dataset as drafts: check and approve them in AI testing > Golden dataset." if q_added else "",
-            f"{m_added} test case(s) need a person; they are in Test cases > my own cases." if m_added else ""]
-    S.say(cid, f"I thought of {len(found)} more test(s) that were not in the suite.", "card", title="More tests", lines=lines + [t for t in tail if t],
-          **({"buttons": [S.btn("Run the new scenarios", "run_items", "pri", ids=[i["id"] for i in items])]} if items else {}))
-    return {"scenarios": [i["id"] for i in items], "questions": q_added, "manual": m_added}
+    S.audit(cid, "ideas_added", f"{len(items)} scenarios, {len(on)} checks, {len(api_new)} data calls, {q_added} questions, {m_added} manual", "atlas")
+    names = {r["id"]: r["name"] for r in testmap.TOPICS} if hasattr(testmap, "TOPICS") else {}
+    lines = []
+    if items or same:
+        lines.append(f"Browser scenarios: {len(items)} added (IDEA-…), not run yet" + (f"; {len(same)} left out because the suite already has the same journey" if same else "") + ".")
+    if on or already or need_login or cannot_on:
+        lines.append("Built-in checks: " + "; ".join(t for t in [
+            ("switched on: " + ", ".join(CHECK_NAMES[i["type"]] for i in on)) if on else "",
+            ("already in the suite: " + ", ".join(CHECK_NAMES[k] for k in dict.fromkeys(already))) if already else "",
+            "Roles needs a second login: add one in Credentials" if need_login else "",
+            ("could not be switched on, no page could be opened: " + ", ".join(CHECK_NAMES[k] for k in cannot_on)) if cannot_on else ""] if t) + ".")
+    if api_new:
+        w = sum(c["writes"] for c in api_new)
+        lines.append(f"Data-call tests: {len(api_new)} added in IDEA-API" + (f" ({w} save something, so Atlas asks before it runs them; test records are marked ATLAS-TEST)" if w else " (read-only)") + ".")
+    moved = [x for x in found if x["how"] == "manual" and x.get("note")]
+    if q_added:
+        lines.append(f"Questions for the site's AI: {q_added} added to the golden dataset as drafts; check and approve them in AI testing > Golden dataset.")
+    if m_added:
+        lines.append(f"By hand: {m_added} test case(s) for a person, in the Manual testing tab" + (f" ({len(moved)} of them because the test named a page part or data call the site does not have)" if moved else "") + ".")
+    for x in cannot[:6]:
+        lines.append(f"Cannot be tested from outside: {names.get(x['topic'], x['topic'])}: {x['why']}")
+    m2 = test_map(cid)
+    if m2:
+        still = [r for r in m2["rows"] if r["status"] == "missing"]
+        lines.append(f"Still not covered: {len(still)} kind(s) of testing" + (": " + ", ".join(r["name"] for r in still[:6]) + (" and more" if len(still) > 6 else "") if still else ". Every kind that applies now has a test.") + ".")
+    run_ids = [i["id"] for i in items] + [i["id"] for i in on] + (["IDEA-API"] if api_new else [])
+    added = len(items) + len(on) + len(api_new) + q_added + m_added
+    S.say(cid, f"I thought of {len(found) - len(cannot)} more test(s); {added} were added.", "card", title="More tests", lines=lines + [f"• {x['title']}: {x['why']}" for x in found if x["how"] != "cannot"][:10],
+          **({"buttons": [S.btn("Run the new tests", "run_items", "pri", ids=run_ids)]} if run_ids else {}))
+    return {"scenarios": [i["id"] for i in items], "checks": [i["id"] for i in on], "api": len(api_new), "questions": q_added, "manual": m_added, "cannot": len(cannot), "duplicates": len(same)}

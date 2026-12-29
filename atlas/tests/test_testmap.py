@@ -113,3 +113,49 @@ def test_understanding_card_is_plain_words(tmp_path, monkeypatch):
     text = " ".join(mapflow.card_lines(u))
     assert "Roles: Admin, Viewer" in text and "Read → Check (a person approves) → Publish" in text and "several AI agents" in text
     assert not any(w in text for w in ("rbac", "abac", "RAG", "flags"))
+
+
+def test_ideas_switch_on_checks_and_write_real_data_call_tests(tmp_path, monkeypatch):
+    """"Think of more tests" uses every way Atlas can test: built-in checks, data calls, scenarios, questions, by hand.
+    Nothing wrong gets in: a data call the pages never make, a DELETE, a check that does not exist and a journey the suite already has are kept out."""
+    _project(tmp_path, monkeypatch)
+    cid = tmp_path.name
+    d = json.loads((tmp_path / "discovery.json").read_text(encoding="utf-8"))
+    understand.save(tmp_path, understand.understand({"name": "Notes", "url": "https://notes.test"}, d, [], []))
+    s = studio.state(cid)
+    s["suite"].append({"id": "S1", "type": "flow", "title": "Open notes", "steps": [{"do": "goto", "value": "/notes"}, {"do": "click", "target": "New note"}]})
+    answer = {"ideas": [
+        {"topic": "W.2", "title": "Pages work for screen readers", "why": "blind users are locked out", "how": "check", "check": "pagecheck", "priority": "P1"},
+        {"topic": "W.14", "title": "A viewer cannot open admin pages", "why": "data leaks", "how": "check", "check": "rolecheck", "priority": "P0"},
+        {"topic": "W.34", "title": "Magic check", "why": "x", "how": "check", "check": "teleport", "manual_steps": ["Do it by hand"]},
+        {"topic": "W.18", "title": "Notes list refuses visitors", "why": "anyone reads notes", "how": "api", "method": "GET", "path": "/api/notes/", "body": {}, "auth": False, "expect": "noauth", "priority": "P0"},
+        {"topic": "W.33", "title": "Empty chat message is refused", "why": "the AI gets rubbish", "how": "api", "method": "POST", "path": "/api/chat", "body": {}, "auth": True, "expect": "refuse"},
+        {"topic": "W.33", "title": "Chat accepts a normal question", "why": "x", "how": "api", "method": "POST", "path": "/api/chat", "body": {"message": "hello"}, "expect": "ok"},
+        {"topic": "W.19", "title": "Made-up call", "why": "x", "how": "api", "method": "POST", "path": "/api/invoices/7", "body": {}, "expect": "refuse", "manual_steps": ["Try it"]},
+        {"topic": "W.19", "title": "Delete everything", "why": "x", "how": "api", "method": "DELETE", "path": "/api/notes", "body": {}, "expect": "ok", "manual_steps": ["No"]},
+        {"topic": "W.2", "title": "Open notes again", "why": "x", "how": "scenario", "steps": [{"do": "goto", "value": "/notes"}, {"do": "click", "target": "New note"}]}],
+        "cannot": [{"topic": "I.2", "why": "needs the files the AI was trained on"}]}
+    monkeypatch.setattr(brain, "available", lambda: True)
+    asked = {}
+    monkeypatch.setattr(brain, "ask_json", lambda prompt, system="", **k: asked.setdefault("p", prompt) and answer)
+    out = mapflow.think(cid)
+    assert "GET /api/notes" in asked["p"] and "pagecheck:" in asked["p"]                    # the AI is told the real data calls and the built-in checks
+    suite = {i["id"]: i for i in studio.state(cid)["suite"]}
+    assert out["checks"] == ["PAGE-quality"] and suite["PAGE-quality"]["topic"] == "W.2" and "ROLES-compare" not in suite
+    assert out["duplicates"] == 1 and out["scenarios"] == []                                 # the same journey is not added twice
+    api = suite["IDEA-API"]
+    assert out["api"] == 3 and api["type"] == "apiwrite" and api["writes"] is True
+    cases = studio._write_cases(cid, api)
+    assert [c["id"] for c in cases] == ["IDEA-API-001", "IDEA-API-002", "IDEA-API-003"]
+    assert cases[0]["auth"] is False and cases[0]["check"] == "NOAUTH" and cases[1]["expect"] == "refuse" and cases[1]["symptom"]
+    assert "ATLAS-TEST" in cases[2]["body"]["message"]                                      # a record that is really saved can be found and removed later
+    md = manual_mod.load(tmp_path)
+    assert {c["scenario"] for c in md["own"]} == {"Magic check", "Made-up call", "Delete everything"}
+    text = " ".join(studio.state(cid)["msgs"][-1]["lines"])
+    assert "Roles needs a second login" in text and "Cannot be tested from outside" in text and "Still not covered" in text
+    assert studio.state(cid)["msgs"][-1]["buttons"][0]["ids"] == ["PAGE-quality", "IDEA-API"]
+    rows = {r["id"]: r for r in mapflow.test_map(cid)["rows"]}
+    assert rows["W.33"]["status"] == "planned" and "written for this topic" in rows["W.33"]["detail"]
+    mapflow.add_ideas(cid, testmap.ideas(types.SimpleNamespace(ask_json=lambda *a, **k: answer), "", "", [], [], endpoints=[("GET", "/api/notes"), ("POST", "/api/chat")],
+                                         checks={"pagecheck": "x", "rolecheck": "y"}))
+    assert len(next(i for i in studio.state(cid)["suite"] if i["id"] == "IDEA-API")["own_cases"]) == 3    # asking again adds no copies

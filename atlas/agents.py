@@ -374,6 +374,14 @@ def _dxf():
     return f"0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{ents}0\nENDSEC\n0\nEOF\n".encode()
 
 
+SAMPLE_EXTS = ("dxf", "xlsx", "csv", "docx", "png", "jpg", "json", "txt", "md")
+
+
+def sample_ext(fmt):
+    """The file extension sample_file() gives a format (anything it does not know becomes a PDF)."""
+    return fmt if fmt in SAMPLE_EXTS else "pdf"
+
+
 def sample_file(fmt, label=""):
     """(filename, bytes, mime) for an auto-made smoke sample. Content follows the label (people, products, quantities, plain text, a picture)."""
     lbl = (label or "sample").strip()

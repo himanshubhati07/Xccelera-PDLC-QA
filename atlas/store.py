@@ -238,6 +238,20 @@ def runs(cdir, newest_first=False):
     return [json.loads(b) for (b,) in rows]
 
 
+def runs_newest(cdir, page=20):
+    """Runs newest first, read a page at a time, so a caller that only needs the latest ones can stop early."""
+    con = db(cdir)
+    at = 0
+    while True:
+        with _LOCK:
+            rows = con.execute("SELECT body FROM runs ORDER BY started DESC LIMIT ? OFFSET ?", (page, at)).fetchall()
+        for (b,) in rows:
+            yield json.loads(b)
+        if len(rows) < page:
+            return
+        at += page
+
+
 def runs_where_state(cdir, states):
     """Runs whose state is one of `states` (only those are parsed)."""
     return [r for r in runs(cdir) if r.get("state") in states]

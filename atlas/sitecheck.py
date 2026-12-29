@@ -77,9 +77,9 @@ MENU_JS = """() => {
 }"""
 
 
-def _card(key, path, detail, name="", table=None, feature="site health"):
+def _card(key, path, detail, name="", table=None, feature="site health", steps=None):
     klass, en, causes, owner, sev, exp = (table or CAUSES)[key]
-    steps = {"s_link": [f"Open {path}", "Click the link named in the detail", "See that the page does not open"],
+    steps = steps or {"s_link": [f"Open {path}", "Click the link named in the detail", "See that the page does not open"],
              "s_ext": [f"Open {path}", "Click the link named in the detail", "See that the other site does not answer"],
              "s_img": [f"Open {path}", "Scroll to the picture named in the detail", "See the broken picture"],
              "s_menu": [f"Open {path} on a phone-sized window (390 pixels wide)", "Look for the menu links", "No button shows them"]}.get(

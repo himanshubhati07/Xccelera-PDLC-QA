@@ -9,6 +9,7 @@ import time
 import aieval
 import agentrun
 import agents
+import explain
 import discover
 import flowrun
 
@@ -182,6 +183,87 @@ def approval_policy(cid):
     c = S.API.conn(cid) or {}
     marked = S._host(c.get("url", "")) in (c.get("safe_hosts") or [])
     return {"on": bool(c.get("auto_approve")), "test_site": marked, "active": bool(c.get("auto_approve")) and marked}
+
+
+TEXT_FORMATS = ("csv", "txt", "md", "json", "tsv")
+
+
+def broken_file(fmt, label, folder):
+    """A file with the right name but no usable content: empty for a text format, junk text for any other (a picture, a drawing, a spreadsheet, a PDF).
+    Returns (file name, what it is in plain words)."""
+    ext = agents.sample_ext(fmt) if fmt else "bin"
+    out = f"ATLAS-TEST-broken-{re.sub(r'[^A-Za-z0-9]+', '_', label)[:24].strip('_') or 'file'}.{ext}"
+    folder.mkdir(parents=True, exist_ok=True)
+    if ext in TEXT_FORMATS:
+        (folder / out).write_bytes(b"")
+        return out, f"an empty .{ext} file"
+    (folder / out).write_bytes(f"ATLAS-TEST broken file. This is not a real .{ext} file: Atlas checks that the product refuses it.\n".encode())
+    return out, f"a .{ext} file that holds only a line of text (not a real .{ext})"
+
+
+CAUGHT = ("agent_input_rejected", "agent_stage_failed", "agent_mismatch")
+
+
+def judge_fault(bt, asked):
+    """(status, summary) of a run that was given broken files. Caught at the first stage = passed; a later stage started or a person was asked to approve = failed."""
+    runs = bt.get("runs", [])
+    first = runs[0] if runs else {}
+    why = [f.get("detail") or f.get("title", "") for f in first.get("findings", []) if f.get("symptom") in CAUGHT]
+    notes = " ".join(bt.get("notes", []))
+    if asked:
+        why.append(f"the page warned before going on: “{asked[0][:160]}”")
+    if why:
+        return "passed", "the broken file was caught at the first stage: " + "; ".join(str(w) for w in why)[:300]
+    if len(runs) >= 2 or "human gate" in notes.lower():
+        return "failed", (f"the workflow took the broken file and went on to “{runs[1].get('label', 'the next stage')}”" if len(runs) >= 2
+                          else "the workflow took the broken file and went on until it asked a person to approve") + ": nothing said the file could not be read"
+    return "needs_review", "the first stage neither refused the broken file nor went on (" + (notes[:200] or "no message on the page") + "). A person should look at the page."
+
+
+def _exec_workflow_fault(cid, item, ctx, progress):
+    """Give the first stage broken files on a NEW test record of Atlas's own and check the product catches them instead of passing them on.
+    Never uses the tester's record or the one the normal workflow test uses; never approves anything."""
+    e, d = S._entry(cid, item["entry"])
+    if not e:
+        return {"status": "skipped", "summary": "the workflow page is gone - explore again"}
+    plan_inputs = agents.plan(e)["inputs"]
+    slots = [i for i in plan_inputs if i["kind"] == "file"]
+    if not slots:
+        return {"status": "skipped", "summary": "the first stage of this workflow takes no file, so there is no broken file to give it"}
+    noun = S.record_noun(e)
+    S.op_detail(cid, f"Creating a new test {noun} for the broken-file check (the normal workflow test keeps its own)")
+    target = S.create_test_record(cid, ctx, progress)
+    if not target:
+        return {"status": "blocked", "summary": f"could not be tested: Atlas could not make a new test {noun} (the reason is in the chat)"}
+    S.audit(cid, "workflow_fault_target", target, "atlas")
+    up = S.API.cdir(cid) / "uploads"
+    given, said = {"target": {"value": target}}, []
+    for sl in slots:
+        name, what = broken_file(sl.get("format") or "", sl["label"], up)
+        given[sl["name"]] = {"files": [name]}
+        said.append(f"{sl['label']}: {what}")
+    S.say(cid, f"Broken-file check on {target}: the first stage gets " + "; ".join(said) + ". A good product refuses them or says they cannot be read. Atlas presses no approval.", "text")
+    ins = S.API.resolve_inputs(ctx["c"], plan_inputs, given)
+    asked = []
+    had = getattr(progress, "ask", None)
+
+    def _ask(question, options):                                     # the page's own "use it anyway?" question: it noticed the bad file; Atlas never says yes
+        asked.append(str(question))
+        return None
+    progress.ask = _ask
+    try:
+        bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [], S.WORKFLOW_WAIT_S, S.API.usage_paths(d), True, progress, cid)
+    finally:
+        if had is not None:
+            progress.ask = had
+        elif hasattr(progress, "ask"):
+            delattr(progress, "ask")
+    status, summary = judge_fault(bt, asked)
+    cards = []
+    if status == "failed":
+        cards = [explain.explain({"symptom": "agent_bad_input_passed", "priority": "P1", "title": f"Broken file passed on: {e.get('label', '')[:60]}",
+                                  "detail": f"{'; '.join(said)}. {summary}", "tab": e.get("tab", ""), "feature": "workflow", "path": target}, base=ctx["c"]["url"])]
+    return {"status": status, "batch": bt.get("id"), "summary": f"Broken file at the first stage ({target}): {summary}", "cards": cards, "fault_target": target}
 
 
 def _exec_workflow(cid, item, ctx, progress):

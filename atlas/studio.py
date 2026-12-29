@@ -44,6 +44,7 @@ import core
 import store
 import store
 import discover
+import secext
 import docs as docs_mod
 import explain
 import impact
@@ -77,7 +78,7 @@ from aichecks import (  # noqa: E402,F401
 )
 from wfchecks import (  # noqa: E402,F401
     _remember_end_page, unique_names, record_noun, create_test_record, find_workflow_pages, approval_policy,
-    _exec_workflow,
+    _exec_workflow, _exec_workflow_fault,
 )
 from runner import (  # noqa: E402,F401
     parallel_workers, _Quiet, Helpers, _helper_items, _run_item_once, _run_item,
@@ -146,7 +147,7 @@ def transient_failure(item, res):
         if bad:
             return all(TRANSIENT.search(x.get("detail", "")) for x in bad)
         return bool(api5)
-    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck"):
+    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", *secext.TYPES):
         return bool(res.get("transient"))
     return bool(res.get("error") and TRANSIENT.search(res["error"]))
 
@@ -969,10 +970,12 @@ WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a
 MAX_AUTO_GATES = 6
 
 
-EXEC = {"loadcheck": _exec_loadcheck, "signupcheck": _exec_signupcheck, "api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "aiqual": _exec_aiqual, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "authcheck": _exec_authcheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow}
+EXEC = {"loadcheck": _exec_loadcheck, "signupcheck": _exec_signupcheck, "api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "aiqual": _exec_aiqual, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "authcheck": _exec_authcheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow, "wffault": _exec_workflow_fault}
 
 
 studio_ext.install(sys.modules[__name__])
+secext.install(sys.modules[__name__])
+SEC_ITEM, COMP_ITEM = secext.SEC_ITEM, secext.COMP_ITEM
 explorer_ext.install(sys.modules[__name__])
 
 
@@ -1121,7 +1124,7 @@ def structured(cid, with_api=True):
     return [manual_mod.overlay(r, d) for r in rows + manual_mod.own_rows(d)]
 
 
-API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual")
+API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual", "seccheck", "compliance")
 
 
 def _structured_raw(cid, with_api=True):
@@ -1149,6 +1152,8 @@ def _structured_raw(cid, with_api=True):
                                    "If there is a second step: an empty, a short and a non-numeric code, then up to 3 different wrong codes"],
                          "expected": "Every wrong password and wrong code is refused with a clear message, nothing crashes, and repeated guessing is slowed down or blocked", "priority": "P1",
                          "test_data": "a made-up address and made-up wrong values; the real account gets at most 1 wrong password and 3 wrong codes", "kind": "Security (login)", "new": False})
+        elif it["type"] in secext.TYPES and with_api:
+            rows.append(secext.case_row(cid, it))
         elif it["type"] == "loadcheck" and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "The tester allowed the load check (it makes the site slower while it runs)",
                          "steps": ["Open the site's pages and read-only calls with 1 person", "Then with half of the people at the same time", "Then with all of them (10 by default, 50 at most)"],
@@ -1171,8 +1176,8 @@ def _structured_raw(cid, with_api=True):
                              "test_data": "none", "kind": "Documented API", "new": True})
         elif it["type"] == "apiwrite" and with_api:
             for x in _write_cases(cid, it):
-                rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if x["check"] == "NOAUTH" else "Test account exists; test records allowed",
-                             "steps": x.get("steps") or [x.get("skip", "")], "expected": x.get("expected") or x.get("skip", ""), "priority": x["priority"], "test_data": "ATLAS-TEST values", "kind": "API create/update", "new": bool(it.get("new"))})
+                rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if not x.get("auth", True) else "Test account exists; test records allowed",
+                             "steps": x.get("steps") or [x.get("skip", "")], "expected": x.get("expected") or x.get("skip", ""), "priority": x["priority"], "test_data": "ATLAS-TEST values", "kind": "API idea" if it.get("own_cases") else "API create/update", "new": bool(it.get("new"))})
         else:
             if it["type"] == "explore":
                 rows.append({"id": it["id"], "item": it["id"], "module": it["area"], "scenario": it["title"], "preconditions": "Somebody is there to answer questions", "steps": [f"Open {it['start']}", f"The explorer agent works on: {it['goal']}"],
@@ -1181,7 +1186,7 @@ def _structured_raw(cid, with_api=True):
             if it["type"] in studio_ext.TYPES:
                 rows.append(studio_ext.case_row(cid, it))
                 continue
-            rows.append({"id": it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": "Approval to run agent tests" if it["type"] in ("agent", "workflow") else "",
+            rows.append({"id": it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": "Approval to run agent tests" if it["type"] in ("agent", "workflow", "wffault") else "",
                          "steps": ["Send the prepared prompts / run the stages and watch the answers"], "expected": "No errors, sensible answers, tokens counted", "priority": "P1",
                          "test_data": "sample files / prompts made by Atlas", "kind": "Agent test", "new": bool(it.get("new"))})
     return rows

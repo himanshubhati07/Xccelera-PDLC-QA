@@ -303,7 +303,12 @@ def save(folder, u):
 
 
 def load(folder):
-    return load_json(folder / "understanding.json", None)
+    """The saved understanding, with the names of what exploring saw as they are called today (a file saved earlier may carry an older name)."""
+    u = load_json(folder / "understanding.json", None)
+    for k, sig in ((u or {}).get("signals") or {}).items():
+        if k in SIGNALS and isinstance(sig, dict):
+            sig["label"] = SIGNALS[k][0]
+    return u
 
 
 def brief_text(u):

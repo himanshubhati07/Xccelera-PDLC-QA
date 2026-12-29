@@ -48,6 +48,10 @@ def main(argv=None):
             print(f"passed {r['passed']}, failed {r['failed']}, blocked {r['blocked']}, open bugs {r['open_bugs']}")
             for b in r["critical_high_bugs"]:
                 print(f"  {b['id']} [{b['severity']}] {b['title']}")
+            if r.get("ai_gate"):
+                print("AI pass rules " + ("met" if r["ai_gate"].get("ok") else "NOT met") + ":")
+                for ln in r["ai_gate"].get("lines", []):
+                    print("  " + ln)
             return r["exit"]
         time.sleep(15)
     print("timed out waiting for the run")

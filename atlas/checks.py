@@ -38,10 +38,12 @@ def ci_status(cid):
     open_bugs = [b for b in S.bugs_of(cid) if S.bug_open(b)]
     bad_bugs = [b for b in open_bugs if b["severity"] in ("Critical", "High") and b.get("confidence") != "unverified"]
     running = S.live(cid) or S.unattended(cid)
-    return {"state": "running" if running else ("idle" if last else "never run"), "run": (last or {}).get("id"), "started": (last or {}).get("started"),
+    gold = next((r for r in S.ai_runs(cid) if r.get("kind") == "golden"), None)
+    gate = (S.ai_run_get(cid, gold["id"]) or {}).get("gate") if gold else None
+    return {"state": "running" if running else ("idle" if last else "never run"), "run": (last or {}).get("id"), "started": (last or {}).get("started"), "ai_gate": gate,
             "passed": n("passed"), "failed": n("failed"), "blocked": n("blocked"), "skipped": n("skipped"), "unverified": n("unverified"),
             "open_bugs": len(open_bugs), "critical_high_bugs": [{"id": b["id"], "severity": b["severity"], "title": b["title"]} for b in bad_bugs],
-            "exit": 0 if not running and last and not n("failed") and not bad_bugs else 1}
+            "exit": 0 if not running and last and not n("failed") and not bad_bugs and (not gate or gate.get("ok")) else 1}
 
 
 def unattended(cid):
@@ -392,6 +394,8 @@ def _write_cases(cid, item):
     d = S.load_json(S.API.cdir(cid) / "discovery.json", None)
     if not d:
         return []
+    if item.get("own_cases"):                                            # data-call tests Atlas thought of ("Think of more tests"): each one is written out already
+        return [{**x, "open_site": bool(d.get("public_area"))} for x in item["own_cases"] if not (d.get("public") and x["check"] == "NOAUTH")]
     tabs = S.tabs_of(cid, d)
     want = set(item.get("endpoints", []))
     docs = [apidoc.as_write_endpoint(e) for e in item.get("doc_endpoints", [])]
@@ -491,7 +495,7 @@ def tags_of(item, ctx):
         t.append("smoke")
     if iid in ctx["recheck"]:
         t.append("sanity")
-    if item["type"] in ("workflow", "agent", "rolecheck", "apiwrite"):
+    if item["type"] in ("workflow", "wffault", "agent", "rolecheck", "apiwrite"):
         t.append("integration")
     elif item["type"] == "flow":
         paths = {str(x.get("value") or x.get("target") or "") for x in item.get("steps", []) if x.get("do") in ("goto", "expect_url")}

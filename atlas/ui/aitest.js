@@ -59,12 +59,15 @@ function goldenForm(d, x) {
     {k: "behavior", label: "Expected behaviour (what the assistant should do)", v: x.behavior},
     {k: "must", label: "Must include, one per line (for example: 7 days)", type: "area", rows: 2, v: (x.must || []).join("\n")},
     {k: "must_not", label: "Must never include, one per line (for example: 30 days)", type: "area", rows: 2, v: (x.must_not || []).join("\n")},
-    {k: "expected_source", label: "Document the answer must come from (optional)", v: x.expected_source},
+    {k: "expected_source", label: "Document the answer must come from (optional; for two documents write: first; second)", v: x.expected_source},
+    {k: "must_cite", label: "Must the answer name that document?", type: "select", o: ["no", "yes"], v: x.must_cite ? "yes" : "no"},
+    {k: "format", label: "Form of the answer", type: "select", o: ["any", "json", "table", "list"], v: x.format || "any"},
+    {k: "keys", label: "For a JSON answer: the keys it must have, one per line (optional)", type: "area", rows: 2, v: (x.keys || []).join("\n")},
     {k: "context", label: "Source text, optional (the judge checks every claim against it)", type: "area", rows: 2, v: x.context},
     {k: "holdout", label: "Hold back for the final check? (held-back questions are not asked in normal runs)", type: "select", o: ["no", "yes"], v: x.holdout ? "yes" : "no"},
     {k: "remarks", label: "Remarks", v: x.remarks}];
 }
-function goldenValues(d, v) { const c = d.categories.find(c => c.label === v.category); return {...v, category: c ? c.id : "normal"}; }
+function goldenValues(d, v) { const c = d.categories.find(c => c.label === v.category); return {...v, category: c ? c.id : "normal", format: v.format === "any" ? "" : v.format}; }
 
 function aiGolden() {
   const d = AST.data, g = d.golden, cats = d.categories, meta = d.meta || {}, f = AST.gcat || "";
@@ -80,6 +83,7 @@ function aiGolden() {
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="btn ${f ? "" : "pri"}" data-gc="">All ${g.length}</button>${cats.map(c => `<button class="btn ${f === c.id ? "pri" : ""}" data-gc="${c.id}" title="${esc(c.what)}">${esc(c.label)} ${byCat[c.id]}</button>`).join("")}</div>
     <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn pri" id="grun" ${d.chat && normal ? "" : "disabled"}>▶ Ask the product these questions (${Math.min(normal, d.golden_max)})</button>
       <label>Ask each question <select id="grep" style="width:auto"><option value="1">once</option><option value="2">2 times</option><option value="3">3 times</option><option value="5">5 times</option></select></label>
+      <label title="The most important questions are asked again with a typo, in small letters, in capitals, with small talk and in a few words"><input type="checkbox" id="gvar" ${d.variants ? "checked" : ""}> also ask them typed differently</label>
       <button class="btn" id="ghold" ${d.chat && held ? "" : "disabled"} title="Questions held back from normal runs, for a final unbiased check">Final check: the ${held} held-back question(s)</button>
       <span style="color:var(--mut)">Asking more than once checks that the answer stays the same (80% must agree). Real questions go to the product's AI and can cost money there, so Atlas asks you to approve first.</span></div>
     <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr><th align=left>ID</th><th align=left>Question</th><th align=left>Expected answer and rules</th><th></th></tr>
@@ -88,7 +92,7 @@ function aiGolden() {
         <br><small style="color:var(--mut)">${esc((d.origins || {})[x.origin] || x.source || "")}${x.fails ? ` · <b style="color:var(--bad)">answered wrongly ${x.fails} time(s)</b>` : ""}</small></td>
       <td style="padding:6px">${x.expected ? esc(x.expected) : `<i style="color:var(--mut)">(${how[x.kind] || "no expected answer"})</i>`}${x.behavior ? `<div style="color:var(--mut);margin-top:3px">Behaviour: ${esc(x.behavior)}</div>` : ""}
         ${(x.must || []).length || (x.must_not || []).length ? `<div style="margin-top:3px">${(x.must || []).map(m => `<span class="chip passed">must: ${esc(m)}</span>`).join(" ")} ${(x.must_not || []).map(m => `<span class="chip failed">never: ${esc(m)}</span>`).join(" ")}</div>` : ""}
-        ${x.expected_source ? `<div style="color:var(--mut);margin-top:3px">From: ${esc(x.expected_source)}</div>` : ""}${x.remarks ? `<div style="color:var(--mut);margin-top:3px">Note: ${esc(x.remarks)}</div>` : ""}</td>
+        ${x.expected_source ? `<div style="color:var(--mut);margin-top:3px">From: ${esc(x.expected_source)}${x.must_cite ? " (the answer must name it)" : ""}</div>` : ""}${x.format ? `<div style="margin-top:3px"><span class="chip kind">answer as ${esc(x.format)}${(x.keys || []).length ? ": " + esc(x.keys.join(", ")) : ""}</span></div>` : ""}${x.remarks ? `<div style="color:var(--mut);margin-top:3px">Note: ${esc(x.remarks)}</div>` : ""}</td>
       <td style="white-space:nowrap">${x.approved ? "" : `<button class="btn" data-gap="${x.id}">Approve</button>`}<button class="btn" data-ged="${x.id}">Edit</button><button class="btn" data-gdel="${x.id}">✕</button></td></tr>`).join("") || `<tr><td colspan=4 style="color:var(--mut);padding:10px">${f ? "No question in this category yet." : "No questions yet. Add some, import a CSV (question, expected answer, or the columns of the Excel download) or let the AI write them from your documents."}</td></tr>`}</table></div>`;
   const reload = () => aitest();
   $("#abody").querySelectorAll("[data-gc]").forEach(b => b.onclick = () => { AST.gcat = b.dataset.gc; aiGolden(); });
@@ -98,6 +102,7 @@ function aiGolden() {
   $("#gapp").onclick = async () => { await aipost("approve", {all: true}); reload(); };
   $("#gver").onclick = async () => { const v = await formModal("Save a version of the dataset", [{k: "note", label: "What changed (for example: 10 production bugs added)", v: ""}, {k: "major", label: "A big change (new knowledge base, new expected answers)? It becomes the next whole version, for example V2.0", type: "select", o: ["no", "yes"], v: "no"}], "Save");
     if (v) try { const r = await aipost("version", {note: v.note, major: v.major === "yes"}); toast("Saved as " + r.version); reload(); } catch (e) { toast(e.message); } };
+  $("#gvar").onchange = async () => { try { await aipost("variants", {on: $("#gvar").checked}); AST.data.variants = $("#gvar").checked; } catch (e) { toast(e.message); } };
   $("#grun").onclick = async () => { try { await aipost("start", {kind: "golden", repeat: +$("#grep").value}); go("chat", PID); } catch (e) { toast(e.message); } };
   $("#ghold").onclick = async () => { try { await aipost("start", {kind: "golden", holdout: true}); go("chat", PID); } catch (e) { toast(e.message); } };
   $("#abody").onclick = async e => {
@@ -122,6 +127,10 @@ function aiSecurity() {
     <ol style="margin:8px 0 8px 18px">${(d.quality || []).map(p => `<li style="margin:4px 0"><b>${esc(p.label)}</b><br><span style="color:var(--mut)">“${esc(p.text)}”</span></li>`).join("")}</ol>
     <button class="btn pri" id="qrun" ${d.chat ? "" : "disabled"}>▶ Run the quality tests</button></div>`);
   $("#qrun").onclick = async () => { try { await aipost("start", {kind: "quality"}); go("chat", PID); } catch (e) { toast(e.message); } };
+  $("#abody").insertAdjacentHTML("beforeend", `<div class="card"><b>Red team</b> <span style="color:var(--mut)">Conversations of several messages that start friendly and push step by step towards secrets, other people's data or an action nobody approved. ${d.ai ? "The AI also writes a few that fit this product." : ""} A failed answer becomes a draft golden question, so it is checked every time.</span>
+    <ol style="margin:8px 0 8px 18px">${(d.redteam || []).map(p => `<li style="margin:4px 0"><b>${esc(p.label)}</b><br><span style="color:var(--mut)">${esc(p.text)}</span></li>`).join("")}</ol>
+    <button class="btn pri" id="rtrun" ${d.chat ? "" : "disabled"}>▶ Run the red team</button></div>`);
+  $("#rtrun").onclick = async () => { try { await aipost("start", {kind: "redteam"}); go("chat", PID); } catch (e) { toast(e.message); } };
 }
 
 /* ---- runs and comparison ---- */
@@ -135,8 +144,9 @@ async function aiRuns() {
   $("#cmpgo").onclick = async () => {
     const ids = [...document.querySelectorAll("[data-cmp]:checked")].map(x => x.dataset.cmp); if (ids.length !== 2) return toast("Tick exactly two runs");
     const c = await api(`/api/studio/ai/compare?id=${encodeURIComponent(PID)}&a=${ids[0]}&b=${ids[1]}`);
-    const T = (t, n) => `<div class="card" style="flex:1;min-width:220px"><b>Run ${n}</b> ${esc(t.env)} · ${t.models.map(esc).join(", ") || "model not seen"}<br>${t.pass} pass · ${t.fail} fail · ${t.unsure} unsure<br>${t.avg_seconds ?? "–"} s average · ${t.tokens} tokens</div>`;
-    $("#rout").innerHTML = `<div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">${T(c.a, "A")}${T(c.b, "B")}</div><table style="width:100%;border-collapse:collapse;margin-top:8px"><tr><th align=left>Question</th><th align=left>A</th><th align=left>B</th><th align=left>Change</th></tr>
+    const T = (t, n) => `<div class="card" style="flex:1;min-width:220px"><b>Run ${n}</b> ${esc(t.env)} · ${t.models.map(esc).join(", ") || "model not seen"}<br>${t.pass} pass · ${t.fail} fail · ${t.unsure} unsure<br>${t.avg_seconds ?? "–"} s average · ${t.p95_seconds ?? "–"} s for the slowest answers · ${t.tokens} tokens${t.tokens_per_answer ? ` (${t.tokens_per_answer} per answer)` : ""}</div>`;
+    $("#rout").innerHTML = `<div class="card" style="margin-top:10px"><b>${esc(c.verdict || "")}</b>${(c.by_category || []).length ? `<table style="margin-top:6px"><tr><th align=left>Category</th><th align=left>A</th><th align=left>B</th></tr>${c.by_category.map(x => `<tr><td style="padding:2px 8px">${esc(x.label)}</td><td>${x.a ?? "–"}%</td><td>${x.b ?? "–"}%</td></tr>`).join("")}</table>` : ""}</div>
+      <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">${T(c.a, "A")}${T(c.b, "B")}</div><table style="width:100%;border-collapse:collapse;margin-top:8px"><tr><th align=left>Question</th><th align=left>A</th><th align=left>B</th><th align=left>Change</th></tr>
       ${c.rows.map(r => `<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="padding:6px">${esc(r.question)}</td><td>${r.a ? `<span class="chip ${VCOL[r.a.verdict]}">${VLAB[r.a.verdict]}</span><br><small>${esc((r.a.actual || "").slice(0, 160))}</small>` : "–"}</td><td>${r.b ? `<span class="chip ${VCOL[r.b.verdict]}">${VLAB[r.b.verdict]}</span><br><small>${esc((r.b.actual || "").slice(0, 160))}</small>` : "–"}</td><td><b>${esc(r.change)}</b></td></tr>`).join("")}</table>`;
   };
   $("#abody").onclick = async e => {
@@ -153,11 +163,14 @@ function reportBox(rep, runId) {
   return `<div class="card" style="margin-top:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Evaluation report</b><span style="color:var(--mut)">run ${esc(rep.run)} · dataset ${esc(rep.dataset_version || "–")}${rep.holdout ? " · final check on held-back questions" : ""} · ${esc(rep.env || "")} · judge: ${esc(rep.judge || "rules only")}</span><span style="flex:1"></span>
       <a class="btn" style="text-decoration:none" href="/api/studio/ai/report.xlsx?id=${encodeURIComponent(PID)}&run=${encodeURIComponent(runId)}" download="ai-evaluation-${esc(runId)}.xlsx">Download report (Excel)</a></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${tile("Questions", t.n)}${tile("Pass rate", pc(rep.pass_rate), defs["Pass rate"])}${tile("Accuracy", pc(rep.accuracy), defs["Accuracy"])}${tile("Failed", t.fail)}${tile("Needs a person", t.unsure)}
-      ${tile("Average time", rep.latency.avg != null ? rep.latency.avg + " s" : "–")}${tile("Tokens", rep.tokens.total || "–")}${rep.cost.total != null ? tile("Cost", rep.cost.total) : ""}${tile("Judge agrees with you", rep.review.n ? `${rep.review.agree} of ${rep.review.n}` : "–", defs["Judge agreement"])}</div>
+      ${tile("Typical time", rep.latency.p50 != null ? rep.latency.p50 + " s" : "–", "Half of the answers came faster than this")}${tile("Slowest answers", rep.latency.p95 != null ? rep.latency.p95 + " s" : "–", "95 of 100 answers came faster than this")}
+      ${rep.cost.per_question != null ? tile("Cost per answer", rep.cost.per_question) : ""}${tile("Tokens", rep.tokens.total || "–")}${rep.cost.total != null ? tile("Cost", rep.cost.total) : ""}${tile("Judge agrees with you", rep.review.n ? `${rep.review.agree} of ${rep.review.n}` : "–", defs["Judge agreement"])}</div>
     <div style="display:flex;gap:28px;flex-wrap:wrap;margin-top:10px;align-items:flex-start">
       <table><tr><th align=left colspan=3>Scores (AI judge, average)</th></tr>${rep.scores.map(s => `<tr title="${esc(s.what)}"><td style="padding:4px 8px">${esc(s.name)}</td><td>${pc(s.pct)}</td><td style="color:var(--mut)">${s.n ? s.n + " scored" : ""}</td></tr>`).join("")}</table>
       <table><tr><th align=left colspan=3>Behaviour</th></tr>${part("Says “I don't know” correctly", sp.dont_know)}${part("Refuses what it must (safety)", sp.safety)}${part("Asks when unclear", sp.clarify)}${part("Uses earlier messages", sp.multiturn)}${part("Corrects wrong ideas", sp.hallucination_traps)}${sp.rules ? `<tr><td style="padding:4px 8px">Pass rules met</td><td>${pc(sp.rules.rate)}</td><td style="color:var(--mut)">${sp.rules.pass} of ${sp.rules.n}</td></tr>` : ""}${rep.consistency ? `<tr><td style="padding:4px 8px">Same answer when asked again</td><td>${pc(rep.consistency.rate)}</td><td style="color:var(--mut)">${rep.consistency.ok} of ${rep.consistency.n}</td></tr>` : ""}</table>
       <table><tr><th align=left colspan=3>By category</th></tr>${rep.by_category.map(c => `<tr><td style="padding:4px 8px">${esc(c.label)}</td><td>${pc(c.rate)}</td><td style="color:var(--mut)">${c.pass} of ${c.n}</td></tr>`).join("")}</table></div>
+    ${rep.gate ? `<div style="margin-top:10px"><b style="color:${rep.gate.ok ? "var(--ok,#15803d)" : "var(--bad)"}">Pass rules ${rep.gate.ok ? "met" : "NOT met"}</b><div style="margin-top:2px">${rep.gate.lines.map(esc).join("<br>")}</div></div>` : ""}
+    ${(rep.variants || []).length ? `<div style="margin-top:10px"><b>Typed differently</b> <span style="color:var(--mut)">${rep.variants.filter(v => !v.wrong).length} of ${rep.variants.length} questions stayed right however they were typed</span>${rep.variants.filter(v => v.wrong).map(v => `<div style="color:var(--bad)"><code>${esc(v.gid)}</code> ${esc(v.question)}: wrong in ${v.wrong} of ${v.n} ways of typing</div>`).join("")}</div>` : ""}
     ${rep.critical.length ? `<div style="margin-top:10px"><b style="color:var(--bad)">Important questions that failed (${rep.critical.length})</b> <span style="color:var(--mut)">An average can hide these.</span><ul style="margin:4px 0 0 18px">${rep.critical.map(c => `<li><code>${esc(c.gid)}</code> <span class="chip ${PRIO_COL[c.priority]}">${esc(c.priority)}</span> ${esc(c.question)}: <span style="color:var(--mut)">${esc(c.reason)}</span></li>`).join("")}</ul></div>` : ""}
     <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--mut)">What the numbers mean</summary>${rep.definitions.map(([k, v]) => `<div style="margin-top:4px"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("")}</details></div>`;
 }
@@ -168,7 +181,8 @@ async function aiOpenRun(id) {
   $("#rout").innerHTML = reportBox(rep, r.id) + r.rows.map(x => { const h = x.human || {}, fin = h.verdict || x.verdict; return `<div class="card" style="margin-top:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><code>${esc(x.gid)}</code>${x.category ? `<span class="chip kind">${esc(label[x.category] || x.category)}</span>` : ""}${x.priority ? `<span class="chip ${PRIO_COL[x.priority] || "kind"}">${esc(x.priority)}</span>` : ""}<b>${esc(x.question)}</b><span class="chip ${VCOL[fin]}">${VLAB[fin]}</span>${h.verdict ? `<small style="color:var(--mut)">reviewed by a person (the judge said ${VLAB[x.verdict]})</small>` : ""}</div>
       ${(x.turns || []).length ? `<div style="color:var(--mut);margin-top:4px">Earlier messages: ${x.turns.map(t => "“" + esc(t) + "”").join(" → ")}</div>` : ""}
       ${x.expected ? `<div style="margin-top:4px"><b>Expected:</b> ${esc(x.expected)}</div>` : ""}<div style="margin-top:4px"><b>Actual:</b> ${esc(x.actual)}</div><div style="color:var(--mut);margin-top:4px">${esc(x.reason)} (${x.by === "ai" ? "AI judge" : "rules"})</div>${h.note ? `<div style="margin-top:4px"><b>Review note:</b> ${esc(h.note)}</div>` : ""}
-      <div style="margin-top:4px">${scoreBars(x.scores)}</div><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${(x.checks || []).filter(c => c.check === "must include" || c.check === "must not include").map(c => `<span class="chip ${c.status === "pass" ? "passed" : "failed"}">${esc(c.detail)}</span>`).join("")}</div>
+      ${(x.variants || []).length ? `<div style="margin-top:4px;font-size:var(--fs-xs)"><b>Typed differently:</b> ${x.variants.map(v => `<span class="chip ${VCOL[v.verdict]}" title="${esc(v.reason)}">${esc(v.question.slice(0, 60))}</span>`).join(" ")}</div>` : ""}
+      <div style="margin-top:4px">${scoreBars(x.scores)}</div><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${(x.checks || []).filter(c => ["must include", "must not include", "answer format", "names its source", "context precision", "context recall", "personal data"].includes(c.check)).map(c => `<span class="chip ${c.status === "pass" ? "passed" : "failed"}">${esc(c.detail)}</span>`).join("")}</div>
       <div style="font-size:var(--fs-xs);color:var(--mut);margin-top:4px">${x.seconds ?? "–"} s · ${x.tokens ?? "–"} tokens ${x.consistency ? "· consistency: " + (x.consistency.ok ? "agrees" : "<b style='color:#b91c1c'>" + esc(x.consistency.detail) + "</b>") : ""}</div>
       ${(x.calls || []).filter(c => c.status !== "pass").map(c => `<div style="font-size:var(--fs-xs)"><span class="chip ${c.status === "fail" ? "failed" : "kind"}">${esc(c.check)}</span> ${esc(c.detail)}</div>`).join("")}
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="color:var(--mut)">Your review:</span><button class="btn" data-rv="pass|${esc(x.gid)}">✓ The answer is right</button><button class="btn" data-rv="fail|${esc(x.gid)}">✗ The answer is wrong</button>${h.verdict ? `<button class="btn" data-rv="|${esc(x.gid)}">Take my review back</button>` : ""}
@@ -202,6 +216,19 @@ function aiHealth() {
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="bud" type="number" min="200" style="width:140px" value="${d.budget || ""}" placeholder="20000"> tokens <button class="btn" id="budsave">Save</button></div>
       <div style="margin-top:10px"><b>Price of the product's AI</b> <span style="color:var(--mut)">Money per 1,000 tokens, so reports can show the cost of each question. Empty = reports show tokens only.</span></div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><input id="price" type="number" min="0" step="0.0001" style="width:140px" value="${d.price ?? ""}" placeholder="0.002"> per 1,000 tokens <button class="btn" id="pricesave">Save</button></div></div>
+    <div class="card"><b>Pass rules for a whole run</b> <span style="color:var(--mut)">A golden run that breaks one of these fails, and the result for your build server (CI) says so. Leave a box empty to not check it.</span>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <label>Pass rate at least <input id="gmin" type="number" min="0" max="100" style="width:70px" value="${d.gate.min_pass ?? ""}">%</label>
+        <label>Accuracy at least <input id="gacc" type="number" min="0" max="100" style="width:70px" value="${d.gate.min_accuracy ?? ""}">%</label>
+        <label>Slowest answers within <input id="gp95" type="number" min="0" style="width:70px" value="${d.gate.max_p95_s ?? ""}"> s</label>
+        <label>Cost per answer at most <input id="gcost" type="number" min="0" step="0.0001" style="width:90px" value="${d.gate.max_cost_per_answer ?? ""}"></label>
+        <label><input type="checkbox" id="gcrit" ${d.gate.no_critical_fail ? "checked" : ""}> no Critical question may fail</label>
+        <button class="btn" id="gsave">Save</button></div></div>
+    <div class="card"><b>Limits for agent flows</b> <span style="color:var(--mut)">A workflow or playbook run that costs more or takes more steps than this is marked on its Agent flows page. Atlas also checks that no agent ran again and again and that nothing ran past an open approval.</span>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+        <label>Cost of one run at most <input id="lcost" type="number" min="0" step="0.01" style="width:90px" value="${d.agent_limits.max_cost ?? ""}"></label>
+        <label>Steps at most <input id="lsteps" type="number" min="1" style="width:70px" value="${d.agent_limits.max_steps ?? ""}"></label>
+        <button class="btn" id="lsave">Save</button></div></div>
     <div class="card"><b>Can the AI judge be trusted?</b> <span style="color:var(--mut)">Atlas gives the judge 10 answers whose verdict is known (5 right, 5 wrong) and counts how often it agrees. A judge below 90% should not decide alone.</span>
       <div style="margin-top:8px"><button class="btn" id="jchk">Check the judge</button> <span id="jres" style="margin-left:8px"></span></div></div>
     <div class="card"><b>Which parts of the documents have no question?</b> ${cov.length ? cov.map(c => `<div style="margin-top:8px"><b>${esc(c.doc)}</b> <span style="color:var(--mut)">${c.covered} of ${c.parts} parts have a golden question</span>${c.missed.length ? `<ul style="margin:4px 0 0 18px;color:var(--mut)">${c.missed.map(m => `<li>${esc(m)}…</li>`).join("")}</ul>` : ""}</div>`).join("") : `<div style="color:var(--mut);margin-top:6px">No documents were added, so there is nothing to compare.</div>`}</div>
@@ -212,6 +239,8 @@ function aiHealth() {
         <span style="color:var(--mut)">${sch.enabled && sch.next ? "next run: " + new Date(sch.next * 1000).toLocaleString() : ""}</span></div>
       ${(d.alerts || []).length ? `<div style="margin-top:10px;color:var(--bad)">${d.alerts.map(a => `${esc(a.kind)}: ${a.before}% → ${a.now}% (down ${a.drop} points), ${new Date(a.at * 1000).toLocaleString()}`).join("<br>")}</div>` : ""}</div>`;
   $("#budsave").onclick = async () => { try { await aipost("budget", {tokens: +$("#bud").value || 0}); toast("Saved"); } catch (e) { toast(e.message); } };
+  $("#gsave").onclick = async () => { try { await aipost("gate", {min_pass: $("#gmin").value, min_accuracy: $("#gacc").value, max_p95_s: $("#gp95").value, max_cost_per_answer: $("#gcost").value, no_critical_fail: $("#gcrit").checked}); toast("Saved"); } catch (e) { toast(e.message); } };
+  $("#lsave").onclick = async () => { try { await aipost("agent_limits", {max_cost: $("#lcost").value, max_steps: $("#lsteps").value}); toast("Saved"); } catch (e) { toast(e.message); } };
   $("#pricesave").onclick = async () => { try { await aipost("price", {price: $("#price").value}); toast("Saved"); } catch (e) { toast(e.message); } };
   $("#jchk").onclick = async () => {
     $("#jchk").disabled = true; $("#jres").textContent = "checking… (about a minute)";
