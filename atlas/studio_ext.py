@@ -7,10 +7,12 @@ import concurrent.futures
 import json
 import os
 import re
+import time
 import urllib.parse
 
 import brain
 import discover
+import flowtrace
 import playbooks as pb_mod
 import rbac
 import vault
@@ -236,10 +238,7 @@ def refresh(cid, progress):
         S.say(cid, "I have not explored this site yet. Build the suite first.", "text", buttons=[S.btn("Build my test suite", "build", "pri")])
         return []
     c = S.API.conn(cid)
-    email, pw = S.API.creds(c)
-    if not (email and pw):
-        S.need_access(cid, password_only=True)
-        raise RuntimeError("the login is needed first - fill the form in the chat")
+    email, pw = S.login_or_ask(cid, c)
     items, said = suite_items(cid, {"c": c, "d": d, "email": email, "pw": pw}, progress)
     s = S.state(cid)
     s["suite"] = [i for i in s["suite"] if i["type"] not in TYPES] + items
@@ -489,7 +488,15 @@ def _exec_playbook(cid, item, ctx, progress):
     if extra:
         body, _ = pb_mod.start_body(m["start"], pb, request, inputs, extra)
     S.op_detail(cid, f"Running “{pb['name']}”: I follow every agent, answer questions and stop at approvals")
-    rec = pb_mod.execute(http, m, pb, path, body, _hooks(cid, ctx, item, pb, request, http), progress, BUDGET, MAX_MIN * 60, POLL_S)
+    try:                                                                  # the agent flow is drawn alongside; a problem drawing it never stops the test
+        live = flowtrace.Live(S.API.cdir(cid), flowtrace.from_playbook(cid, item.get("id", ""), pb, {"steps": [], "started": time.time()}, ctx.get("run", "")))
+    except Exception as exc:                                              # noqa: BLE001
+        S.log_problem(cid, "starting the agent flow of the playbook run", exc)
+        live = None
+    hooks = _hooks(cid, ctx, item, pb, request, http)
+    if live:
+        hooks["tick"] = lambda r: live.replace(flowtrace.from_playbook(cid, item.get("id", ""), pb, r, ctx.get("run", "")))
+    rec = pb_mod.execute(http, m, pb, path, body, hooks, progress, BUDGET, MAX_MIN * 60, POLL_S)
     rec["body"] = _hide(rec["body"])
     if rec["run_id"]:
         S.td_created(cid, "playbook run", rec["run_id"], f"run of “{pb['name']}”", item["id"], ctx.get("run", ""))
@@ -501,6 +508,14 @@ def _exec_playbook(cid, item, ctx, progress):
     elif any(s["output"] for s in rec["steps"]):
         review.append("the outputs were not judged: the AI part is not available on this computer")
     rec["review"] = review
+    try:
+        if not live:
+            raise RuntimeError("the agent flow was not started")
+        final = flowtrace.from_playbook(cid, item.get("id", ""), pb, rec, ctx.get("run", ""))
+        final["atlas_ai"] = flowtrace.atlas_ai(S.API.cdir(cid), live.tr["started"], time.time())
+        live.replace(flowtrace.finish(final, final["status"]))
+    except Exception as exc:                                              # noqa: BLE001
+        S.log_problem(cid, "drawing the agent flow of the playbook run", exc)
     if rec["run_id"]:
         save_json(S.API.cdir(cid) / "playbook_runs" / f"{slug(rec['run_id'])}.json", {**rec, "name": pb["name"]})
     c = [pb_mod.total(rec["steps"], k) for k in ("cost", "in", "out")]
@@ -508,7 +523,8 @@ def _exec_playbook(cid, item, ctx, progress):
     text = f"{pb['name']}: {rec['status'] or rec['end']}, {len(rec['steps'])} steps in {rec.get('seconds', 0):g} s, {pb_mod.money(c[0])}, {pb_mod.tokens({'in': c[1], 'out': c[2]})}" + (f", {judged.count('pass')} of {len(judged)} outputs judged correct" if judged else "")
     if rec["steps"]:
         S.say(cid, text, "card", title="What each agent did", lines=pb_mod.lines_of(rec) + rec["notes"],
-              buttons=[S.btn("Open inputs and outputs", "open_url", "pri", url=f"/api/studio/playbook_run?id={urllib.parse.quote(cid)}&run={urllib.parse.quote(slug(rec['run_id']))}")])
+              buttons=([S.btn("Open the agent flow", "open_tab", "pri", tab="flows", trace=live.tr["id"])] if live else []) + [
+                       S.btn("Open inputs and outputs", "open_url", url=f"/api/studio/playbook_run?id={urllib.parse.quote(cid)}&run={urllib.parse.quote(slug(rec['run_id']))}")])
     _tell_review(cid, f"Needs a look: {pb['name']}", review)
     out = _result(bugs, review, text, proof_lines=pb_mod.lines_of(rec))
     if not bugs and rec["end"] == "waiting for you":

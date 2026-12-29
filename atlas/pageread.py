@@ -12,7 +12,6 @@ Atlas takes what a person would see on it (headings, visible text, buttons, the 
 
 The AI only READS and ADVISES. It never clicks. Pressing an approval stays impossible: a page-reader answer can stop a run, never press a button.
 """
-import re
 
 from core import redact
 

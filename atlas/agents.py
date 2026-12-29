@@ -19,7 +19,6 @@ import re
 import struct
 import zipfile
 import zlib
-from urllib.parse import urlparse
 
 from discover import LAUNCH, NO_LAUNCH
 
@@ -200,7 +199,6 @@ def _generic_variants(entry):
 
 # ------------------------------------------------------------------ input plan
 SAMPLE_ROWS = 3              # rows with data in every auto-made table (plus one header row)
-SAMPLE_BOQ_ROWS = SAMPLE_ROWS
 PICTURE = re.compile(r"photo|picture|image|logo|avatar|screenshot|scan", re.I)
 TABLES = [                   # what a made table holds follows the words next to the file field; the last one fits any product
     (re.compile(r"boq|bill of quant|quantit", re.I), [["Item", "Description", "Qty", "Unit"], ["1", "Sample item A", "24", "nos"], ["2", "Sample item B", "1200", "m"], ["3", "Sample item C", "8", "nos"]]),

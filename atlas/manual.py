@@ -3,7 +3,7 @@ requirement links and exploratory session notes. One file per project: manual.js
 """
 import time
 
-from core import load_json, save_json, slug
+from core import load_json, save_json
 
 APPROVAL = ("draft", "in_review", "approved", "rejected")
 RESULTS = ("pass", "fail", "blocked", "na")

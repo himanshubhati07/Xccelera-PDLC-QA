@@ -5,7 +5,6 @@ Tests replace IMPL with a fake so nothing is spent.
 """
 import contextlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -86,13 +85,19 @@ def _fail(prov, raw):
     return BrainBlocked(msg, kind, prov) if kind in ("credit", "auth") and prov != "login" else BrainError(msg)
 
 
+# Windows: the server runs without a console (started by Windows itself, so closing the editor does not close it). Claude Code started from
+# such a process gets a console of its own that Windows closes after a few seconds, which ends every longer AI answer with nothing.
+# A console without a window stays for as long as the answer takes.
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
+
 def _cli(prov, key, model, prompt, system, timeout):
     """Claude Code headless. For a key or token it runs with its own empty Claude home, so the login of this computer is never used."""
     cmd = [CLAUDE, "-p", "--output-format", "json", "--no-session-persistence", "--system-prompt", system, "--tools="]
     if model:
         cmd += ["--model", model]
     try:
-        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=modelcfg.cli_env(prov, key))
+        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=modelcfg.cli_env(prov, key), **NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise BrainError("the AI took too long to answer")
     except FileNotFoundError:

@@ -25,6 +25,7 @@ import apidoc
 import covlist
 import crossbrowser
 import manual as manual_mod
+import xlsxkit
 import urllib.parse
 import pagecheck
 import rolecheck
@@ -62,17 +63,21 @@ from suitebuild import (  # noqa: E402,F401
     _gap_prompt, docs_vs_app, build_gap_items, build_negative_items,
 )
 from checks import (  # noqa: E402,F401
-    ci_status, unattended, run_unattended, _wait, _issue, prune_generated,
-    redo_unclean, repair_item, _diagnose, input_mode, accepted_types, choose,
-    ask_file, _hooks, _exec_api, _write_cases, build_doc_api_items, _exec_apidoc,
-    _exec_apiwrite, _exec_sitecheck, tag_context, tags_of, role_logins, _exec_authcheck,
-    _exec_signupcheck, _load_targets, _exec_loadcheck, _exec_rolecheck, roles_accept, _exec_pagecheck,
-    _offer_heal, heal_apply, save_film, _exec_crossbrowser, _exec_visual, visual_accept,
-    _exec_flow, _entry, _ok_agents, write_setting, set_write_setting, _ok_write,
-    _batch_result, _exec_agent, _ai_dir, ai_save_run, ai_runs, ai_run_get,
-    _chat_entry, ensure_ai_items, ai_start, _site_text, _ai_sched, run_ai_scheduled,
-    ai_alert, ai_view, ai_do, _exec_aiqual, _exec_aieval, _remember_end_page,
-    unique_names, record_noun, create_test_record, find_workflow_pages, approval_policy, _exec_workflow,
+    ci_status, unattended, run_unattended, _wait, _issue, prune_generated, redo_unclean, repair_item,
+    _diagnose, input_mode, accepted_types, choose, ask_file, _hooks, _exec_api, _write_cases,
+    build_doc_api_items, _exec_apidoc, _exec_apiwrite, _exec_sitecheck, tag_context, tags_of, role_logins,
+    _exec_authcheck, _exec_signupcheck, _load_targets, _exec_loadcheck, _exec_rolecheck, roles_accept,
+    _exec_pagecheck, _offer_heal, heal_apply, save_film, _exec_crossbrowser, _exec_visual, visual_accept,
+    _exec_flow, _entry, _ok_agents, write_setting, set_write_setting, _ok_write, _batch_result, _exec_agent,
+)
+from aichecks import (  # noqa: E402,F401
+    _ai_dir, ai_save_run, ai_runs, ai_run_get, _chat_entry, ensure_ai_items, ai_start, _site_text, _ai_sched,
+    run_ai_scheduled, ai_alert, ai_view, ai_do, _exec_aiqual, _exec_aieval, _golden_for_run, ai_report,
+    _judge_name,
+)
+from wfchecks import (  # noqa: E402,F401
+    _remember_end_page, unique_names, record_noun, create_test_record, find_workflow_pages, approval_policy,
+    _exec_workflow,
 )
 from runner import (  # noqa: E402,F401
     parallel_workers, _Quiet, Helpers, _helper_items, _run_item_once, _run_item,
@@ -425,7 +430,7 @@ def separate_ids(cid, s):
     if ID_SEEN.get(cid) == sig:
         return
     d = load_json(f, None) or {}
-    tabs = atlas_mod.build(d.get("endpoints", []), d.get("screens", []), load_json(API.cdir(cid) / "overrides.json", {}))
+    tabs = tabs_of(cid, d)
     codes = testgen.tab_codes(tabs)
     kept = set(load_json(API.cdir(cid) / "case_ids.json", {}).get("read", {}).values())          # ids tests already have: never moved
     used, moved = {i["tc"] for i in s["suite"] if i.get("tc")} | kept, []
@@ -476,6 +481,21 @@ def btn(label, action, style="", **extra):
 
 def docs_of(cid):
     return load_json(API.cdir(cid) / "docs.json", [])
+
+
+def login_or_ask(cid, c=None, need_url=False):
+    """(email, password) of the project. When they are missing, the chat shows the login form and the job stops here."""
+    c = c or API.conn(cid)
+    email, pw = API.creds(c)
+    if not (email and pw) or (need_url and not c.get("url")):
+        need_access(cid, password_only=bool(c.get("url")) if need_url else True)
+        raise RuntimeError("the address and login are needed first - fill the form in the chat" if need_url else "the login is needed first - fill the form in the chat")
+    return email, pw
+
+
+def tabs_of(cid, d):
+    """The site's areas (tabs) with their API features, from what exploring saw, with the tester's own moves applied."""
+    return atlas_mod.build(d.get("endpoints", []), d.get("screens", []), load_json(API.cdir(cid) / "overrides.json", {}))
 
 
 def live(cid):
@@ -987,8 +1007,6 @@ SECRETISH = re.compile(r"pass(word)?|secret|token|api.?key|otp|pin\b", re.I)
 
 
 # ------------------------------------------------------------------ bugs (evidence-based, grouped by root cause)
-SEVERITY = {"P0": "Critical", "P1": "High", "P2": "Medium", "P3": "Low"}
-
 
 # ------------------------------------------------------------------ manual testing
 
@@ -1086,7 +1104,7 @@ def _api_cases(cid, item):
     d = load_json(API.cdir(cid) / "discovery.json", None)
     if not d:
         return []
-    tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(API.cdir(cid) / "overrides.json", {}))
+    tabs = tabs_of(cid, d)
     want = set(item.get("cases", []))
     return [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid)) if x["id"] in want]
 
@@ -1101,14 +1119,6 @@ def structured(cid, with_api=True):
             r["preconditions"] = "None: the site has no login"
         r.setdefault("variant", variant_of(r.get("scenario", "")) if r.get("kind") in ("API check", "API create / update", "Documented API") else "positive")
     return [manual_mod.overlay(r, d) for r in rows + manual_mod.own_rows(d)]
-
-
-def result_of(row, ls):
-    """The word for 'what happened last': the automated result if there is one, else what a person recorded."""
-    auto, man = ls.get(row.get("item") or "-"), row.get("manual")
-    if auto:
-        return auto["status"]
-    return f"manual {man['status']}" if man else "not run"
 
 
 API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual")
@@ -1291,31 +1301,7 @@ def export_xlsx(cid):
              "not applicable": "E2E8F0", "manual pass": "BBF7D0", "manual fail": "FECACA", "manual blocked": "CBD5E1", "manual na": "E2E8F0"}
 
     def sheet(ws, header, rows, widths, status_col=None, freeze="A2"):
-        ws.append(header)
-        for c in ws[1]:
-            c.font, c.fill, c.border = Font(bold=True, color="FFFFFF", name="Calibri", size=11), head, box
-            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        ws.row_dimensions[1].height = 30
-        for r in rows:
-            ws.append(r)
-        for i, wd in enumerate(widths, 1):
-            ws.column_dimensions[ws.cell(1, i).column_letter].width = wd
-        for n, row in enumerate(ws.iter_rows(min_row=2), 2):
-            for c in row:
-                c.alignment, c.border, c.font = Alignment(wrap_text=True, vertical="top"), box, Font(name="Calibri", size=10)
-                if n % 2 == 1:
-                    c.fill = PatternFill("solid", fgColor="FAF8F5")
-            if status_col is not None and str(row[status_col].value).lower() in fills:
-                row[status_col].fill = PatternFill("solid", fgColor=fills[str(row[status_col].value).lower()])
-                row[status_col].font = Font(name="Calibri", size=10, bold=True)
-                row[status_col].alignment = Alignment(horizontal="center", vertical="top")
-        ws.freeze_panes = freeze
-        ws.auto_filter.ref = f"A1:{ws.cell(1, len(header)).column_letter}{max(ws.max_row, 2)}"
-        ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = "landscape", 1, 0
-        ws.sheet_properties.pageSetUpPr.fitToPage = True
-        ws.print_title_rows = "1:1"
-        ws.oddFooter.center.text = "&A  -  page &P of &N"
-        ws.sheet_view.zoomScale = 90
+        xlsxkit.table_sheet(ws, header, rows, widths, fills, () if status_col is None else (status_col,), freeze)
 
     q, c = quality(cid), API.conn(cid)
     table = case_table(cid)

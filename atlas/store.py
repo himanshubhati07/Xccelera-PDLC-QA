@@ -78,13 +78,6 @@ def close(cdir):
             con.close()
 
 
-def close_all():
-    with _LOCK:
-        for key in list(_DB):
-            _DB.pop(key).close()
-        _SEEN.clear()
-
-
 class _tx:
     """BEGIN IMMEDIATE ... COMMIT, rolled back on any error."""
     def __init__(self, con):

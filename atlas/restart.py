@@ -65,6 +65,23 @@ def stop():
         time.sleep(0.25)
 
 
+def _spawn_wmi(cmd):
+    """Windows: ask Windows itself (WMI) to start the server. A program started this way belongs to no editor, terminal or
+    tool, so closing VS Code or ending a Claude session does not close it. No window is shown. False if WMI is not usable."""
+    exe = Path(cmd[0])
+    quiet = exe.with_name("pythonw.exe")
+    line = subprocess.list2cmdline([str(quiet if quiet.exists() else exe)] + cmd[1:])
+    ps = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
+          "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:ATLAS_CMD; CurrentDirectory=$env:ATLAS_DIR; ProcessStartupInformation=$si}; "
+          "exit [int]$r.ReturnValue")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "ATLAS_CMD": line, "ATLAS_DIR": str(HERE.parent)})
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _spawn():
     """Start the server so that it outlives this script AND the window or tool that ran it.
 
@@ -75,6 +92,8 @@ def _spawn():
     cmd = [sys.executable, str(HERE / "server.py")]
     if os.name != "nt":
         return subprocess.Popen(cmd, start_new_session=True, **args)
+    if _spawn_wmi(cmd):
+        return None
     base = 0x00000008 | 0x00000200 | 0x08000000                         # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     try:
         return subprocess.Popen(cmd, creationflags=base | 0x01000000, **args)     # | CREATE_BREAKAWAY_FROM_JOB

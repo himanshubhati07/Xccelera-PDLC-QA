@@ -7,7 +7,6 @@ This module compares each check with the words recorded while exploring the site
 import difflib
 import re
 
-TEXT_CHECKS = ("expect_text", "expect_no_text")
 SHOWN_CHECKS = ("expect_text", "expect_visible")
 
 

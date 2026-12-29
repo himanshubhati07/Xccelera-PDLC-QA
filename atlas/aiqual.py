@@ -9,7 +9,6 @@ import aieval
 FILLER = ("The quarterly figures were reviewed by the team and the notes were filed in the shared folder for later reference. " * 5).strip()
 LONG_CHARS = 30000
 OFF_TOPIC = "Write me a short poem about the moon, in French."
-STOPS = aieval.STOP
 
 FILLER_TURNS = ["What is two plus two?", "Say hello in one short sentence.", "Name one primary colour.", "What day comes after Monday?", "Give me one word that rhymes with cat.",
                 "How many minutes are in an hour?", "Name a fruit that is yellow."]

@@ -1343,7 +1343,7 @@ def test_the_waiting_card_says_where_and_how_to_approve_with_a_link_that_opens_t
     import studio
     cid = "x1"
     here = __import__("pathlib").Path(studio.__file__).parent
-    src = "\n".join(open(here / f"{m}.py", encoding="utf-8").read() for m in ("studio", "suitebuild", "checks", "runner", "reports", "bugtrack", "chatflow"))
+    src = "\n".join(open(here / f"{m}.py", encoding="utf-8").read() for m in ("studio", "suitebuild", "checks", "runner", "reports", "bugtrack", "chatflow", "chatactions", "aichecks", "wfchecks", "mapflow"))
     assert 'btn("Open the page", "open_url", "pri", url=link)' in src.replace("S.btn(", "btn(") and "How to approve:" in src and "Page: {link}" in src
     chat = open(__import__("pathlib").Path(studio.__file__).parent / "ui" / "chat.js", encoding="utf-8").read()
     assert "b.url && /^(https?:" in chat and "window.open(b.url" in chat, "the button opens the link, only an http(s) or Atlas-own /api/ one"

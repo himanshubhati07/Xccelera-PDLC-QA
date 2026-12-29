@@ -221,6 +221,17 @@ def go(page, url, **kw):
     return page.goto(url, **kw)
 
 
+def pages_to_open(screens, limit):
+    """The explored pages worth opening, each address once (a menu-driven site shows many screens on one address), at most `limit`."""
+    todo, seen = [], set()
+    for s in screens:
+        key = (s.get("path") or "") + (s.get("route") or "")
+        if not s.get("error") and s.get("path") and key not in seen:
+            seen.add(key)
+            todo.append(s)
+    return todo[:limit]
+
+
 def bare_path(path):
     """The path alone, without a host: for rules that look at the words of an address."""
     return re.sub(r"^https?://[^/]+", "", path or "") or "/"

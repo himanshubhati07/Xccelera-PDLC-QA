@@ -12,7 +12,6 @@ and a password the tester types is never sent to the AI. What was found is repla
 import json
 import os
 import re
-import time
 from urllib.parse import urlparse
 
 import driver

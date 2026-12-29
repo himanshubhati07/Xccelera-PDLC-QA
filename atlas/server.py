@@ -17,8 +17,9 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
-import brain, covlist, modelcfg                          # noqa: E402,E401
+import covlist, modelcfg                                 # noqa: E402,E401
 import core, store                                       # noqa: E402,E401
+import flowview, mapflow  # noqa: E402,E401
 import agentrun, agents, aieval, apiagent, apidoc, discover, explain, judge, schedule, studio, testgen, vault   # noqa: E402,E401
 from core import DATA, NO_LOGIN, ROOT, SITE, Progress, creds_from_env, host_of, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
@@ -167,7 +168,7 @@ def keep_old_ids(cid):
     old = load_json(cdir(cid) / "discovery.json", None)
     if not old:
         return
-    tabs = atlas_mod.build(old["endpoints"], old["screens"], load_json(cdir(cid) / "overrides.json", {}))
+    tabs = tabs_of(cid, old)
     testgen.make_cases(tabs, public=old.get("public"), keep=cdir(cid))
     every = [e for t in tabs for f in t["features"] for e in f["endpoints"] if apiagent.testable(e) == ""]
     docs = [apidoc.as_write_endpoint(e) for i in load_json(cdir(cid) / "studio.json", {}).get("suite", []) for e in i.get("doc_endpoints", [])]
@@ -214,7 +215,7 @@ def do_tests(c, ids):
         if not d:
             raise RuntimeError("run discovery first")
         email, pw = creds(c)
-        tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
+        tabs = tabs_of(c["id"], d)
         cases = testgen.make_cases(tabs, public=d.get("public"), keep=cdir(c["id"]))
         if ids:
             cases = [x for x in cases if x["id"] in set(ids)]
@@ -348,249 +349,30 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, f.read_bytes(), "text/javascript; charset=utf-8" if p.endswith(".js") else "text/css") if f.exists() else self.send(404, {"error": "not found"})
         if p in ("/", "/index.html"):
             return self.send(200, (ROOT / "ui" / "index.html").read_bytes(), "text/html")
-        if p == "/api/model/config":
-            return self.send(200, modelcfg.public())
-        if p == "/api/health":
-            return self.send(200, {"ok": True, "judge_available": judge.available()})
-        if p == "/api/connections":
-            return self.send(200, [public(c) for c in conns()])
-        if p == "/api/studio/chat":
-            if not q.get("id"):
-                return self.send(400, {"error": "id is required"})
-            return self.send(200, studio.view(q["id"], int(q.get("since") or 0)))
-        if p == "/api/studio/projects":
-            return self.send(200, [studio.project_card(x) for x in conns()])
-        if p == "/api/studio/suite":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.suite_view(q["id"]))
-        if p == "/api/studio/cases":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.structured(q["id"], with_api=q.get("api", "1") != "0"))
-        if p == "/api/studio/export.csv":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.export_csv(q["id"]).encode("utf-8"), "text/csv")
-        if p in ("/api/studio/report.html", "/api/studio/report.pdf"):
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            html = studio.report_html(q["id"], q.get("run"))
-            if p.endswith(".html"):
-                return self.send(200, html.encode("utf-8"), "text/html; charset=utf-8")
-            from playwright.sync_api import sync_playwright
-            with sync_playwright() as pw_:
-                br = pw_.chromium.launch()
-                pg = br.new_page()
-                pg.set_content(html)
-                pdf = pg.pdf(format="A4", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
-                br.close()
-            return self.send(200, pdf, "application/pdf")
-        if p == "/api/studio/ai":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.ai_view(q["id"]))
-        if p == "/api/studio/ai/run":
-            r = studio.ai_run_get(q.get("id", "x"), q.get("run", ""))
-            return self.send(200, r) if r else self.send(404, {"error": "run not found"})
-        if p == "/api/studio/ai/compare":
-            ra, rb = studio.ai_run_get(q.get("id", "x"), q.get("a", "")), studio.ai_run_get(q.get("id", "x"), q.get("b", ""))
-            return self.send(200, aieval.compare_runs(ra, rb)) if ra and rb else self.send(404, {"error": "run not found"})
-        if p == "/api/studio/manual/session_summary":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.session_summary(q["id"], q.get("session", "")))
-            except ValueError as e:
-                return self.send(404, {"error": str(e)})
-        if p == "/api/studio/readiness":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.release_readiness(q["id"]))
-        if p in ("/api/studio/rtm", "/api/studio/rtm.csv"):
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.rtm_csv(q["id"]).encode("utf-8"), "text/csv") if p.endswith(".csv") else self.send(200, studio.rtm(q["id"]))
-        if p == "/api/studio/manual":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.manual_view(q["id"], q.get("api") == "1"))
-        if p == "/api/studio/bug/retest_status":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.retest_status(q["id"], q.get("bug", "")))
-            except ValueError as exc:
-                return self.send(404, {"error": str(exc)})
-        if p == "/api/studio/write_setting":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.write_setting(q["id"]))
-        if p == "/api/studio/schedule":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            sch = schedule.read(cdir(q["id"]))
-            return self.send(200, {**sch, "next": schedule.next_run(sch), "warnings": studio.schedule_warnings(q["id"]) if sch.get("enabled") else []})
-        if p == "/api/studio/ci/status":
-            if not ci_ok(q.get("token", "")) or not conn(q.get("id", "")):
-                return self.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
-            return self.send(200, studio.ci_status(q["id"]))
-        if p == "/api/studio/quality":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.quality(q["id"]))
-        if p == "/api/studio/testdata":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.td_of(q["id"]))
-        if p in ("/api/studio/code", "/api/studio/code.py"):
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                if p.endswith(".py"):
-                    data = studio.code_file(q["id"]).encode("utf-8")
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/x-python; charset=utf-8")
-                    self.send_header("Content-Disposition", f'attachment; filename="test_{slug(q["id"])}_atlas.py"')
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return
-                return self.send(200, studio.code_for(q["id"], q.get("item", "")))
-            except ValueError as e:
-                return self.send(404, {"error": str(e)})
-        if p == "/api/studio/playbook_run":
-            html = studio.studio_ext.run_page(q["id"], q.get("run", "")) if conn(q.get("id", "")) else None
-            return self.send(200, html.encode(), "text/html") if html else self.send(404, {"error": "run not found"})
-        if p == "/api/studio/vault":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, {"items": studio.vault_list(q["id"])})
-        if p == "/api/studio/testdata/generate":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.td_generate(q["id"], q.get("n", 10)))
-        if p == "/api/studio/testdata/records.csv":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.td_records_csv(q["id"], int(q.get("form", 0)), q.get("n", 10)).encode("utf-8"), "text/csv")
-        if p == "/api/studio/testdata.csv":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.td_csv(q["id"]).encode("utf-8"), "text/csv")
-        if p == "/api/studio/env":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.env_view(q["id"]))
-        if p == "/api/studio/map":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.app_map(q["id"]))
-        if p == "/api/studio/audit":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.audit_of(q["id"]))
-        if p in ("/api/studio/coverage", "/api/studio/coverage.csv"):
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            cov = studio.coverage_of(q["id"])
-            if p.endswith(".csv"):
-                return self.send(200, covlist.as_csv(cov).encode("utf-8-sig"), "text/csv")
-            return self.send(200, cov)
-        if p == "/api/studio/gaps":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.gap_report_of(q["id"]) or {})
-        if p == "/api/studio/bugs":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.bugs_view(q["id"]))
-        if p == "/api/studio/bugs.csv":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.bugs_csv(q["id"]).encode("utf-8"), "text/csv")
-        if p == "/api/studio/bugs.jira.csv":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.bugs_jira_csv(q["id"]).encode("utf-8"), "text/csv")
-        if p == "/api/studio/export.xlsx":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.export_xlsx(q["id"]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        if p == "/api/studio/evidence":
-            f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
-            return self.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg") if f.exists() else self.send(404, {"error": "no screenshot"})
-        if p == "/api/studio/ailog":
-            return self.send(200, studio.ai_log(q.get("id", "")))
-        if p == "/api/studio/runs":
-            if not conn(q.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, store.runs(cdir(q["id"]), newest_first=True))
-        if p == "/api/problems":
-            return self.send(200, core.problems(int(q.get("limit") or 200), q.get("id") or None))
-        c = conn(q.get("id", ""))
-        if p == "/api/job":
-            j = JOBS.get(q.get("id", ""))
-            if not j:
-                return self.send(200, {"state": "idle"})
-            since = int(q.get("since") or 0)
-            ev = j.get("events", [])
-            first = ev[0].get("seq", 0) if ev else 0
-            return self.send(200, {**{k: v for k, v in j.items() if k not in ("events", "seq")}, "events": [e for e in ev if e.get("seq", 0) >= since], "total": (ev[-1].get("seq", 0) + 1) if ev else 0, "first": first})
-        if p == "/api/live.jpg":
-            f = cdir(q.get("id", "x")) / "live.jpg"
-            return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no picture yet"})
-        if p == "/api/batch":
-            bt = agentrun.load_batch(q.get("bid", ""))
-            if not bt:
-                return self.send(404, {"error": "batch not found"})
-            for r in bt["runs"]:
-                r["cards"] = [explain.explain(f, base=(conn(bt["conn"]) or {"url": ""})["url"]) for f in r["findings"]]
-            return self.send(200, bt)
-        if p == "/api/batch-shot":
-            f = agentrun.BATCHES / re.sub("[^a-z0-9]", "", q.get("bid", "")) / f"{int(q.get('n') or 0)}.jpg"
-            return self.send(200, f.read_bytes(), "image/jpeg") if f.exists() else self.send(404, {"error": "no picture"})
-        if not c:
-            return self.send(404, {"error": "connection not found"})
-        if p == "/api/atlas":
-            d = load_json(cdir(c["id"]) / "discovery.json", None)
-            if not d:
-                return self.send(200, {"discovered": False})
-            tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
-            return self.send(200, {"discovered": True, "at": d["at"], "openapi_url": d["openapi_url"], "login_known": bool(d["login"]),
-                                   "summary": atlas_mod.summary(tabs, d["endpoints"]), "tabs": tabs, "screens": d["screens"]})
-        if p == "/api/tests":
-            d = load_json(cdir(c["id"]) / "discovery.json", None)
-            if not d:
-                return self.send(200, {"discovered": False, "cases": []})
-            tabs = atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(c["id"]) / "overrides.json", {}))
-            return self.send(200, {"discovered": True, "cases": testgen.make_cases(tabs, public=d.get("public"), keep=cdir(c["id"])), "checks": testgen.CHECKS})
-        if p == "/api/results":
-            return self.send(200, cards(c) or {"results": []})
-        if p == "/api/agents":
-            d = load_json(cdir(c["id"]) / "discovery.json", None)
-            if not d:
-                return self.send(200, {"discovered": False, "entries": []})
-            return self.send(200, {"discovered": True, "entries": agents.detect(d["screens"], d["endpoints"]), "usage_paths": usage_paths(d),
-                                   "deep": any("deep" in s_ for s_ in d["screens"]), "has_surfaces": any("surfaces" in s_ for s_ in d["screens"])})
-        if p == "/api/agents/plan":
-            d = load_json(cdir(c["id"]) / "discovery.json", {"screens": [], "endpoints": []})
-            e = next((x for x in agents.detect(d["screens"], d["endpoints"]) if x["id"] == q.get("entry")), None)
-            return self.send(200, {"entry": e, **agents.plan(e)}) if e else self.send(404, {"error": "entry point not found - explore again"})
-        if p == "/api/batches":
-            return self.send(200, agentrun.list_batches(c["id"]))
-        self.send(404, {"error": "not found"})
+        return self.route(p, q, GET, GET_ANY, GET_PROJECT)
+
+    def discard_body(self, n, most=8 * 1048576):
+        """Read and drop a body that is refused. Windows resets a connection that is closed with unread data, and the refusal would
+        never reach the page. A body much bigger than `most` is left unread (the connection is closed instead)."""
+        left = n if n <= most else 0
+        while left > 0:
+            got = self.rfile.read(min(left, 1 << 20))
+            if not got:
+                break
+            left -= len(got)
 
     def upload_raw(self, q):
         """A file sent as it is (not base64 inside JSON): drawings are big. Written to disk in pieces, so memory stays small. Limit 400 MB."""
         c = conn(q.get("id", ""))
         n = int(self.headers.get("Content-Length") or 0)
         if not c:
+            self.discard_body(n)
             return self.send(404, {"error": "project not found"})
         if n <= 0:
             return self.send(400, {"error": "the file is empty"})
         if n > MAX_UPLOAD:
             self.close_connection = True
+            self.discard_body(n)
             return self.send(413, {"error": f"the file is {n / 1048576:.0f} MB; the limit is {MAX_UPLOAD // 1048576} MB"})
         raw = Path(q.get("name") or "file").name
         stem, ext = (raw.rsplit(".", 1) + [""])[:2] if "." in raw else (raw, "")
@@ -616,208 +398,18 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/api/upload-raw":
             return self.upload_raw({k: v[0] for k, v in parse_qs(u.query).items()})
-        p, b = u.path, self.body()
-        if p == "/api/studio/testdata":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, {"values": studio.td_save(b["id"], b.get("values") or [])})
-            except ValueError as e:
-                return self.send(400, {"error": str(e)})
-        if p in ("/api/studio/vault", "/api/studio/vault/delete", "/api/studio/vault/reveal"):
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                if p.endswith("/delete"):
-                    return self.send(200, studio.vault_delete(b["id"], b.get("item", "")))
-                if p.endswith("/reveal"):
-                    return self.send(200, studio.vault_reveal(b["id"], b.get("item", "")))
-                return self.send(200, studio.vault_save(b["id"], b.get("entry") or {}))
-            except ValueError as e:
-                return self.send(400, {"error": str(e)})
-        if p == "/api/studio/env":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.env_change(b["id"], b.get("action", ""), b.get("name", ""), b.get("url", "")))
-            except ValueError as e:
-                return self.send(400, {"error": str(e)})
-        if p == "/api/studio/send":
-            if b.get("id") != studio.HOME and not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.handle(b["id"], b.get("event") or {}))
-        if p == "/api/connections":
-            name, url = (b.get("name") or "").strip(), (b.get("url") or "").strip()
-            if not name or not url.startswith(("http://", "https://")):
-                return self.send(400, {"error": "a name and a full address (https://...) are needed"})
-            cid = b.get("id") or slug(name)
-            c = {**(conn(cid) or {}), "id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
-                 "cred_prefix": (b.get("cred_prefix") or "").strip(), "max_pages": int(b.get("max_pages") or 30)}
-            if b.get("password"):
-                PASSWORDS[cid] = b["password"]
-            allc = [x for x in conns() if x["id"] != cid] + [c]
-            save_json(CONN_FILE, allc)
-            return self.send(200, public(c))
-        if p.startswith("/api/studio/manual/") and p.count("/") == 4:
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.manual_do(b["id"], p.rsplit("/", 1)[1], b))
-            except (ValueError, KeyError) as e:
-                return self.send(400, {"error": str(e)})
-        if p.startswith("/api/studio/ai/") and p.count("/") == 4:
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            what = p.rsplit("/", 1)[1]
-            try:
-                if what == "start":
-                    return self.send(200, {"item": studio.ai_start(b["id"], b.get("kind") if b.get("kind") in ("security", "quality") else "golden", max(1, min(5, int(b.get("repeat") or (2 if b.get("twice") else 1)))))})
-                return self.send(200, studio.ai_do(b["id"], what, b))
-            except (ValueError, KeyError) as e:
-                return self.send(400, {"error": str(e)})
-            except Exception as e:                                           # noqa: BLE001
-                return self.send(500, {"error": redact(str(e).splitlines()[0], 200)})
-        if p == "/api/studio/bug/draft":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            return self.send(200, studio.bug_draft(b["id"], str(b.get("case", "")), str(b.get("note", ""))))
-        if p == "/api/studio/bug/new":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.bug_new(b["id"], b))
-            except ValueError as e:
-                return self.send(400, {"error": str(e)})
-        if p == "/api/studio/bug/status":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            bug, err = studio.bug_set(b["id"], str(b.get("bug", "")), str(b.get("to", "")), str(b.get("note", "")), b.get("assignee"))
-            return self.send(409 if err else 200, {"error": err} if err else bug)
-        if p == "/api/studio/bug/comment":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            bug = studio.bug_comment(b["id"], str(b.get("bug", "")), b.get("text", ""))
-            return self.send(200 if bug else 409, bug or {"error": "bug not found or the comment is empty"})
-        if p == "/api/studio/doc/delete":
-            if not b.get("confirm") or not conn(b.get("id", "")):
-                return self.send(400, {"error": "confirm and a project are required"})
-            ok, msg = studio.remove_doc(b["id"], str(b.get("name", "")))
-            return self.send(200 if ok else 409, {"ok": True, "message": msg} if ok else {"error": msg})
-        if p.startswith("/api/model/"):
-            try:
-                what = p.rsplit("/", 1)[1]
-                if what == "key":
-                    return self.send(200, modelcfg.save_key(str(b.get("provider", "")), b.get("key")))
-                if what == "recheck":
-                    return self.send(200, modelcfg.recheck(str(b.get("provider", ""))))
-                if what == "remove":
-                    return self.send(200, modelcfg.remove_key(str(b.get("provider", ""))))
-                if what == "settings":
-                    return self.send(200, modelcfg.save_settings(b))
-            except ValueError as e:
-                return self.send(400, {"error": str(e)})
-            except Exception as e:                                           # noqa: BLE001
-                return self.send(400, {"error": modelcfg.explain(redact(str(e).splitlines()[0], 300))})
-            return self.send(404, {"error": "unknown"})
-        if p == "/api/studio/bug/retest":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.retest_bug(b["id"], b.get("bug", "")))
-            except ValueError as exc:
-                return self.send(400, {"error": str(exc)})
-        if p == "/api/studio/write_setting":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            try:
-                return self.send(200, studio.set_write_setting(b["id"], b.get("mode", ""), bool(b.get("confirm")), bool(b.get("test_site"))))
-            except ValueError as exc:
-                return self.send(400, {"error": str(exc)})
-        if p == "/api/studio/schedule":
-            if not conn(b.get("id", "")):
-                return self.send(404, {"error": "project not found"})
-            sch = schedule.write(cdir(b["id"]), b)
-            studio.audit(b["id"], "schedule_saved", f"{'on' if sch['enabled'] else 'off'} {sch['every']} {sch['time']}", "tester")
-            return self.send(200, {**sch, "next": schedule.next_run(sch), "warnings": studio.schedule_warnings(b["id"]) if sch.get("enabled") else []})
-        if p == "/api/studio/ci":
-            if not ci_ok(b.get("token", "")) or not conn(b.get("id", "")):
-                return self.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
-            ok, why = studio.run_unattended(b["id"], "started by CI")
-            return self.send(200 if ok else 409, {"started": ok, "reason": why})
-        if p == "/api/connections/delete":
-            if not b.get("confirm"):
-                return self.send(400, {"error": "confirm is required"})
-            save_json(CONN_FILE, [x for x in conns() if x["id"] != b.get("id")])
-            PASSWORDS.pop(b.get("id"), None)
-            with LOCK:
-                zombie = JOBS.pop(b.get("id"), None)
-            if zombie:
-                zombie["cancel"] = True                                    # its thread ends at the next touch of the project
-            studio.forget(b.get("id"))
-            return self.send(200, {"ok": True})
-        if p == "/api/judge":
-            if not b.get("confirm"):
-                return self.send(400, {"error": "confirm is required (this costs money)"})
-            bt = agentrun.load_batch(b.get("bid", ""))
-            run = next((r for r in (bt or {}).get("runs", []) if r["n"] == int(b.get("n") or 0)), None)
-            try:
-                return self.send(200, judge.judge(run)) if run else self.send(404, {"error": "run not found"})
-            except RuntimeError as e:
-                return self.send(400, {"error": str(e)})
-        c = conn(b.get("id", ""))
-        if not c:
-            return self.send(404, {"error": "connection not found"})
-        if p == "/api/discover":
-            job, err = start_job(c["id"], "discover", do_discover(c, bool(b.get("show")), bool(b.get("deep"))))
-            return self.send(409 if err else 200, {"error": err} if err else job)
-        if p == "/api/atlas/move":
-            ov = load_json(cdir(c["id"]) / "overrides.json", {})
-            if b.get("tab"):
-                ov[b["key"]] = b["tab"]
-            else:
-                ov.pop(b.get("key"), None)
-            save_json(cdir(c["id"]) / "overrides.json", ov)
-            return self.send(200, {"ok": True})
-        if p == "/api/tests/run":
-            job, err = start_job(c["id"], "tests", do_tests(c, b.get("ids")))
-            return self.send(409 if err else 200, {"error": err} if err else job)
-        if p == "/api/upload":
-            raw = base64.b64decode(b.get("b64") or "")
-            if not raw or len(raw) > 25_000_000:
-                return self.send(400, {"error": "the file is empty or larger than 25 MB"})
-            name = re.sub(r"[^A-Za-z0-9._-]", "_", b.get("name") or "file")[:80]
-            (cdir(c["id"]) / "uploads").mkdir(exist_ok=True)
-            (cdir(c["id"]) / "uploads" / name).write_bytes(raw)
-            return self.send(200, {"file": name, "bytes": len(raw)})
-        if p == "/api/agents/run":
-            if not b.get("confirm"):
-                return self.send(400, {"error": "confirm is required: this sends real input to the product and may cost money"})
-            d = load_json(cdir(c["id"]) / "discovery.json", None)
-            e = next((x for x in agents.detect((d or {}).get("screens", []), (d or {}).get("endpoints", [])) if x["id"] == b.get("entry")), None)
-            if not e:
-                return self.send(404, {"error": "entry point not found - explore again"})
-            pl = agents.plan(e)
-            prompts = [{"key": v.get("key", f"p{i}"), "label": v.get("label", "Prompt"), "text": str(v.get("text", ""))[:4000], "expect": v.get("expect", "")}
-                       for i, v in enumerate(b.get("prompts") or []) if str(v.get("text", "")).strip()]
-            if any(i["kind"] == "prompt" for i in pl["inputs"]) and not prompts:
-                return self.send(400, {"error": "choose at least one prompt"})
-            if len(prompts) > agentrun.MAX_RUNS:
-                return self.send(400, {"error": f"at most {agentrun.MAX_RUNS} prompts per batch"})
-            try:
-                inputs = resolve_inputs(c, pl["inputs"], b.get("inputs") or {})
-            except ValueError as err:
-                return self.send(400, {"error": str(err)})
-            email, pw = creds(c)
-            d_ = d
+        return self.route(u.path, self.body(), POST, POST_ANY, POST_PROJECT)
 
-            def fn(progress):
-                bt = agentrun.run_batch(c["url"], email, pw, e, inputs, prompts if any(i["kind"] == "prompt" for i in pl["inputs"]) else [],
-                                        max(10, min(int(b.get("wait_s") or 90), 300)), usage_paths(d_), not b.get("show"), progress, c["id"])
-                learn(c, bt, e)
-                return {"batch": bt["id"], "findings": bt["totals"]["findings"]}
-            job, err = start_job(c["id"], "agent", fn)
-            return self.send(409 if err else 200, {"error": err} if err else job)
-        self.send(404, {"error": "not found"})
+    def route(self, p, args, plain, any_, project):
+        """Find the function for the address p: an exact address, then an address pattern, then an address that needs a project (args["id"])."""
+        fn = plain.get(p) or next((f for test, f in any_ if test(p)), None)
+        if fn:
+            return fn(self, args, p)
+        fn = project.get(p)
+        if not fn:
+            return self.send(404, {"error": "not found"})
+        c = conn(args.get("id", ""))
+        return fn(self, args, p, c) if c else self.send(404, {"error": "connection not found"})
 
 
 def backup_loop(every=6 * 3600):
@@ -830,7 +422,760 @@ def backup_loop(every=6 * 3600):
         time.sleep(every)
 
 
+def _log_to_file():
+    """When the server runs in the background (no window), its messages and any crash go to data/_logs/server.log,
+    so a server that stopped can be explained afterwards. Kept under 5 MB (the older half is moved to server.log.1)."""
+    try:
+        if sys.stdout is not None and sys.stdout.isatty():
+            return
+        log = DATA / "_logs" / "server.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        if log.exists() and log.stat().st_size > 5_000_000:
+            log.replace(log.with_suffix(".log.1"))
+        f = open(log, "a", encoding="utf-8", buffering=1)
+        f.write(f"\n--- server started {time.strftime('%Y-%m-%d %H:%M:%S')} (process {os.getpid()})\n")
+        sys.stdout = sys.stderr = f
+    except Exception:                                                          # noqa: BLE001
+        pass
+
+
+
+def tabs_of(cid, d):
+    """The site's areas (tabs) with their API features, with the tester's own moves applied (the same as studio.tabs_of, without needing the studio)."""
+    return atlas_mod.build(d["endpoints"], d["screens"], load_json(cdir(cid) / "overrides.json", {}))
+
+
+# ------------------------------------------------------------------ the API, one function per address
+# GET functions get (h = the request, q = the query values, p = the address); POST functions get the JSON body as b.
+# Functions that need a project also get c, the project's connection (the request is refused with 404 when there is none).
+
+
+def get_model_config(h, q, p):
+    return h.send(200, modelcfg.public())
+
+
+def get_health(h, q, p):
+    return h.send(200, {"ok": True, "judge_available": judge.available()})
+
+
+def get_connections(h, q, p):
+    return h.send(200, [public(c) for c in conns()])
+
+
+def get_studio_chat(h, q, p):
+    if not q.get("id"):
+        return h.send(400, {"error": "id is required"})
+    return h.send(200, studio.view(q["id"], int(q.get("since") or 0)))
+
+
+def get_studio_projects(h, q, p):
+    return h.send(200, [studio.project_card(x) for x in conns()])
+
+
+def get_studio_suite(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.suite_view(q["id"]))
+
+
+def get_studio_cases(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.structured(q["id"], with_api=q.get("api", "1") != "0"))
+
+
+def get_studio_export_csv(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.export_csv(q["id"]).encode("utf-8"), "text/csv")
+
+
+def get_studio_report_html(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    html = studio.report_html(q["id"], q.get("run"))
+    if p.endswith(".html"):
+        return h.send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw_:
+        br = pw_.chromium.launch()
+        pg = br.new_page()
+        pg.set_content(html)
+        pdf = pg.pdf(format="A4", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "10mm", "right": "10mm"})
+        br.close()
+    return h.send(200, pdf, "application/pdf")
+
+
+def get_studio_ai(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.ai_view(q["id"]))
+
+
+def get_studio_ai_run(h, q, p):
+    r = studio.ai_run_get(q.get("id", "x"), q.get("run", ""))
+    return h.send(200, r) if r else h.send(404, {"error": "run not found"})
+
+
+def get_studio_traces(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, flowview.traces(q["id"]))
+
+
+def get_studio_trace(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    tr = flowview.one(q["id"], q.get("trace", ""))
+    return h.send(200, tr) if tr else h.send(404, {"error": "agent flow not found"})
+
+
+def get_studio_trace_compare(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    r = flowview.compare(q["id"], q.get("a", ""), q.get("b", ""))
+    return h.send(200, r) if r else h.send(404, {"error": "one of the two runs was not found"})
+
+
+def get_studio_understanding(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, mapflow.view(q["id"]))
+
+
+def get_studio_ai_report(h, q, p):
+    r = studio.ai_run_get(q.get("id", "x"), q.get("run", ""))
+    return h.send(200, studio.ai_report(q["id"], r)) if r else h.send(404, {"error": "run not found"})
+
+
+def get_studio_ai_golden_xlsx(h, q, p):
+    c = conn(q.get("id", ""))
+    if not c:
+        return h.send(404, {"error": "project not found"})
+    import evalreport
+    xl = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    if p.endswith("golden.xlsx"):
+        gold = aieval.golden_load(cdir(q["id"]))
+        last = next((studio.ai_run_get(q["id"], r["id"]) for r in studio.ai_runs(q["id"]) if r["kind"] == "golden"), None)
+        meta = aieval.golden_version(cdir(q["id"]), gold, save=False)
+        return h.send(200, evalreport.golden_xlsx(c.get("name", q["id"]), gold, meta, last), xl)
+    r = studio.ai_run_get(q["id"], q.get("run", ""))
+    return h.send(200, evalreport.report_xlsx(c.get("name", q["id"]), r, studio.ai_report(q["id"], r)), xl) if r else h.send(404, {"error": "run not found"})
+
+
+def get_studio_ai_compare(h, q, p):
+    ra, rb = studio.ai_run_get(q.get("id", "x"), q.get("a", "")), studio.ai_run_get(q.get("id", "x"), q.get("b", ""))
+    return h.send(200, aieval.compare_runs(ra, rb)) if ra and rb else h.send(404, {"error": "run not found"})
+
+
+def get_studio_manual_session_summary(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.session_summary(q["id"], q.get("session", "")))
+    except ValueError as e:
+        return h.send(404, {"error": str(e)})
+
+
+def get_studio_readiness(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.release_readiness(q["id"]))
+
+
+def get_studio_rtm(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.rtm_csv(q["id"]).encode("utf-8"), "text/csv") if p.endswith(".csv") else h.send(200, studio.rtm(q["id"]))
+
+
+def get_studio_manual(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.manual_view(q["id"], q.get("api") == "1"))
+
+
+def get_studio_bug_retest_status(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.retest_status(q["id"], q.get("bug", "")))
+    except ValueError as exc:
+        return h.send(404, {"error": str(exc)})
+
+
+def get_studio_write_setting(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.write_setting(q["id"]))
+
+
+def get_studio_schedule(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    sch = schedule.read(cdir(q["id"]))
+    return h.send(200, {**sch, "next": schedule.next_run(sch), "warnings": studio.schedule_warnings(q["id"]) if sch.get("enabled") else []})
+
+
+def get_studio_ci_status(h, q, p):
+    if not ci_ok(q.get("token", "")) or not conn(q.get("id", "")):
+        return h.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
+    return h.send(200, studio.ci_status(q["id"]))
+
+
+def get_studio_quality(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.quality(q["id"]))
+
+
+def get_studio_testdata(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.td_of(q["id"]))
+
+
+def get_studio_code(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        if p.endswith(".py"):
+            data = studio.code_file(q["id"]).encode("utf-8")
+            h.send_response(200)
+            h.send_header("Content-Type", "text/x-python; charset=utf-8")
+            h.send_header("Content-Disposition", f'attachment; filename="test_{slug(q["id"])}_atlas.py"')
+            h.send_header("Content-Length", str(len(data)))
+            h.end_headers()
+            h.wfile.write(data)
+            return
+        return h.send(200, studio.code_for(q["id"], q.get("item", "")))
+    except ValueError as e:
+        return h.send(404, {"error": str(e)})
+
+
+def get_studio_playbook_run(h, q, p):
+    html = studio.studio_ext.run_page(q["id"], q.get("run", "")) if conn(q.get("id", "")) else None
+    return h.send(200, html.encode(), "text/html") if html else h.send(404, {"error": "run not found"})
+
+
+def get_studio_vault(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, {"items": studio.vault_list(q["id"])})
+
+
+def get_studio_testdata_generate(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.td_generate(q["id"], q.get("n", 10)))
+
+
+def get_studio_testdata_records_csv(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.td_records_csv(q["id"], int(q.get("form", 0)), q.get("n", 10)).encode("utf-8"), "text/csv")
+
+
+def get_studio_testdata_csv(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.td_csv(q["id"]).encode("utf-8"), "text/csv")
+
+
+def get_studio_env(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.env_view(q["id"]))
+
+
+def get_studio_map(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.app_map(q["id"]))
+
+
+def get_studio_audit(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.audit_of(q["id"]))
+
+
+def get_studio_coverage(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    cov = studio.coverage_of(q["id"])
+    if p.endswith(".csv"):
+        return h.send(200, covlist.as_csv(cov).encode("utf-8-sig"), "text/csv")
+    return h.send(200, cov)
+
+
+def get_studio_gaps(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.gap_report_of(q["id"]) or {})
+
+
+def get_studio_bugs(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.bugs_view(q["id"]))
+
+
+def get_studio_bugs_csv(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.bugs_csv(q["id"]).encode("utf-8"), "text/csv")
+
+
+def get_studio_bugs_jira_csv(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.bugs_jira_csv(q["id"]).encode("utf-8"), "text/csv")
+
+
+def get_studio_export_xlsx(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.export_xlsx(q["id"]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def get_studio_evidence(h, q, p):
+    f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
+    return h.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg") if f.exists() else h.send(404, {"error": "no screenshot"})
+
+
+def get_studio_ailog(h, q, p):
+    return h.send(200, studio.ai_log(q.get("id", "")))
+
+
+def get_studio_runs(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, store.runs(cdir(q["id"]), newest_first=True))
+
+
+def get_problems(h, q, p):
+    return h.send(200, core.problems(int(q.get("limit") or 200), q.get("id") or None))
+
+
+def get_job(h, q, p):
+    j = JOBS.get(q.get("id", ""))
+    if not j:
+        return h.send(200, {"state": "idle"})
+    since = int(q.get("since") or 0)
+    ev = j.get("events", [])
+    first = ev[0].get("seq", 0) if ev else 0
+    return h.send(200, {**{k: v for k, v in j.items() if k not in ("events", "seq")}, "events": [e for e in ev if e.get("seq", 0) >= since], "total": (ev[-1].get("seq", 0) + 1) if ev else 0, "first": first})
+
+
+def get_live_jpg(h, q, p):
+    f = cdir(q.get("id", "x")) / "live.jpg"
+    return h.send(200, f.read_bytes(), "image/jpeg") if f.exists() else h.send(404, {"error": "no picture yet"})
+
+
+def get_batch(h, q, p):
+    bt = agentrun.load_batch(q.get("bid", ""))
+    if not bt:
+        return h.send(404, {"error": "batch not found"})
+    for r in bt["runs"]:
+        r["cards"] = [explain.explain(f, base=(conn(bt["conn"]) or {"url": ""})["url"]) for f in r["findings"]]
+    return h.send(200, bt)
+
+
+def get_batch_shot(h, q, p):
+    f = agentrun.BATCHES / re.sub("[^a-z0-9]", "", q.get("bid", "")) / f"{int(q.get('n') or 0)}.jpg"
+    return h.send(200, f.read_bytes(), "image/jpeg") if f.exists() else h.send(404, {"error": "no picture"})
+
+
+def get_atlas(h, q, p, c):
+    d = load_json(cdir(c["id"]) / "discovery.json", None)
+    if not d:
+        return h.send(200, {"discovered": False})
+    tabs = tabs_of(c["id"], d)
+    return h.send(200, {"discovered": True, "at": d["at"], "openapi_url": d["openapi_url"], "login_known": bool(d["login"]),
+                           "summary": atlas_mod.summary(tabs, d["endpoints"]), "tabs": tabs, "screens": d["screens"]})
+
+
+def get_tests(h, q, p, c):
+    d = load_json(cdir(c["id"]) / "discovery.json", None)
+    if not d:
+        return h.send(200, {"discovered": False, "cases": []})
+    tabs = tabs_of(c["id"], d)
+    return h.send(200, {"discovered": True, "cases": testgen.make_cases(tabs, public=d.get("public"), keep=cdir(c["id"])), "checks": testgen.CHECKS})
+
+
+def get_results(h, q, p, c):
+    return h.send(200, cards(c) or {"results": []})
+
+
+def get_agents(h, q, p, c):
+    d = load_json(cdir(c["id"]) / "discovery.json", None)
+    if not d:
+        return h.send(200, {"discovered": False, "entries": []})
+    return h.send(200, {"discovered": True, "entries": agents.detect(d["screens"], d["endpoints"]), "usage_paths": usage_paths(d),
+                           "deep": any("deep" in s_ for s_ in d["screens"]), "has_surfaces": any("surfaces" in s_ for s_ in d["screens"])})
+
+
+def get_agents_plan(h, q, p, c):
+    d = load_json(cdir(c["id"]) / "discovery.json", {"screens": [], "endpoints": []})
+    e = next((x for x in agents.detect(d["screens"], d["endpoints"]) if x["id"] == q.get("entry")), None)
+    return h.send(200, {"entry": e, **agents.plan(e)}) if e else h.send(404, {"error": "entry point not found - explore again"})
+
+
+def get_batches(h, q, p, c):
+    return h.send(200, agentrun.list_batches(c["id"]))
+
+
+def post_studio_testdata(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, {"values": studio.td_save(b["id"], b.get("values") or [])})
+    except ValueError as e:
+        return h.send(400, {"error": str(e)})
+
+
+def post_studio_vault(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        if p.endswith("/delete"):
+            return h.send(200, studio.vault_delete(b["id"], b.get("item", "")))
+        if p.endswith("/reveal"):
+            return h.send(200, studio.vault_reveal(b["id"], b.get("item", "")))
+        return h.send(200, studio.vault_save(b["id"], b.get("entry") or {}))
+    except ValueError as e:
+        return h.send(400, {"error": str(e)})
+
+
+def post_studio_env(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.env_change(b["id"], b.get("action", ""), b.get("name", ""), b.get("url", "")))
+    except ValueError as e:
+        return h.send(400, {"error": str(e)})
+
+
+def post_studio_send(h, b, p):
+    if b.get("id") != studio.HOME and not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.handle(b["id"], b.get("event") or {}))
+
+
+def post_connections(h, b, p):
+    name, url = (b.get("name") or "").strip(), (b.get("url") or "").strip()
+    if not name or not url.startswith(("http://", "https://")):
+        return h.send(400, {"error": "a name and a full address (https://...) are needed"})
+    cid = b.get("id") or slug(name)
+    c = {**(conn(cid) or {}), "id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
+         "cred_prefix": (b.get("cred_prefix") or "").strip(), "max_pages": int(b.get("max_pages") or 30)}
+    if b.get("password"):
+        PASSWORDS[cid] = b["password"]
+    allc = [x for x in conns() if x["id"] != cid] + [c]
+    save_json(CONN_FILE, allc)
+    return h.send(200, public(c))
+
+
+def post_studio_manual_any(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.manual_do(b["id"], p.rsplit("/", 1)[1], b))
+    except (ValueError, KeyError) as e:
+        return h.send(400, {"error": str(e)})
+
+
+def post_studio_ai_any(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    what = p.rsplit("/", 1)[1]
+    try:
+        if what == "start":
+            return h.send(200, {"item": studio.ai_start(b["id"], b.get("kind") if b.get("kind") in ("security", "quality") else "golden", max(1, min(5, int(b.get("repeat") or (2 if b.get("twice") else 1)))), bool(b.get("holdout")))})
+        return h.send(200, studio.ai_do(b["id"], what, b))
+    except (ValueError, KeyError) as e:
+        return h.send(400, {"error": str(e)})
+    except Exception as e:                                           # noqa: BLE001
+        return h.send(500, {"error": redact(str(e).splitlines()[0], 200)})
+
+
+def post_studio_bug_draft(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.bug_draft(b["id"], str(b.get("case", "")), str(b.get("note", ""))))
+
+
+def post_studio_bug_new(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.bug_new(b["id"], b))
+    except ValueError as e:
+        return h.send(400, {"error": str(e)})
+
+
+def post_studio_bug_status(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    bug, err = studio.bug_set(b["id"], str(b.get("bug", "")), str(b.get("to", "")), str(b.get("note", "")), b.get("assignee"))
+    return h.send(409 if err else 200, {"error": err} if err else bug)
+
+
+def post_studio_bug_comment(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    bug = studio.bug_comment(b["id"], str(b.get("bug", "")), b.get("text", ""))
+    return h.send(200 if bug else 409, bug or {"error": "bug not found or the comment is empty"})
+
+
+def post_studio_doc_delete(h, b, p):
+    if not b.get("confirm") or not conn(b.get("id", "")):
+        return h.send(400, {"error": "confirm and a project are required"})
+    ok, msg = studio.remove_doc(b["id"], str(b.get("name", "")))
+    return h.send(200 if ok else 409, {"ok": True, "message": msg} if ok else {"error": msg})
+
+
+def post_model_any(h, b, p):
+    try:
+        what = p.rsplit("/", 1)[1]
+        if what == "key":
+            return h.send(200, modelcfg.save_key(str(b.get("provider", "")), b.get("key")))
+        if what == "recheck":
+            return h.send(200, modelcfg.recheck(str(b.get("provider", ""))))
+        if what == "remove":
+            return h.send(200, modelcfg.remove_key(str(b.get("provider", ""))))
+        if what == "settings":
+            return h.send(200, modelcfg.save_settings(b))
+    except ValueError as e:
+        return h.send(400, {"error": str(e)})
+    except Exception as e:                                           # noqa: BLE001
+        return h.send(400, {"error": modelcfg.explain(redact(str(e).splitlines()[0], 300))})
+    return h.send(404, {"error": "unknown"})
+
+
+def post_studio_bug_retest(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.retest_bug(b["id"], b.get("bug", "")))
+    except ValueError as exc:
+        return h.send(400, {"error": str(exc)})
+
+
+def post_studio_write_setting(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.set_write_setting(b["id"], b.get("mode", ""), bool(b.get("confirm")), bool(b.get("test_site"))))
+    except ValueError as exc:
+        return h.send(400, {"error": str(exc)})
+
+
+def post_studio_schedule(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    sch = schedule.write(cdir(b["id"]), b)
+    studio.audit(b["id"], "schedule_saved", f"{'on' if sch['enabled'] else 'off'} {sch['every']} {sch['time']}", "tester")
+    return h.send(200, {**sch, "next": schedule.next_run(sch), "warnings": studio.schedule_warnings(b["id"]) if sch.get("enabled") else []})
+
+
+def post_studio_ci(h, b, p):
+    if not ci_ok(b.get("token", "")) or not conn(b.get("id", "")):
+        return h.send(403, {"error": "wrong token, or CI is not switched on (set ATLAS_CI_TOKEN in .env)"})
+    ok, why = studio.run_unattended(b["id"], "started by CI")
+    return h.send(200 if ok else 409, {"started": ok, "reason": why})
+
+
+def post_connections_delete(h, b, p):
+    if not b.get("confirm"):
+        return h.send(400, {"error": "confirm is required"})
+    save_json(CONN_FILE, [x for x in conns() if x["id"] != b.get("id")])
+    PASSWORDS.pop(b.get("id"), None)
+    with LOCK:
+        zombie = JOBS.pop(b.get("id"), None)
+    if zombie:
+        zombie["cancel"] = True                                    # its thread ends at the next touch of the project
+    studio.forget(b.get("id"))
+    return h.send(200, {"ok": True})
+
+
+def post_judge(h, b, p):
+    if not b.get("confirm"):
+        return h.send(400, {"error": "confirm is required (this costs money)"})
+    bt = agentrun.load_batch(b.get("bid", ""))
+    run = next((r for r in (bt or {}).get("runs", []) if r["n"] == int(b.get("n") or 0)), None)
+    try:
+        return h.send(200, judge.judge(run)) if run else h.send(404, {"error": "run not found"})
+    except RuntimeError as e:
+        return h.send(400, {"error": str(e)})
+
+
+def post_discover(h, b, p, c):
+    job, err = start_job(c["id"], "discover", do_discover(c, bool(b.get("show")), bool(b.get("deep"))))
+    return h.send(409 if err else 200, {"error": err} if err else job)
+
+
+def post_atlas_move(h, b, p, c):
+    ov = load_json(cdir(c["id"]) / "overrides.json", {})
+    if b.get("tab"):
+        ov[b["key"]] = b["tab"]
+    else:
+        ov.pop(b.get("key"), None)
+    save_json(cdir(c["id"]) / "overrides.json", ov)
+    return h.send(200, {"ok": True})
+
+
+def post_tests_run(h, b, p, c):
+    job, err = start_job(c["id"], "tests", do_tests(c, b.get("ids")))
+    return h.send(409 if err else 200, {"error": err} if err else job)
+
+
+def post_upload(h, b, p, c):
+    raw = base64.b64decode(b.get("b64") or "")
+    if not raw or len(raw) > 25_000_000:
+        return h.send(400, {"error": "the file is empty or larger than 25 MB"})
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", b.get("name") or "file")[:80]
+    (cdir(c["id"]) / "uploads").mkdir(exist_ok=True)
+    (cdir(c["id"]) / "uploads" / name).write_bytes(raw)
+    return h.send(200, {"file": name, "bytes": len(raw)})
+
+
+def post_agents_run(h, b, p, c):
+    if not b.get("confirm"):
+        return h.send(400, {"error": "confirm is required: this sends real input to the product and may cost money"})
+    d = load_json(cdir(c["id"]) / "discovery.json", None)
+    e = next((x for x in agents.detect((d or {}).get("screens", []), (d or {}).get("endpoints", [])) if x["id"] == b.get("entry")), None)
+    if not e:
+        return h.send(404, {"error": "entry point not found - explore again"})
+    pl = agents.plan(e)
+    prompts = [{"key": v.get("key", f"p{i}"), "label": v.get("label", "Prompt"), "text": str(v.get("text", ""))[:4000], "expect": v.get("expect", "")}
+               for i, v in enumerate(b.get("prompts") or []) if str(v.get("text", "")).strip()]
+    if any(i["kind"] == "prompt" for i in pl["inputs"]) and not prompts:
+        return h.send(400, {"error": "choose at least one prompt"})
+    if len(prompts) > agentrun.MAX_RUNS:
+        return h.send(400, {"error": f"at most {agentrun.MAX_RUNS} prompts per batch"})
+    try:
+        inputs = resolve_inputs(c, pl["inputs"], b.get("inputs") or {})
+    except ValueError as err:
+        return h.send(400, {"error": str(err)})
+    email, pw = creds(c)
+    d_ = d
+
+    def fn(progress):
+        bt = agentrun.run_batch(c["url"], email, pw, e, inputs, prompts if any(i["kind"] == "prompt" for i in pl["inputs"]) else [],
+                                max(10, min(int(b.get("wait_s") or 90), 300)), usage_paths(d_), not b.get("show"), progress, c["id"])
+        learn(c, bt, e)
+        return {"batch": bt["id"], "findings": bt["totals"]["findings"]}
+    job, err = start_job(c["id"], "agent", fn)
+    return h.send(409 if err else 200, {"error": err} if err else job)
+
+
+GET = {
+    "/api/model/config": get_model_config,
+    "/api/health": get_health,
+    "/api/connections": get_connections,
+    "/api/studio/chat": get_studio_chat,
+    "/api/studio/projects": get_studio_projects,
+    "/api/studio/suite": get_studio_suite,
+    "/api/studio/cases": get_studio_cases,
+    "/api/studio/export.csv": get_studio_export_csv,
+    "/api/studio/report.html": get_studio_report_html,
+    "/api/studio/report.pdf": get_studio_report_html,
+    "/api/studio/ai": get_studio_ai,
+    "/api/studio/ai/run": get_studio_ai_run,
+    "/api/studio/understanding": get_studio_understanding,
+    "/api/studio/traces": get_studio_traces,
+    "/api/studio/trace": get_studio_trace,
+    "/api/studio/trace/compare": get_studio_trace_compare,
+    "/api/studio/ai/report": get_studio_ai_report,
+    "/api/studio/ai/golden.xlsx": get_studio_ai_golden_xlsx,
+    "/api/studio/ai/report.xlsx": get_studio_ai_golden_xlsx,
+    "/api/studio/ai/compare": get_studio_ai_compare,
+    "/api/studio/manual/session_summary": get_studio_manual_session_summary,
+    "/api/studio/readiness": get_studio_readiness,
+    "/api/studio/rtm": get_studio_rtm,
+    "/api/studio/rtm.csv": get_studio_rtm,
+    "/api/studio/manual": get_studio_manual,
+    "/api/studio/bug/retest_status": get_studio_bug_retest_status,
+    "/api/studio/write_setting": get_studio_write_setting,
+    "/api/studio/schedule": get_studio_schedule,
+    "/api/studio/ci/status": get_studio_ci_status,
+    "/api/studio/quality": get_studio_quality,
+    "/api/studio/testdata": get_studio_testdata,
+    "/api/studio/code": get_studio_code,
+    "/api/studio/code.py": get_studio_code,
+    "/api/studio/playbook_run": get_studio_playbook_run,
+    "/api/studio/vault": get_studio_vault,
+    "/api/studio/testdata/generate": get_studio_testdata_generate,
+    "/api/studio/testdata/records.csv": get_studio_testdata_records_csv,
+    "/api/studio/testdata.csv": get_studio_testdata_csv,
+    "/api/studio/env": get_studio_env,
+    "/api/studio/map": get_studio_map,
+    "/api/studio/audit": get_studio_audit,
+    "/api/studio/coverage": get_studio_coverage,
+    "/api/studio/coverage.csv": get_studio_coverage,
+    "/api/studio/gaps": get_studio_gaps,
+    "/api/studio/bugs": get_studio_bugs,
+    "/api/studio/bugs.csv": get_studio_bugs_csv,
+    "/api/studio/bugs.jira.csv": get_studio_bugs_jira_csv,
+    "/api/studio/export.xlsx": get_studio_export_xlsx,
+    "/api/studio/evidence": get_studio_evidence,
+    "/api/studio/ailog": get_studio_ailog,
+    "/api/studio/runs": get_studio_runs,
+    "/api/problems": get_problems,
+    "/api/job": get_job,
+    "/api/live.jpg": get_live_jpg,
+    "/api/batch": get_batch,
+    "/api/batch-shot": get_batch_shot,
+}
+GET_ANY = [
+]
+GET_PROJECT = {
+    "/api/atlas": get_atlas,
+    "/api/tests": get_tests,
+    "/api/results": get_results,
+    "/api/agents": get_agents,
+    "/api/agents/plan": get_agents_plan,
+    "/api/batches": get_batches,
+}
+
+POST = {
+    "/api/studio/testdata": post_studio_testdata,
+    "/api/studio/vault": post_studio_vault,
+    "/api/studio/vault/delete": post_studio_vault,
+    "/api/studio/vault/reveal": post_studio_vault,
+    "/api/studio/env": post_studio_env,
+    "/api/studio/send": post_studio_send,
+    "/api/connections": post_connections,
+    "/api/studio/bug/draft": post_studio_bug_draft,
+    "/api/studio/bug/new": post_studio_bug_new,
+    "/api/studio/bug/status": post_studio_bug_status,
+    "/api/studio/bug/comment": post_studio_bug_comment,
+    "/api/studio/doc/delete": post_studio_doc_delete,
+    "/api/studio/bug/retest": post_studio_bug_retest,
+    "/api/studio/write_setting": post_studio_write_setting,
+    "/api/studio/schedule": post_studio_schedule,
+    "/api/studio/ci": post_studio_ci,
+    "/api/connections/delete": post_connections_delete,
+    "/api/judge": post_judge,
+}
+POST_ANY = [
+    (lambda p: p.startswith("/api/studio/manual/") and p.count("/") == 4, post_studio_manual_any),
+    (lambda p: p.startswith("/api/studio/ai/") and p.count("/") == 4, post_studio_ai_any),
+    (lambda p: p.startswith("/api/model/"), post_model_any),
+]
+POST_PROJECT = {
+    "/api/discover": post_discover,
+    "/api/atlas/move": post_atlas_move,
+    "/api/tests/run": post_tests_run,
+    "/api/upload": post_upload,
+    "/api/agents/run": post_agents_run,
+}
+
+
 def main():
+    _log_to_file()
     studio.API = _studio_api()
     studio.recover_runs()                                                      # a run the last server lost is shown as interrupted, with a button to go on from where it stopped
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()

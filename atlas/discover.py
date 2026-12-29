@@ -9,7 +9,7 @@ import json
 import re
 from urllib.parse import urlparse
 
-from core import NO_LOGIN, SITE, THIRD_PARTY, Http, api_path, bare_path, full_url, host_of, go, is_site_api, norm_path, place_of, redact
+from core import NO_LOGIN, SITE, THIRD_PARTY, Http, api_path, bare_path, host_of, go, is_site_api, norm_path, place_of, redact
 import inside
 
 OPENAPI_PATHS = ["/api/v1/openapi.json", "/openapi.json", "/api/openapi.json", "/swagger.json", "/api/swagger.json", "/v1/openapi.json",

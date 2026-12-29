@@ -408,6 +408,11 @@ def execute(http, m, pb, path, body, hooks, progress=lambda s: None, budget=10.0
             last, changed = sig, time.time()
             now = next((_sid(s) for s in steps if re.match(r"running|in_progress|active", str(s.get("status")), re.I)), "")
             progress(f"{pb['name']}: {sum(bool(DONE_OK.match(str(s.get('status')))) for s in steps)} of {len(pb['steps']) or len(steps)} steps done" + (f", now “{now}”" if now else ""))
+            if hooks.get("tick"):
+                try:
+                    hooks["tick"]({**rec, "steps": _collect(None, {}, rid, pb, run, body)[0]})     # what each step shows now (no extra calls: only what the run itself carries)
+                except Exception:                                             # noqa: BLE001  (the live picture must never stop the run)
+                    pass
         costs = [usage_of(s)["cost"] for s in steps] + [usage_of(run)["cost"]]
         spent = max(sum(c for c in costs[:-1] if c is not None), costs[-1] or 0)
         rec["cost_reported"] = any(c is not None for c in costs)

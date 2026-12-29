@@ -231,7 +231,9 @@
         if (b.url && /^mailto:/.test(b.url)) { location.href = b.url; return; }
         if (b.url && /^(https?:\/\/|\/api\/)/.test(b.url)) { window.open(b.url, "_blank", "noopener"); return; }
         if (b.action === "open_report") { go("projects", PID); setTimeout(() => { const r = $("#runs"); if (r) { r.scrollIntoView(); r.querySelector("details") && (r.querySelector("details").open = true); } }, 700); return; }
-        sendEv({type: "action", action: b.action});
+        if (b.action === "open_tab") { if (b.trace) sessionStorage.setItem("atlas_trace", b.trace); go(b.tab || "overview", PID); return; }
+        const {label, style, ...extra} = b;
+        sendEv({...extra, type: "action", action: b.action});
       }
     };
     box.onscroll = () => { const far = box.scrollHeight - box.scrollTop - box.clientHeight > 240; $("#jump").style.display = far ? "block" : "none"; };

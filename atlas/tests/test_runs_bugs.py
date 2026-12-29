@@ -80,7 +80,7 @@ def _update(tmp_path, monkeypatch, old, new, ai):
     monkeypatch.setattr(studio, "_explore", lambda c, conn, p: (tmp_path / "discovery.json").write_text(json.dumps(new), encoding="utf-8"))
     monkeypatch.setattr(brain, "available", lambda: True)
     calls = []
-    monkeypatch.setattr(brain, "ask_json", lambda *a, **k: calls.append(1) or ai)
+    monkeypatch.setattr(brain, "ask_json", lambda *a, **k: calls.append("understand" if "write what the product is" in str(a[0]) else "suite") or ({} if "write what the product is" in str(a[0]) else ai))
     monkeypatch.setattr(studio, "_brief_prompt", lambda *a, **k: "prompt")
     monkeypatch.setattr(studio.atlas_mod, "build", lambda e, s, o: [])
     monkeypatch.setattr(studio.testgen, "make_cases", lambda *a, **k: [])
@@ -103,10 +103,10 @@ def test_updating_a_suite_adds_only_what_is_new_with_ids_that_never_clash(tmp_pa
     cid, calls = _update(tmp_path, monkeypatch, _discovery({"/": ["Buy"]}), _discovery({"/": ["Buy"], "/blog": []}), brief)
     out = studio.update_suite(cid, lambda m: None)
     ids = [i["id"] for i in studio.state(cid)["suite"]]
-    assert out["added"] == 1 and len(calls) == 1 and ids[0] == "S1" and ids[1].startswith("U1-")       # the duplicate of "Buy something" was dropped
+    assert out["added"] == 1 and calls == ["suite", "understand"] and ids[0] == "S1" and ids[1].startswith("U1-")       # the duplicate of "Buy something" was dropped
     assert studio.state(cid)["suite"][1]["new"] is True and studio.state(cid)["last_update"]["added"] == [ids[1]]
     out2 = studio.update_suite(cid, lambda m: None)                                                      # a second update with nothing new
-    assert out2["added"] == 0 and len(calls) == 1 and [i["id"] for i in studio.state(cid)["suite"]] == ids and "up to date" in " ".join(studio.state(cid)["msgs"][-1]["lines"])
+    assert out2["added"] == 0 and len(calls) == 2 and [i["id"] for i in studio.state(cid)["suite"]] == ids and "up to date" in " ".join(studio.state(cid)["msgs"][-1]["lines"])
     brief["scenarios"][0]["title"], brief["scenarios"][0]["steps"] = "Open the Pricing page", [{"do": "goto", "value": "/pricing"}, {"do": "expect_text", "value": "Pricing"}]
     (tmp_path / "discovery.json").write_text(json.dumps(_discovery({"/": ["Buy"], "/blog": []})), encoding="utf-8")
     monkeypatch.setattr(studio, "_explore", lambda c, conn, p: (tmp_path / "discovery.json").write_text(json.dumps(_discovery({"/": ["Buy"], "/blog": [], "/pricing": []})), encoding="utf-8"))

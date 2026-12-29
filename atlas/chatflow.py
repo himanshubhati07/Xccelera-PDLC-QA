@@ -7,12 +7,13 @@ import re
 import threading
 import time
 import covlist
-import urllib.parse
 import explorer_ext, studio_ext
 import brain
 import discover
 import docs as docs_mod
 
+import understand as understand_mod
+import chatactions
 import studio as S
 
 def _match_items(cid, text):
@@ -32,6 +33,12 @@ def _route(cid, text):
     """Free text from the tester: decide what they want (test all / a part / what is new / a question) and do it."""
     s, c = S.state(cid), S.API.conn(cid)
     t = text.lower()
+    if re.search(r"\b(think of|more tests|other tests|what else (can|could|should) (we|i|you) test|aur (kya )?test|aur tests?)\b", t):
+        return S.handle(cid, {"type": "action", "action": "ideas"}, quiet=True)
+    if re.search(r"\b(what (is|does) (this|the) (site|product|app|website)|what did you (understand|learn)|understanding|samjh|samajh)\b", t):
+        return S.handle(cid, {"type": "action", "action": "understand" if not understand_mod.load(S.API.cdir(cid)) else "show_understanding"}, quiet=True)
+    if re.search(r"\b(test map|kinds of testing|types of testing|testing types|guide coverage)\b", t):
+        return S.handle(cid, {"type": "action", "action": "test_map"}, quiet=True)
     if re.search(r"\b(coverage|untested|not (yet )?tested|what (is|was|has been) tested)\b", t) and not re.search(r"\b(gap|gaps|docs?|documents?|guide)\b", t):
         cov = S.coverage_of(cid)
         return S.say(cid, (covlist.summary(cov) + " The full list is in the Coverage tab.") if cov["items"] else "Nothing is explored yet. Build the test suite first.", "text")
@@ -401,222 +408,7 @@ def handle(cid, ev, quiet=False):
         S.CMDS[cid].put({"cmd": "file", "path": paths[0] if paths else "", "paths": paths})
         return {"id": cid}
     if t == "action":
-        a = ev.get("action")
-        if a == "access_public":
-            S.access_public(cid)
-        elif a == "access_login":
-            S.ask_access(cid, login_only=True)
-        elif a == "no_docs":
-            S.say(cid, "No documents. I explore the site and build the suite from what I see.", "text", who="user")
-            S.say(cid, "Ready when you are.", "text", buttons=[S.btn("Build my test suite", "build", "pri")])
-        elif a == "build":
-            if s["suite"]:
-                S._start(cid, "studio", lambda p: S.update_suite(cid, p), "Update my test suite (add what is new, fix what changed)", echo=not quiet)
-            else:
-                S._start(cid, "studio", lambda p: S.build_suite(cid, p), "Build my test suite", echo=not quiet)
-        elif a == "build_resume":
-            if S.build_checkpoint(cid):
-                S._start(cid, "studio", lambda p: S.build_suite(cid, p, resume=True), "Go on with the cut-off build", echo=not quiet)
-            else:
-                S.say(cid, "There is nothing to go on with (the build finished, or it was more than a day ago). Build the suite again.", "text", buttons=[S.btn("Build my test suite", "build_fresh", "pri")])
-        elif a == "build_fresh":
-            S._start(cid, "studio", lambda p: S.build_suite(cid, p), "Start over: rebuild the whole suite", echo=not quiet)
-        elif a == "run_updated":
-            lu = s.get("last_update") or {}
-            ids = [i for i in (lu.get("added") or []) + (lu.get("changed") or []) if any(x["id"] == i for x in s["suite"])]
-            if not ids:
-                S.say(cid, "There is nothing added or changed to run. Press “Re-run the whole suite” instead.", "text", buttons=[S.btn("Re-run the whole suite", "run", "pri")])
-            else:
-                S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=ids, kind="new", note=f"{len(lu.get('added') or [])} added, {len(lu.get('changed') or [])} changed by the last update"),
-                       "Run the new and changed tests", echo=not quiet)
-        elif a == "update_run":
-            def go_ur(p):
-                out = S.update_suite(cid, p)
-                return S.run_suite(cid, p, kind="update_run", note=f"{out.get('added', 0)} added, {out.get('changed', 0)} renamed, {out.get('stale', 0)} to look at") if S.state(cid)["suite"] else out
-            S._start(cid, "studio", go_ur, "Update the suite, then run everything again", echo=not quiet)
-        elif a == "run":
-            if not s["suite"]:
-                S.say(cid, "There is no suite yet. Build it first.", "text", buttons=[S.btn("Build my test suite", "build", "pri")])
-            else:
-                S._start(cid, "studio", lambda p: S.run_suite(cid, p), "Re-run the whole suite" if S._ran_before(cid) else "Start testing everything", echo=not quiet)
-        elif a == "run_items":
-            ids = ev.get("ids") or []
-            names = [i["title"] for i in s["suite"] if i["id"] in ids]
-            S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=ids), "Test only: " + "; ".join(names)[:140], echo=not quiet)
-        elif a == "reground":
-            r = S.reground_suite(cid)
-            ch = r["changes"]
-            if r["no_ground_truth"]:
-                S.say(cid, "I do not have the real words of the pages yet. Press “Is anything new on the site?” first: it explores the site again and keeps them.", "text", buttons=[S.btn("Is anything new on the site?", "check_changes")])
-            else:
-                S.say(cid, "Checked every expected word in the scenarios against the real pages.", "card", title="Test cases cleaned",
-                    lines=[f"{ch.get('checked', 0)} checks looked at the page as it loads: {ch.get('kept', 0)} confirmed, {ch.get('converted', 0) + ch.get('fixed', 0)} corrected, {ch.get('dropped', 0)} removed because the page never shows those words",
-                           f"{ch.get('after_action', 0)} more checks name text that only appears after an action (a new record, an error message): left as they were",
-                           f"Words not on the real page: {r['before']['checks_on_invented_words']} before, {r['after']['checks_on_invented_words']} now"])
-        elif a == "negatives":
-            def go_neg(p):
-                ids = S.build_negative_items(cid, p)
-                det = [i for i in S.edge_items(cid, S.load_json(S.API.cdir(cid) / "discovery.json", {}) or {}, s["suite"])]
-                s["suite"] += det
-                S.save(cid)
-                return S.run_suite(cid, p, only=ids + [i["id"] for i in det if i.get("variant") == "negative"], kind="new", note="New edge-case scenarios") if (ids or det) else {}
-            S._start(cid, "studio", go_neg, "Write and run negative scenarios", echo=not quiet)
-        elif a == "edge_cases":
-            def go_edge(p):
-                d = S.load_json(S.API.cdir(cid) / "discovery.json", None) or {}
-                new = S.edge_items(cid, d, s["suite"])
-                if not new:
-                    S.say(cid, "There are no fields to try awkward values on, or the edge cases are already in the suite.", "text")
-                    return {}
-                s["suite"] += new
-                S.save(cid)
-                S.say(cid, f"Added {len(new)} edge-case scenarios (awkward values typed into the fields, never saved).", "text", buttons=[S.btn("Run them now", "run_items", ids=[i["id"] for i in new])])
-                return S.run_suite(cid, p, only=[i["id"] for i in new], kind="new", note="New edge-case scenarios")
-            S._start(cid, "studio", go_edge, "Add and run edge cases", echo=not quiet)
-        elif a == "find_playbooks":
-            S._start(cid, "studio", lambda p: {"items": len(studio_ext.refresh(cid, p))}, "Find playbooks and roles", echo=not quiet)
-        elif a == "add_role_login":
-            studio_ext.ask_role_login(cid)
-        elif a in ("api_host_yes", "api_host_no"):
-            S.answer_other_host(cid, str(ev.get("host") or ""), a == "api_host_yes")
-        elif a == "explore_form":
-            explorer_ext.ask_goal(cid)
-        elif a == "check_changes":
-            S._start(cid, "studio", lambda p: S.check_changes(cid, p), "Is anything new on the site?", echo=not quiet)
-        elif a == "test_new":
-            def go(p):
-                keep = list((s.get("pending_new") or {}).get("impacted") or [])
-                ids = S.build_new_items(cid, p)
-                return S.run_suite(cid, p, only=ids + keep, kind="new", note=f"{len(ids)} new test item(s) and {len(keep)} affected existing test(s)")
-            S._start(cid, "studio", go, "Test the new things", echo=not quiet)
-        elif a == "replay":
-            rid = ev.get("run") or ""
-            S._start(cid, "studio", lambda p: S.replay(cid, p, rid), "Replay that run", echo=not quiet)
-        elif a == "retest_impacted":
-            ids = list((s.get("pending_new") or {}).get("impacted") or [])
-            s["pending_new"] = None
-            S.save(cid)
-            if not ids:
-                return S.say(cid, "There are no affected tests to re-test. Press “Is anything new on the site?” to look again.", "text")
-            S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=ids, kind="new", note="Tests touched by what changed on the site"), "Re-test the affected tests", echo=not quiet)
-        elif a == "doc_api_tests":
-            def go_doc(p):
-                items = S.build_doc_api_items(cid, p)
-                return S.run_suite(cid, p, only=[i["id"] for i in items], kind="new", note="API checks written from the technical document") if items else {}
-            S._start(cid, "studio", go_doc, "Write API tests from the documents", echo=not quiet)
-        elif re.fullmatch(r"opt_\d+", a) and S.live(cid):
-            lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
-            S.say(cid, lab, "text", who="user")
-            S.CMDS[cid].put({"cmd": a})
-        elif a == "wf_issue":
-            st = s.get("wf_stall") or {}
-            bug = S.bug_new(cid, {"title": f"Workflow stopped after {st.get('done', '?')} of {st.get('total') or '?'} stages without an approval or an error message",
-                                "steps": ["Open the workflow page " + str(st.get("page", "")), "Start the workflow and let it run stage by stage", "Wait for the next stage to start"],
-                                "expected": "Every stage starts and finishes, or the product says what it needs", "actual": st.get("summary", "") + " " + " ".join(st.get("notes", [])),
-                                "severity": "High", "module": "Workflow", "by": "Atlas"})
-            S.say(cid, f"Reported as {bug['id']}: {bug['title']}", "text")
-        elif a == "wf_resume":
-            wf = next((i for i in s["suite"] if i["type"] == "workflow"), None)
-            if not wf:
-                return S.say(cid, "There is no workflow test in this suite.", "text")
-            s["wf_resume"] = True
-            S.save(cid)
-            S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=[wf["id"]], kind="workflow"), "Continue the workflow from where it is", echo=not quiet)
-        elif a == "visual_accept":
-            S.visual_accept(cid)
-        elif a == "roles_accept":
-            S.roles_accept(cid)
-        elif a == "redo_unclean":
-            if S.live(cid):
-                return S.say(cid, "A run is going right now. Wait for it to finish, or stop it first.", "text")
-            S._start(cid, "studio", lambda p: S.redo_unclean(cid, p), "Fix and re-run the tests that did not run cleanly")
-        elif a == "resume_run":
-            if S.live(cid):
-                return S.say(cid, "A run is going right now. Wait for it to finish, or stop it first.", "text")
-            S.resume_run(cid)
-        elif a in ("allow_load", "deny_load"):
-            s["allow_load"] = a == "allow_load"
-            S.audit(cid, "load_check_allowed" if s["allow_load"] else "load_check_denied", "", "tester")
-            S.save(cid)
-            S.say(cid, "Yes, allow it" if s["allow_load"] else "Not now", "text", who="user")
-            S.say(cid, "Allowed. The next run includes the load check." if s["allow_load"] else "Fine. The load check stays skipped until you allow it.", "text",
-                buttons=[S.btn("Run the load check now", "run_items", "pri", ids=["LOAD-basic"])] if s["allow_load"] else [])
-        elif a in ("allow_signup", "deny_signup"):
-            s["allow_signup"] = a == "allow_signup"
-            S.audit(cid, "signup_checks_allowed" if s["allow_signup"] else "signup_checks_denied", "", "tester")
-            S.save(cid)
-            S.say(cid, "Yes, allow them" if s["allow_signup"] else "Not now", "text", who="user")
-            S.say(cid, "Allowed. The next run creates test accounts on the sign-up." + ("" if S.test_inbox(cid) else " Add a test inbox in the Credentials tab to also check the confirmation e-mail and the first sign-in.")
-                if s["allow_signup"] else "Fine. The sign-up check stays skipped until you allow it.", "text",
-                buttons=[S.btn("Run the sign-up check now", "run_items", "pri", ids=["AUTH-signup"])] if s["allow_signup"] else [])
-        elif a in ("allow_auth", "deny_auth"):
-            s["allow_auth"] = a == "allow_auth"
-            S.audit(cid, "auth_checks_allowed" if s["allow_auth"] else "auth_checks_denied", "", "tester")
-            S.save(cid)
-            S.say(cid, "Yes, allow them" if s["allow_auth"] else "Not now", "text", who="user")
-            S.say(cid, "Allowed. I will try wrong passwords and wrong codes the next time the suite runs." if s["allow_auth"] else "Fine. The login-security check stays skipped until you allow it.", "text",
-                buttons=[S.btn("Run the whole suite now", "run", "pri")] if s["allow_auth"] else [])
-        elif re.fullmatch(r"opt_\d+", a) and S.live(cid):
-            lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
-            S.say(cid, lab, "text", who="user")
-            S.CMDS[cid].put({"cmd": a})
-        elif a == "wf_resume":
-            wf = next((i for i in s["suite"] if i["type"] == "workflow"), None)
-            if not wf:
-                return S.say(cid, "There is no workflow test in this suite.", "text")
-            s["wf_resume"] = True
-            S.save(cid)
-            S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=[wf["id"]], kind="workflow"), "Continue the workflow from where it is", echo=not quiet)
-        elif a == "visual_accept":
-            S.visual_accept(cid)
-        elif a.startswith("wf_pick_") and S.live(cid):
-            try:
-                pick = (s.get("wf_candidates") or [])[int(a[8:])]
-            except (ValueError, IndexError):
-                return {"id": cid}
-            S.say(cid, f"Use {pick['path']}", "text", who="user")
-            S.CMDS[cid].put({"cmd": "target", "value": pick["path"]})
-        elif a in ("heal_yes", "heal_no"):
-            S.heal_apply(cid, a == "heal_yes")
-        elif a == "mail_draft":
-            d = S.mail_draft(cid)
-            S.say(cid, "Here is a short e-mail for your team. Nothing is sent from here: open it in your mail app and press Send there.\n\n**Subject:** " + d["subject"] + "\n\n" + d["body"],
-                buttons=[S.btn("Open in my mail app", "open_url", "pri", url=d["mailto"]), S.btn("Open the full report", "open_url", url=f"/api/studio/report.html?id={urllib.parse.quote(cid)}")])
-        elif a == "autoapprove_info":
-            pol = S.approval_policy(cid)
-            S.say(cid, ("**Auto-approve is ON** for this test site: when a staged workflow stops at an approval or sign-off, Atlas presses it, writes what the confirmation said in the chat and in the audit log, and carries on (at most " + str(S.MAX_AUTO_GATES) + " gates per run)."
-                      if pol["active"] else "**Auto-approve is OFF.** Atlas never approves on its own: a workflow stops at each approval and waits for you.") +
-                "\n\nTurn it on only for a site that is yours to test. It never works on a site that is not marked as a TEST site, and a real approval in a live product cannot be undone.",
-                buttons=[S.btn("Turn it OFF", "autoapprove_off", "pri")] if pol["on"] else [S.btn("Yes: this is our TEST site, approve gates automatically there", "autoapprove_on", "pri")])
-        elif a in ("autoapprove_on", "autoapprove_off"):
-            c2 = dict(S.API.conn(cid))
-            on = a == "autoapprove_on"
-            c2["auto_approve"] = on
-            if on:
-                c2["safe_hosts"] = sorted(set(c2.get("safe_hosts", [])) | {S._host(c2.get("url", ""))})
-            S.API.save_conn(c2)
-            S.audit(cid, "auto_approve_on" if on else "auto_approve_off", c2.get("url", ""), "tester")
-            S.say(cid, "Auto-approve is now ON for this test site. Workflows will approve their gates and carry on by themselves." if on else "Auto-approve is now OFF. Atlas will stop at every approval again.")
-        elif a == "gap_report":
-            S._start(cid, "studio", lambda p: S.docs_vs_app(cid, p), "Compare the documents with the application", echo=not quiet)
-        elif a == "gap_tests":
-            def go_gap(p):
-                ids = S.build_gap_items(cid, p)
-                return S.run_suite(cid, p, only=ids, kind="new", note="Tests for what the documents say and the site does not do") if ids else {}
-            S._start(cid, "studio", go_gap, "Write tests for the untested features", echo=not quiet)
-        elif a == "not_now":
-            S.say(cid, "Not now", "text", who="user")
-            s["pending_new"] = None
-            S.save(cid)
-        elif a == "stop" and S.stop_work(cid):
-            S.say(cid, "Stop", "text", who="user")
-        elif a in ("pause", "resume", "stop", "skip_next") and S.live(cid) and S.CTL.get(cid) and not (a == "stop" and s["run"].get("state") == "paused"):
-            S.say(cid, {"pause": "Pause", "resume": "Resume", "stop": "Stop the run", "skip_next": "Skip the next test"}[a], "text", who="user")
-            S.control(cid, a)
-        elif a in S.ACTION_TEXT and S.live(cid):
-            S.say(cid, S.ACTION_TEXT[a], "text", who="user")
-            S.CMDS[cid].put({"cmd": {"skip_agents": "skip"}.get(a, a)})
-        return {"id": cid}
+        return chatactions.do(cid, s, ev, quiet)
     if t == "text":
         text = (ev.get("text") or "").strip()
         if not text:

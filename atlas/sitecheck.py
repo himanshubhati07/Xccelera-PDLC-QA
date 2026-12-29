@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core import go, redact, snap
+from core import go, pages_to_open, redact, snap
 import driver
 
 MAX_PAGES = 10
@@ -239,13 +239,7 @@ def security_checks(page, base, path="/"):
 
 def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
     """Check up to MAX_PAGES pages. Returns (cards, per_page_rows). signed_out() tells whether the site ended the session (and signs in again): what was seen then is not judged, the page is opened again."""
-    todo, seen_paths = [], set()
-    for s in screens:                       # a menu-driven site shows many screens on one address: open each address once
-        key = (s.get("path") or "") + (s.get("route") or "")
-        if not s.get("error") and s.get("path") and key not in seen_paths:
-            seen_paths.add(key)
-            todo.append(s)
-    todo = todo[:MAX_PAGES]
+    todo = pages_to_open(screens, MAX_PAGES)
     cards, rows, seen_int, seen_ext = [], [], {}, {}
     for i, s in enumerate(todo):
         progress(f"{i + 1}/{len(todo)} {s['path']}")

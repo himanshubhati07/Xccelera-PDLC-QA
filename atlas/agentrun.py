@@ -17,7 +17,6 @@ import re
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import urlparse
 
 import driver
 import pageread
@@ -494,8 +493,6 @@ def offer_blocked_inputs(page, ask, wait_ms=60000):
 MAX_EXTENDS = 6                                   # a stage that is still visibly working at its time limit gets another wait_s, up to this many times (about 35 minutes in all)
 WORKING_RX = re.compile(r"\b(reading|processing|extracting|analy[sz]ing|running|in progress|loading|uploading|working on|so far|please wait|may take|can take)\b|\d+\s?%", re.I)
 QUIET_S, MAX_READS, READ_EVERY_S = 45, 3, 60      # a stage that shows no change for QUIET_S seconds is read by the AI (at most MAX_READS times, READ_EVERY_S apart)
-GATE_RX = re.compile(r"\bgate\b|approve|sign.?off|awaiting approval", re.I)
-
 
 GATE_PICKS = (re.compile(r"\bgate\s*[a-z0-9]\b", re.I), re.compile(r"\b(approve|sign.?off)\b", re.I), re.compile(r"awaiting approval|needs (your )?approval", re.I))
 
@@ -710,6 +707,8 @@ def run_workflow(base, email, password, entry, inputs, wait_s, usage_paths, head
             if shot:
                 (BATCHES / bid / f"{n}.jpg").write_bytes(shot)
             runs.append(res)
+            if hasattr(progress, "stage_done"):
+                progress.stage_done(res)                                      # the live agent flow
             if hasattr(progress, "emit"):
                 progress.emit({"kind": "runend", "n": n, "label": label, "findings": len(res["findings"]), "tokens": res["tokens"]["total"], "seconds": res["seconds"]})
             return res

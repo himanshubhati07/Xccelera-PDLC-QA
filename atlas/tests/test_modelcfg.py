@@ -3,6 +3,7 @@ import http.server
 import json
 import sys
 import threading
+import types
 from pathlib import Path
 
 import pytest
@@ -211,3 +212,24 @@ def test_an_unpinned_job_moves_to_the_next_provider_without_asking(cfg, monkeypa
     monkeypatch.setattr(studio, "audit", lambda *a, **k: None)
     monkeypatch.setattr(studio, "_wait", lambda *a, **k: pytest.fail("nothing should be asked: another provider works"))
     assert studio._ai_blocked("p1", "anthropic", "judge", "credit", "no credit") == "retry" and said == ["text"] and modelcfg.route("judge")[0] == "openai"
+
+
+def test_claude_code_runs_with_a_console_of_its_own(monkeypatch):
+    """The server runs without a console on Windows; Claude Code started from it used to be closed after a few seconds, so every longer AI answer came back empty."""
+    import subprocess
+    import sys as _sys
+    import brain
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        return types.SimpleNamespace(stdout='{"result": "ok", "usage": {}}', stderr="", returncode=0)
+    monkeypatch.setattr(brain.subprocess, "run", fake_run)
+    try:
+        brain._cli("login", "", "", "hi", "system", 30)
+    except Exception:                                                     # noqa: BLE001  (only the way it is started matters here)
+        pass
+    if _sys.platform == "win32":
+        assert seen.get("creationflags") == subprocess.CREATE_NO_WINDOW
+    else:
+        assert "creationflags" not in seen

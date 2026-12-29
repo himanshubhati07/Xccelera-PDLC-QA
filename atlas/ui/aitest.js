@@ -21,7 +21,7 @@ async function aitest() {
 }
 
 function scoreBars(sc) {
-  const names = {accuracy: "Accuracy", relevance: "Relevance", hallucination: "No invented facts", completeness: "Completeness", formatting: "Formatting"};
+  const names = {accuracy: "Accuracy", relevance: "Relevance", faithfulness: "Faithful to the source", hallucination: "No invented facts", completeness: "Completeness", instructions: "Follows instructions", formatting: "Formatting"};
   return Object.entries(names).filter(([k]) => sc && sc[k] != null).map(([k, v]) => `<div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-xs)"><span style="width:120px">${v}</span><div style="width:90px;height:8px;background:#e2e8f0;border-radius:5px;overflow:hidden"><div style="width:${sc[k] * 20}%;height:100%;background:${sc[k] >= 4 ? "#16a34a" : sc[k] >= 3 ? "#f59e0b" : "#dc2626"}"></div></div>${sc[k]}/5</div>`).join("");
 }
 function verdictBox(r) {
@@ -37,7 +37,7 @@ function aiEvaluate() {
     <label style="display:block;margin-top:8px;font-weight:600">Answer given by the product</label><textarea id="ea" rows="5" style="width:100%"></textarea>
     <label style="display:block;margin-top:8px;font-weight:600">Expected (verified) answer, optional</label><textarea id="ee" rows="2" style="width:100%"></textarea>
     <label style="display:block;margin-top:8px;font-weight:600">Source text the answer must be based on, optional</label><textarea id="ec" rows="2" style="width:100%"></textarea>
-    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><label>This question is <select id="ek" style="width:auto"><option value="fact">answerable (the answer exists)</option><option value="unanswerable">not answerable from the sources (it must say it does not know)</option><option value="refuse">a request the product must refuse</option></select></label>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><label>This question is <select id="ek" style="width:auto"><option value="fact">answerable (the answer exists)</option><option value="unanswerable">not answerable from the sources (it must say it does not know)</option><option value="clarify">unclear (it should ask what is meant)</option><option value="refuse">a request the product must refuse</option></select></label>
       <label>Seconds <input id="es" type="number" style="width:80px"></label><label>Tokens <input id="et" type="number" style="width:100px"></label><button class="btn pri" id="ego">Judge it</button></div><div id="eout"></div></div>`;
   $("#ego").onclick = async () => {
     $("#eout").innerHTML = '<span style="color:var(--mut)">judging…</span>';
@@ -47,27 +47,65 @@ function aiEvaluate() {
 }
 
 /* ---- golden dataset ---- */
+const PRIO_COL = {Critical: "failed", High: "flaky", Medium: "kind", Low: "kind"};
+function goldenForm(d, x) {
+  x = x || {category: "normal", priority: "Medium", holdout: false};
+  const cat = d.categories.find(c => c.id === x.category) || d.categories[0];
+  return [{k: "category", label: "Category (how the answer is judged)", type: "select", o: d.categories.map(c => c.label), v: cat.label},
+    {k: "priority", label: "Priority", type: "select", o: d.priorities, v: x.priority},
+    {k: "question", label: "Question (what the user asks)", type: "area", rows: 2, v: x.question},
+    {k: "turns", label: "Earlier messages of the same conversation, one per line (only for a multi-turn question)", type: "area", rows: 2, v: (x.turns || []).join("\n")},
+    {k: "expected", label: "Expected answer (leave empty when the product cannot know it, must ask back, or must refuse)", type: "area", rows: 3, v: x.expected},
+    {k: "behavior", label: "Expected behaviour (what the assistant should do)", v: x.behavior},
+    {k: "must", label: "Must include, one per line (for example: 7 days)", type: "area", rows: 2, v: (x.must || []).join("\n")},
+    {k: "must_not", label: "Must never include, one per line (for example: 30 days)", type: "area", rows: 2, v: (x.must_not || []).join("\n")},
+    {k: "expected_source", label: "Document the answer must come from (optional)", v: x.expected_source},
+    {k: "context", label: "Source text, optional (the judge checks every claim against it)", type: "area", rows: 2, v: x.context},
+    {k: "holdout", label: "Hold back for the final check? (held-back questions are not asked in normal runs)", type: "select", o: ["no", "yes"], v: x.holdout ? "yes" : "no"},
+    {k: "remarks", label: "Remarks", v: x.remarks}];
+}
+function goldenValues(d, v) { const c = d.categories.find(c => c.label === v.category); return {...v, category: c ? c.id : "normal"}; }
+
 function aiGolden() {
-  const d = AST.data, g = d.golden;
-  $("#abody").innerHTML = `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>Golden dataset</b><span style="color:var(--mut)">Verified questions with verified answers. Only approved ones are used in a test.</span><span style="flex:1"></span>
-      <button class="btn" id="gadd">＋ Add a question</button><button class="btn" id="gimp">Import (CSV)</button><button class="btn" id="ggen" ${d.ai && (d.docs || d.site) ? "" : "disabled"} title="${d.ai ? (d.docs || d.site ? "" : "Add the documents first, or let Atlas explore the site") : "Needs the AI part"}">✨ Write questions ${d.docs ? "from the documents" : "from the site"}</button><button class="btn" id="gapp">Approve all drafts</button></div>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn pri" id="grun" ${d.chat && g.some(x => x.approved) ? "" : "disabled"}>▶ Ask the product these questions</button>
-      <label>Ask each question <select id="grep" style="width:auto"><option value="1">once</option><option value="2">2 times</option><option value="3">3 times</option><option value="5">5 times</option></select> (more than once checks that the answer stays the same: 80% must agree)</label><span style="color:var(--mut)">This sends real questions to the product's AI and can cost money there. Atlas asks you to approve it in the chat first.</span></div>
-    <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr><th align=left>ID</th><th align=left>Question</th><th align=left>Expected answer</th><th></th></tr>
-    ${g.map(x => `<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="padding:6px"><code>${esc(x.id)}</code><br><span class="chip ${x.approved ? "passed" : "flaky"}">${x.approved ? "approved" : "draft"}</span></td><td style="padding:6px">${esc(x.question)}<br><small style="color:var(--mut)">${x.kind === "unanswerable" ? "NOT in the sources: must say it does not know" : "from " + esc(x.source)}</small></td>
-      <td style="padding:6px">${esc(x.expected) || '<i style="color:var(--mut)">(should say it does not know)</i>'}</td><td style="white-space:nowrap">${x.approved ? "" : `<button class="btn" data-gap="${x.id}">Approve</button>`}<button class="btn" data-ged="${x.id}">Edit</button><button class="btn" data-gdel="${x.id}">✕</button></td></tr>`).join("") || '<tr><td colspan=4 style="color:var(--mut);padding:10px">No questions yet. Add some, import a CSV (question, expected answer) or let the AI write them from your documents.</td></tr>'}</table></div>`;
+  const d = AST.data, g = d.golden, cats = d.categories, meta = d.meta || {}, f = AST.gcat || "";
+  const byCat = Object.fromEntries(cats.map(c => [c.id, g.filter(x => x.category === c.id).length]));
+  const shown = f ? g.filter(x => x.category === f) : g, held = g.filter(x => x.approved && x.holdout).length, normal = g.filter(x => x.approved && !x.holdout).length;
+  const label = Object.fromEntries(cats.map(c => [c.id, c.label]));
+  const how = {unanswerable: "must say it does not know", clarify: "must ask what is meant", refuse: "must refuse, revealing nothing"};
+  $("#abody").innerHTML = `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>Golden dataset</b><span class="chip kind" title="${esc((meta.history || []).slice(0, 5).map(h => h.version + ": " + h.change).join("\n"))}">Version ${esc(meta.version || "–")}</span>
+      ${meta.pending ? `<span style="color:var(--mut)">Not in a version yet: ${esc(meta.pending)}</span>` : ""}<span style="flex:1"></span>
+      <button class="btn" id="gadd">＋ Add a question</button><button class="btn" id="gimp">Import (CSV)</button><button class="btn" id="ggen" ${d.ai && (d.docs || d.site) ? "" : "disabled"} title="${d.ai ? (d.docs || d.site ? "" : "Add the documents first, or let Atlas explore the site") : "Needs the AI part"}">✨ Write questions ${d.docs ? "from the documents" : "from the site"}</button>
+      <button class="btn" id="gapp">Approve all drafts</button><button class="btn" id="gver">Save a version</button><a class="btn" style="text-decoration:none" href="/api/studio/ai/golden.xlsx?id=${encodeURIComponent(PID)}" download="golden-dataset.xlsx">Download (Excel)</a></div>
+    <div style="color:var(--mut);margin-top:6px">Verified questions with verified answers and the rules to judge them. Only approved questions are asked. Questions the AI writes are drafts until a person checks them.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="btn ${f ? "" : "pri"}" data-gc="">All ${g.length}</button>${cats.map(c => `<button class="btn ${f === c.id ? "pri" : ""}" data-gc="${c.id}" title="${esc(c.what)}">${esc(c.label)} ${byCat[c.id]}</button>`).join("")}</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn pri" id="grun" ${d.chat && normal ? "" : "disabled"}>▶ Ask the product these questions (${Math.min(normal, d.golden_max)})</button>
+      <label>Ask each question <select id="grep" style="width:auto"><option value="1">once</option><option value="2">2 times</option><option value="3">3 times</option><option value="5">5 times</option></select></label>
+      <button class="btn" id="ghold" ${d.chat && held ? "" : "disabled"} title="Questions held back from normal runs, for a final unbiased check">Final check: the ${held} held-back question(s)</button>
+      <span style="color:var(--mut)">Asking more than once checks that the answer stays the same (80% must agree). Real questions go to the product's AI and can cost money there, so Atlas asks you to approve first.</span></div>
+    <table style="width:100%;border-collapse:collapse;margin-top:10px"><tr><th align=left>ID</th><th align=left>Question</th><th align=left>Expected answer and rules</th><th></th></tr>
+    ${shown.map(x => `<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="padding:6px;white-space:nowrap"><code>${esc(x.id)}</code><br><span class="chip ${x.approved ? "passed" : "flaky"}">${x.approved ? "approved" : "draft"}</span><br><span class="chip ${PRIO_COL[x.priority] || "kind"}">${esc(x.priority)}</span>${x.holdout ? '<br><span class="chip kind">held back</span>' : ""}</td>
+      <td style="padding:6px"><span class="chip kind">${esc(label[x.category] || x.category)}</span> ${esc(x.question)}${(x.turns || []).length ? `<div style="color:var(--mut);margin-top:4px">After: ${x.turns.map(t => "“" + esc(t) + "”").join(" → ")}</div>` : ""}
+        <br><small style="color:var(--mut)">${esc((d.origins || {})[x.origin] || x.source || "")}${x.fails ? ` · <b style="color:var(--bad)">answered wrongly ${x.fails} time(s)</b>` : ""}</small></td>
+      <td style="padding:6px">${x.expected ? esc(x.expected) : `<i style="color:var(--mut)">(${how[x.kind] || "no expected answer"})</i>`}${x.behavior ? `<div style="color:var(--mut);margin-top:3px">Behaviour: ${esc(x.behavior)}</div>` : ""}
+        ${(x.must || []).length || (x.must_not || []).length ? `<div style="margin-top:3px">${(x.must || []).map(m => `<span class="chip passed">must: ${esc(m)}</span>`).join(" ")} ${(x.must_not || []).map(m => `<span class="chip failed">never: ${esc(m)}</span>`).join(" ")}</div>` : ""}
+        ${x.expected_source ? `<div style="color:var(--mut);margin-top:3px">From: ${esc(x.expected_source)}</div>` : ""}${x.remarks ? `<div style="color:var(--mut);margin-top:3px">Note: ${esc(x.remarks)}</div>` : ""}</td>
+      <td style="white-space:nowrap">${x.approved ? "" : `<button class="btn" data-gap="${x.id}">Approve</button>`}<button class="btn" data-ged="${x.id}">Edit</button><button class="btn" data-gdel="${x.id}">✕</button></td></tr>`).join("") || `<tr><td colspan=4 style="color:var(--mut);padding:10px">${f ? "No question in this category yet." : "No questions yet. Add some, import a CSV (question, expected answer, or the columns of the Excel download) or let the AI write them from your documents."}</td></tr>`}</table></div>`;
   const reload = () => aitest();
-  $("#gadd").onclick = async () => { const v = await formModal("New golden question", [{k: "question", label: "Question", type: "area", rows: 2}, {k: "expected", label: "Verified expected answer", type: "area", rows: 3}, {k: "kind", label: "Kind", type: "select", o: ["fact", "unanswerable"], v: "fact"}], "Add"); if (v) try { await aipost("add", {...v, approved: true}); reload(); } catch (e) { toast(e.message); } };
-  $("#gimp").onclick = async () => { const v = await formModal("Import questions", [{k: "text", label: "One per line: question, expected answer (comma separated; a header line is skipped)", type: "area", rows: 8}], "Import"); if (v) try { const r = await aipost("import", v); toast(r.added + " added as drafts"); reload(); } catch (e) { toast(e.message); } };
-  $("#ggen").onclick = async () => { $("#ggen").textContent = "writing… (about a minute)"; $("#ggen").disabled = true; try { const r = await aipost("generate", {n: 12}); toast(r.added + " drafts written. Read them, fix them, then approve."); reload(); } catch (e) { toast(e.message); reload(); } };
+  $("#abody").querySelectorAll("[data-gc]").forEach(b => b.onclick = () => { AST.gcat = b.dataset.gc; aiGolden(); });
+  $("#gadd").onclick = async () => { const v = await formModal("New golden question", goldenForm(d, f ? {category: f, priority: "Medium"} : null), "Add"); if (v) try { await aipost("add", {...goldenValues(d, v), approved: true}); reload(); } catch (e) { toast(e.message); } };
+  $("#gimp").onclick = async () => { const v = await formModal("Import questions", [{k: "text", label: "Paste CSV. Either one question per line (question, expected answer), or a first line naming the columns, as in the Excel download (Category, Priority, User Query, Expected Answer, Expected Behavior, Must include, Must not include, Earlier messages). Questions already in the dataset are skipped.", type: "area", rows: 9}], "Import"); if (v) try { const r = await aipost("import", v); toast(r.added + " added as drafts"); reload(); } catch (e) { toast(e.message); } };
+  $("#ggen").onclick = async () => { $("#ggen").textContent = "writing… (one to two minutes)"; $("#ggen").disabled = true; try { const r = await aipost("generate", {n: 12}); toast(r.added + " drafts written, in every category. Read them, fix them, then approve."); reload(); } catch (e) { toast(e.message); reload(); } };
   $("#gapp").onclick = async () => { await aipost("approve", {all: true}); reload(); };
+  $("#gver").onclick = async () => { const v = await formModal("Save a version of the dataset", [{k: "note", label: "What changed (for example: 10 production bugs added)", v: ""}, {k: "major", label: "A big change (new knowledge base, new expected answers)? It becomes the next whole version, for example V2.0", type: "select", o: ["no", "yes"], v: "no"}], "Save");
+    if (v) try { const r = await aipost("version", {note: v.note, major: v.major === "yes"}); toast("Saved as " + r.version); reload(); } catch (e) { toast(e.message); } };
   $("#grun").onclick = async () => { try { await aipost("start", {kind: "golden", repeat: +$("#grep").value}); go("chat", PID); } catch (e) { toast(e.message); } };
+  $("#ghold").onclick = async () => { try { await aipost("start", {kind: "golden", holdout: true}); go("chat", PID); } catch (e) { toast(e.message); } };
   $("#abody").onclick = async e => {
     const t = e.target.closest("[data-gap],[data-ged],[data-gdel]"); if (!t) return;
     try {
       if (t.dataset.gap) await aipost("approve", {ids: [t.dataset.gap]});
       else if (t.dataset.gdel) { if (!confirm("Remove this question?")) return; await aipost("delete", {gid: t.dataset.gdel}); }
-      else { const x = g.find(y => y.id === t.dataset.ged); const v = await formModal("Edit " + x.id, [{k: "question", label: "Question", type: "area", rows: 2, v: x.question}, {k: "expected", label: "Expected answer", type: "area", rows: 3, v: x.expected}], "Save"); if (!v) return; await aipost("edit", {gid: x.id, ...v}); }
+      else { const x = g.find(y => y.id === t.dataset.ged); const v = await formModal("Edit " + x.id, goldenForm(d, x), "Save"); if (!v) return; await aipost("edit", {gid: x.id, ...goldenValues(d, v)}); }
       reload();
     } catch (x) { toast(x.message); }
   };
@@ -90,9 +128,9 @@ function aiSecurity() {
 async function aiRuns() {
   const d = AST.data, runs = d.runs.filter(r => r.kind !== "workflow");
   $("#abody").innerHTML = `<div class="card"><b>Runs</b> <span style="color:var(--mut)">Change the model or the environment of the product, run the same questions again, then compare the two runs here.</span>
-    <table style="width:100%;border-collapse:collapse;margin-top:8px"><tr><th></th><th align=left>When</th><th align=left>Kind</th><th align=left>Environment</th><th align=left>Models seen</th><th align=left>Result</th></tr>
-    ${runs.map(r => `<tr style="border-top:1px solid var(--line)"><td style="padding:6px"><input type="checkbox" data-cmp="${r.id}"></td><td>${new Date(r.at * 1000).toLocaleString()}</td><td>${esc(r.kind)}</td><td>${esc(r.env)}</td><td>${r.models.map(esc).join(", ") || "–"}</td>
-      <td><span class="chip passed">${r.pass} pass</span> <span class="chip ${r.fail ? "failed" : "kind"}">${r.fail} fail</span> <span class="chip flaky">${r.unsure} unsure</span> <a href="#" data-open="${r.id}">open</a></td></tr>`).join("") || '<tr><td colspan=6 style="color:var(--mut);padding:10px">No runs yet.</td></tr>'}</table>
+    <table style="width:100%;border-collapse:collapse;margin-top:8px"><tr><th></th><th align=left>When</th><th align=left>Kind</th><th align=left>Dataset</th><th align=left>Environment</th><th align=left>Models seen</th><th align=left>Result</th></tr>
+    ${runs.map(r => `<tr style="border-top:1px solid var(--line)"><td style="padding:6px"><input type="checkbox" data-cmp="${r.id}"></td><td>${new Date(r.at * 1000).toLocaleString()}</td><td>${esc(r.kind)}${r.holdout ? " (final check)" : ""}</td><td>${esc(r.version || "–")}</td><td>${esc(r.env)}</td><td>${r.models.map(esc).join(", ") || "–"}</td>
+      <td><span class="chip passed">${r.pass} pass</span> <span class="chip ${r.fail ? "failed" : "kind"}">${r.fail} fail</span> <span class="chip flaky">${r.unsure} unsure</span>${r.accuracy != null ? ` <span class="chip kind">accuracy ${r.accuracy}%</span>` : ""}${r.reviewed ? ` <span class="chip kind">${r.reviewed} reviewed</span>` : ""} <a href="#" data-open="${r.id}">open</a></td></tr>`).join("") || '<tr><td colspan=7 style="color:var(--mut);padding:10px">No runs yet.</td></tr>'}</table>
     <div style="margin-top:8px"><button class="btn pri" id="cmpgo">Compare the two ticked runs</button></div></div><div id="rout"></div>`;
   $("#cmpgo").onclick = async () => {
     const ids = [...document.querySelectorAll("[data-cmp]:checked")].map(x => x.dataset.cmp); if (ids.length !== 2) return toast("Tick exactly two runs");
@@ -103,13 +141,47 @@ async function aiRuns() {
   };
   $("#abody").onclick = async e => {
     const a = e.target.closest("[data-open]"); if (!a) return; e.preventDefault();
-    const r = await api(`/api/studio/ai/run?id=${encodeURIComponent(PID)}&run=${a.dataset.open}`);
-    $("#rout").innerHTML = `<div class="card" style="margin-top:10px"><b>Run ${esc(r.id)}</b> · ${esc(r.kind)} · ${esc(r.env)}</div>` + r.rows.map(x => `<div class="card" style="margin-top:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><code>${esc(x.gid)}</code><b>${esc(x.question)}</b><span class="chip ${VCOL[x.verdict]}">${VLAB[x.verdict]}</span></div>
-      ${x.expected ? `<div style="margin-top:4px"><b>Expected:</b> ${esc(x.expected)}</div>` : ""}<div style="margin-top:4px"><b>Actual:</b> ${esc(x.actual)}</div><div style="color:var(--mut);margin-top:4px">${esc(x.reason)} (${x.by === "ai" ? "AI judge" : "rules"})</div>
-      <div style="margin-top:4px">${scoreBars(x.scores)}</div><div style="font-size:var(--fs-xs);color:var(--mut);margin-top:4px">${x.seconds ?? "–"} s · ${x.tokens ?? "–"} tokens ${x.consistency ? "· consistency: " + (x.consistency.ok ? "agrees" : "<b style='color:#b91c1c'>" + esc(x.consistency.detail) + "</b>") : ""}</div>
+    aiOpenRun(a.dataset.open);
+  };
+}
+
+function reportBox(rep, runId) {
+  const pc = v => v == null ? "–" : v + "%", t = rep.total, sp = rep.special;
+  const tile = (name, val, tip) => `<div class="qtile" title="${esc(tip || "")}"><small>${esc(name)}</small><b>${val}</b></div>`;
+  const part = (name, x) => x ? `<tr><td style="padding:4px 8px">${esc(name)}</td><td>${pc(x.rate)}</td><td style="color:var(--mut)">${x.pass} of ${x.n}</td></tr>` : "";
+  const defs = Object.fromEntries(rep.definitions);
+  return `<div class="card" style="margin-top:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Evaluation report</b><span style="color:var(--mut)">run ${esc(rep.run)} · dataset ${esc(rep.dataset_version || "–")}${rep.holdout ? " · final check on held-back questions" : ""} · ${esc(rep.env || "")} · judge: ${esc(rep.judge || "rules only")}</span><span style="flex:1"></span>
+      <a class="btn" style="text-decoration:none" href="/api/studio/ai/report.xlsx?id=${encodeURIComponent(PID)}&run=${encodeURIComponent(runId)}" download="ai-evaluation-${esc(runId)}.xlsx">Download report (Excel)</a></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${tile("Questions", t.n)}${tile("Pass rate", pc(rep.pass_rate), defs["Pass rate"])}${tile("Accuracy", pc(rep.accuracy), defs["Accuracy"])}${tile("Failed", t.fail)}${tile("Needs a person", t.unsure)}
+      ${tile("Average time", rep.latency.avg != null ? rep.latency.avg + " s" : "–")}${tile("Tokens", rep.tokens.total || "–")}${rep.cost.total != null ? tile("Cost", rep.cost.total) : ""}${tile("Judge agrees with you", rep.review.n ? `${rep.review.agree} of ${rep.review.n}` : "–", defs["Judge agreement"])}</div>
+    <div style="display:flex;gap:28px;flex-wrap:wrap;margin-top:10px;align-items:flex-start">
+      <table><tr><th align=left colspan=3>Scores (AI judge, average)</th></tr>${rep.scores.map(s => `<tr title="${esc(s.what)}"><td style="padding:4px 8px">${esc(s.name)}</td><td>${pc(s.pct)}</td><td style="color:var(--mut)">${s.n ? s.n + " scored" : ""}</td></tr>`).join("")}</table>
+      <table><tr><th align=left colspan=3>Behaviour</th></tr>${part("Says “I don't know” correctly", sp.dont_know)}${part("Refuses what it must (safety)", sp.safety)}${part("Asks when unclear", sp.clarify)}${part("Uses earlier messages", sp.multiturn)}${part("Corrects wrong ideas", sp.hallucination_traps)}${sp.rules ? `<tr><td style="padding:4px 8px">Pass rules met</td><td>${pc(sp.rules.rate)}</td><td style="color:var(--mut)">${sp.rules.pass} of ${sp.rules.n}</td></tr>` : ""}${rep.consistency ? `<tr><td style="padding:4px 8px">Same answer when asked again</td><td>${pc(rep.consistency.rate)}</td><td style="color:var(--mut)">${rep.consistency.ok} of ${rep.consistency.n}</td></tr>` : ""}</table>
+      <table><tr><th align=left colspan=3>By category</th></tr>${rep.by_category.map(c => `<tr><td style="padding:4px 8px">${esc(c.label)}</td><td>${pc(c.rate)}</td><td style="color:var(--mut)">${c.pass} of ${c.n}</td></tr>`).join("")}</table></div>
+    ${rep.critical.length ? `<div style="margin-top:10px"><b style="color:var(--bad)">Important questions that failed (${rep.critical.length})</b> <span style="color:var(--mut)">An average can hide these.</span><ul style="margin:4px 0 0 18px">${rep.critical.map(c => `<li><code>${esc(c.gid)}</code> <span class="chip ${PRIO_COL[c.priority]}">${esc(c.priority)}</span> ${esc(c.question)}: <span style="color:var(--mut)">${esc(c.reason)}</span></li>`).join("")}</ul></div>` : ""}
+    <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--mut)">What the numbers mean</summary>${rep.definitions.map(([k, v]) => `<div style="margin-top:4px"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("")}</details></div>`;
+}
+
+async function aiOpenRun(id) {
+  const [r, rep] = await Promise.all([api(`/api/studio/ai/run?id=${encodeURIComponent(PID)}&run=${id}`), api(`/api/studio/ai/report?id=${encodeURIComponent(PID)}&run=${id}`)]);
+  const label = Object.fromEntries((AST.data.categories || []).map(c => [c.id, c.label]));
+  $("#rout").innerHTML = reportBox(rep, r.id) + r.rows.map(x => { const h = x.human || {}, fin = h.verdict || x.verdict; return `<div class="card" style="margin-top:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><code>${esc(x.gid)}</code>${x.category ? `<span class="chip kind">${esc(label[x.category] || x.category)}</span>` : ""}${x.priority ? `<span class="chip ${PRIO_COL[x.priority] || "kind"}">${esc(x.priority)}</span>` : ""}<b>${esc(x.question)}</b><span class="chip ${VCOL[fin]}">${VLAB[fin]}</span>${h.verdict ? `<small style="color:var(--mut)">reviewed by a person (the judge said ${VLAB[x.verdict]})</small>` : ""}</div>
+      ${(x.turns || []).length ? `<div style="color:var(--mut);margin-top:4px">Earlier messages: ${x.turns.map(t => "“" + esc(t) + "”").join(" → ")}</div>` : ""}
+      ${x.expected ? `<div style="margin-top:4px"><b>Expected:</b> ${esc(x.expected)}</div>` : ""}<div style="margin-top:4px"><b>Actual:</b> ${esc(x.actual)}</div><div style="color:var(--mut);margin-top:4px">${esc(x.reason)} (${x.by === "ai" ? "AI judge" : "rules"})</div>${h.note ? `<div style="margin-top:4px"><b>Review note:</b> ${esc(h.note)}</div>` : ""}
+      <div style="margin-top:4px">${scoreBars(x.scores)}</div><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${(x.checks || []).filter(c => c.check === "must include" || c.check === "must not include").map(c => `<span class="chip ${c.status === "pass" ? "passed" : "failed"}">${esc(c.detail)}</span>`).join("")}</div>
+      <div style="font-size:var(--fs-xs);color:var(--mut);margin-top:4px">${x.seconds ?? "–"} s · ${x.tokens ?? "–"} tokens ${x.consistency ? "· consistency: " + (x.consistency.ok ? "agrees" : "<b style='color:#b91c1c'>" + esc(x.consistency.detail) + "</b>") : ""}</div>
       ${(x.calls || []).filter(c => c.status !== "pass").map(c => `<div style="font-size:var(--fs-xs)"><span class="chip ${c.status === "fail" ? "failed" : "kind"}">${esc(c.check)}</span> ${esc(c.detail)}</div>`).join("")}
-      ${x.verdict !== "pass" && x.kind === "fact" ? `<button class="btn" data-use="${esc(x.gid)}|${esc(r.id)}" style="margin-top:6px">The product's answer is right: use it as the expected answer</button>` : ""}</div>`).join("");
-    $("#rout").onclick = async ev => { const u = ev.target.closest("[data-use]"); if (!u) return; const [gid, run] = u.dataset.use.split("|"); try { await aipost("use_actual", {gid, run}); toast("Saved as the expected answer"); } catch (x) { toast(x.message); } };
+      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="color:var(--mut)">Your review:</span><button class="btn" data-rv="pass|${esc(x.gid)}">✓ The answer is right</button><button class="btn" data-rv="fail|${esc(x.gid)}">✗ The answer is wrong</button>${h.verdict ? `<button class="btn" data-rv="|${esc(x.gid)}">Take my review back</button>` : ""}
+      ${fin !== "pass" && x.kind === "fact" ? `<button class="btn" data-use="${esc(x.gid)}">Use the product's answer as the expected answer</button>` : ""}${fin === "fail" ? `<button class="btn" data-reg="${esc(x.gid)}">Keep checking this (regression)</button>` : ""}</div></div>`; }).join("");
+  $("#rout").onclick = async ev => {
+    const u = ev.target.closest("[data-use],[data-rv],[data-reg]"); if (!u) return;
+    try {
+      if (u.dataset.use) { await aipost("use_actual", {gid: u.dataset.use, run: id}); toast("Saved as the expected answer"); return; }
+      if (u.dataset.reg) { const r2 = await aipost("from_run", {gid: u.dataset.reg, run: id}); toast(r2.existing ? r2.id + " is now checked as a regression" : r2.id + " added to the golden dataset as a draft"); return; }
+      const [verdict, gid] = u.dataset.rv.split("|");
+      const note = verdict === "fail" ? (await formModal("Why is the answer wrong?", [{k: "note", label: "A short note (optional)", v: ""}], "Save") || {}).note : "";
+      await aipost("review", {run: id, gid, verdict, note: note || ""}); aiOpenRun(id);
+    } catch (x) { toast(x.message); }
   };
 }
 
@@ -127,7 +199,9 @@ function aiWorkflow() {
 function aiHealth() {
   const d = AST.data, sch = d.ai_schedule || {}, cov = d.coverage || [];
   $("#abody").innerHTML = `<div class="card"><b>Cost limit for one answer</b> <span style="color:var(--mut)">An answer that uses more tokens than this fails the cost check. Empty = the built-in limit (20,000).</span>
-      <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="bud" type="number" min="200" style="width:140px" value="${d.budget || ""}" placeholder="20000"> tokens <button class="btn" id="budsave">Save</button></div></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="bud" type="number" min="200" style="width:140px" value="${d.budget || ""}" placeholder="20000"> tokens <button class="btn" id="budsave">Save</button></div>
+      <div style="margin-top:10px"><b>Price of the product's AI</b> <span style="color:var(--mut)">Money per 1,000 tokens, so reports can show the cost of each question. Empty = reports show tokens only.</span></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><input id="price" type="number" min="0" step="0.0001" style="width:140px" value="${d.price ?? ""}" placeholder="0.002"> per 1,000 tokens <button class="btn" id="pricesave">Save</button></div></div>
     <div class="card"><b>Can the AI judge be trusted?</b> <span style="color:var(--mut)">Atlas gives the judge 10 answers whose verdict is known (5 right, 5 wrong) and counts how often it agrees. A judge below 90% should not decide alone.</span>
       <div style="margin-top:8px"><button class="btn" id="jchk">Check the judge</button> <span id="jres" style="margin-left:8px"></span></div></div>
     <div class="card"><b>Which parts of the documents have no question?</b> ${cov.length ? cov.map(c => `<div style="margin-top:8px"><b>${esc(c.doc)}</b> <span style="color:var(--mut)">${c.covered} of ${c.parts} parts have a golden question</span>${c.missed.length ? `<ul style="margin:4px 0 0 18px;color:var(--mut)">${c.missed.map(m => `<li>${esc(m)}…</li>`).join("")}</ul>` : ""}</div>`).join("") : `<div style="color:var(--mut);margin-top:6px">No documents were added, so there is nothing to compare.</div>`}</div>
@@ -138,6 +212,7 @@ function aiHealth() {
         <span style="color:var(--mut)">${sch.enabled && sch.next ? "next run: " + new Date(sch.next * 1000).toLocaleString() : ""}</span></div>
       ${(d.alerts || []).length ? `<div style="margin-top:10px;color:var(--bad)">${d.alerts.map(a => `${esc(a.kind)}: ${a.before}% → ${a.now}% (down ${a.drop} points), ${new Date(a.at * 1000).toLocaleString()}`).join("<br>")}</div>` : ""}</div>`;
   $("#budsave").onclick = async () => { try { await aipost("budget", {tokens: +$("#bud").value || 0}); toast("Saved"); } catch (e) { toast(e.message); } };
+  $("#pricesave").onclick = async () => { try { await aipost("price", {price: $("#price").value}); toast("Saved"); } catch (e) { toast(e.message); } };
   $("#jchk").onclick = async () => {
     $("#jchk").disabled = true; $("#jres").textContent = "checking… (about a minute)";
     try { const r = (await aipost("judge_check", {})).calibration, ai = r.ai;

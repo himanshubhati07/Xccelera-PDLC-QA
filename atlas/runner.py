@@ -320,10 +320,7 @@ def resume_run(cid):
 def run_suite(cid, progress, only=None, kind=None, note=""):
     from playwright.sync_api import sync_playwright
     c = S.API.conn(cid)
-    email, pw = S.API.creds(c)
-    if not (email and pw):
-        S.need_access(cid, password_only=True)
-        raise RuntimeError("the login is needed first - fill the form in the chat")
+    email, pw = S.login_or_ask(cid, c)
     s = S.state(cid)
     S.prune_generated(cid)                                                    # automatic checks that can never apply are removed before they waste a run (no AI)
     items = [i for i in s["suite"] if only is None or i["id"] in set(only)]            # an empty list means "nothing", never "everything"

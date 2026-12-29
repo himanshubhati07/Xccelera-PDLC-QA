@@ -14,7 +14,6 @@ import rolecheck
 import authcheck
 import sitecheck
 import explorer_ext, studio_ext
-import atlas as atlas_mod
 import brain
 import core
 import docs as docs_mod
@@ -29,7 +28,7 @@ def real_gaps(cid, brief):
     return lines, bool([d for d in S.docs_of(cid) if d.get("text")])
 
 
-def _brief_prompt(c, d, tabs, docs, entries, focus=None):
+def _brief_prompt(c, d, tabs, docs, entries, focus=None, understood=""):
     gap_what = "important things the documents describe that you did NOT write a scenario for" if any(x.get("text") for x in docs or []) else "important parts of the site (pages, forms, features) that you did NOT write a scenario for"
     screens = "\n".join(f"- {s['name']}  {s['path']}" + (f"  (the address does not change: open it by clicking “{s['via']}” in the menu)" if s.get("via") else "") + (f"\n    the page really shows these words (use ONLY these for checks): {' | '.join(s['shows'][:25])}" if s.get("shows") else "") for s in d.get("screens", [])[:70])
     feats = "\n".join(f"- {t['name']}: " + ", ".join(f['name'] for f in t['features'][:8]) for t in tabs[:30])
@@ -52,7 +51,7 @@ TABS (clicked read-only, to see what each one shows):
 {S.tabs_text(d) or '(none)'}
 A scenario that creates something must fill EVERY field its form needs (a Client or Project field usually has to be chosen or typed: write {{"do":"fill","target":"Client","value":"ATLAS-TEST Client"}}), then press the form's OWN submit button by its exact label, then check the result on the page that follows.
 
-DOCUMENTS (the user guide is the main source; the others add detail):
+{understood}DOCUMENTS (the user guide is the main source; the others add detail):
 {docs_mod.pack(docs) or '(no documents were given: base everything on the site map)'}
 
 Write the test plan as JSON:
@@ -212,12 +211,9 @@ def build_suite(cid, progress, resume=False):
     """Explore, read the documents with the AI, write the suite. After each slow stage a checkpoint is saved, so a build
     cut off by a restart or a stop goes on from there (resume=True) instead of exploring and paying for the AI again."""
     c = S.API.conn(cid)
-    email, pw = S.API.creds(c)
-    if not (c.get("url") and email and pw):
-        S.need_access(cid, password_only=bool(c.get("url")))
-        raise RuntimeError("the address and login are needed first - fill the form in the chat")
+    email, pw = S.login_or_ask(cid, c, need_url=True)
     docs0 = S.docs_of(cid)
-    S.op_start(cid, "Building your test suite", ["Explore the site like a user (read-only)", f"Read {len(docs0)} document{'s' if len(docs0) != 1 else ''}", "Write test cases from the documents (the AI part)", "Put the test suite together"])
+    S.op_start(cid, "Building your test suite", ["Explore the site like a user (read-only)", "Understand what the site is (what it does, roles, AI, workflows)", f"Read {len(docs0)} document{'s' if len(docs0) != 1 else ''}", "Write test cases from the documents (the AI part)", "Put the test suite together"])
     S.say(cid, "Starting. First I explore the site like a user would (read-only) so I know every page and API.", "text")
     progress("Exploring the site")
     S.op_step(cid, 0, "opening pages and watching which APIs they call")
@@ -235,7 +231,7 @@ def build_suite(cid, progress, resume=False):
         S._explore(cid, c, progress)
         S._ckpt(cid, "explored")
     d = S.load_json(S.API.cdir(cid) / "discovery.json", None)
-    tabs = atlas_mod.build(d["endpoints"], d["screens"], S.load_json(S.API.cdir(cid) / "overrides.json", {}))
+    tabs = S.tabs_of(cid, d)
     entries = agents.detect(d["screens"], d["endpoints"])
     one_page = len(d["screens"]) <= 1
     menu_site = any(x.get("via") for x in d["screens"])                 # pages opened by clicking the menu: such sites often load all data in one call, so few calls is normal
@@ -248,15 +244,30 @@ def build_suite(cid, progress, resume=False):
     S.ask_other_hosts(cid, d)
     brief, docs = None, S.docs_of(cid)
     S.op_step(cid, 0, f"done: {len(d['screens'])} pages, {len(d['endpoints'])} API calls")
-    S.op_step(cid, 1, ", ".join(f"{x['name']} ({max(1, len(x['text']) // 1000)}k characters)" for x in docs) or "no documents: the suite is built from the site only")
+    import mapflow, understand as understand_mod
+    u = understand_mod.load(S.API.cdir(cid)) if ck and ck["stage"] in ("understood", "brief") else None
+    if not u:
+        S.op_step(cid, 1, "reading what exploring saw: pages, buttons, forms, API calls, workflow stages")
+        try:
+            u = mapflow.run_understanding(cid, lambda m: S.op_step(cid, 1, str(m)[:90]), d, docs, entries)
+            mapflow.say_understanding(cid, u)
+            if not (ck and ck["stage"] == "brief"):
+                S._ckpt(cid, "understood")
+        except core.JobStopped:
+            raise
+        except Exception as exc:                                      # noqa: BLE001  (the suite is still built without it)
+            S.log_problem(cid, "working out what the site is about", exc)
+            u = None
+    S.op_step(cid, 1, "done" if u else "skipped: the suite is built from the pages alone")
+    S.op_step(cid, 2, ", ".join(f"{x['name']} ({max(1, len(x['text']) // 1000)}k characters)" for x in docs) or "no documents: the suite is built from the site only")
     if ck and ck["stage"] == "brief":
         brief = ck.get("brief")
     elif brain.available():
         progress("Reading the documents and writing the scenarios")
-        S.op_step(cid, 2, "the AI is reading your documents and writing scenarios. This usually takes 1 to 5 minutes: nothing is stuck")
+        S.op_step(cid, 3, "the AI is reading your documents and writing scenarios. This usually takes 1 to 5 minutes: nothing is stuck")
         S.say(cid, f"Now I read {len(docs)} document{'s' if len(docs) != 1 else ''} and write step-by-step scenarios from what they promise. This takes a few minutes: the banner above shows what I am doing.", "text")
         try:
-            brief = brain.ask_json(S._brief_prompt(c, d, tabs, docs, entries), S.BRIEF_SYSTEM)
+            brief = brain.ask_json(S._brief_prompt(c, d, tabs, docs, entries, understood=understand_mod.brief_text(u)), S.BRIEF_SYSTEM)
             S._ckpt(cid, "brief", brief=brief)
         except core.JobStopped:
             raise
@@ -265,7 +276,7 @@ def build_suite(cid, progress, resume=False):
             S.say(cid, f"The AI part failed ({S.redact(str(exc), 160)}), so I will build the suite from the site only.", "text")
     else:
         S.say(cid, "The AI part is not available on this computer, so I build the suite from the site only.", "text")
-    S.op_step(cid, 3, "grouping API checks and adding the scenarios")
+    S.op_step(cid, 4, "grouping API checks and adding the scenarios")
     suite = []
     cases = testgen.make_cases(tabs, public=d.get("public"), keep=S.API.cdir(cid))
     for t in tabs:
@@ -329,6 +340,10 @@ def build_suite(cid, progress, resume=False):
         S.log_problem(cid, "adding the API calls named in the technical document", exc)
         pass
     S._suite_card(cid, suite, brief)
+    try:
+        mapflow.say_map(cid)
+    except Exception as exc:                                              # noqa: BLE001
+        S.log_problem(cid, "checking the suite against every kind of testing", exc)
     return {"items": len(suite)}
 
 
@@ -408,10 +423,7 @@ def _ep_keys(d):
 
 def check_changes(cid, progress):
     c = S.API.conn(cid)
-    email, pw = S.API.creds(c)
-    if not (email and pw):
-        S.need_access(cid, password_only=True)
-        raise RuntimeError("the login is needed first")
+    email, pw = S.login_or_ask(cid, c)
     f = S.API.cdir(cid) / "discovery.json"
     old = S.load_json(f, None)
     if not old:
@@ -425,7 +437,7 @@ def check_changes(cid, progress):
     if not impact.total(dff):
         S.say(cid, "Nothing new: the pages and APIs are the same as when the suite was built.", "text")
         return {"changes": 0}
-    tabs = atlas_mod.build(new["endpoints"], new["screens"], S.load_json(S.API.cdir(cid) / "overrides.json", {}))
+    tabs = S.tabs_of(cid, new)
     cmap = {x["id"]: x["endpoint"] for x in testgen.make_cases(tabs, public=new.get("public"), keep=S.API.cdir(cid))}
     hit = impact.impacted(S.state(cid)["suite"], dff, cmap)
     lines = ([f"New page: {n} ({p})" for p, n in dff["added_pages"].items()] + [f"Page not found anymore: {n} ({p})" for p, n in dff["gone_pages"].items()]
@@ -448,7 +460,7 @@ def build_new_items(cid, progress, new_docs=()):
     pend = s.get("pending_new") or {}
     c = S.API.conn(cid)
     d = S.load_json(S.API.cdir(cid) / "discovery.json", None)
-    tabs = atlas_mod.build(d["endpoints"], d["screens"], S.load_json(S.API.cdir(cid) / "overrides.json", {}))
+    tabs = S.tabs_of(cid, d)
     entries = agents.detect(d["screens"], d["endpoints"])
     n = s["updates"] = s.get("updates", 0) + 1
     prefix = f"U{n}-"
@@ -537,10 +549,7 @@ def update_suite(cid, progress):
     if not s["suite"] or not old:
         return S.build_suite(cid, progress)                              # nothing to update yet: the first build is the full one
     c = S.API.conn(cid)
-    email, pw = S.API.creds(c)
-    if not (email and pw):
-        S.need_access(cid, password_only=bool(c.get("url")))
-        raise RuntimeError("the address and login are needed first - fill the form in the chat")
+    email, pw = S.login_or_ask(cid, c, need_url=True)
     S.op_start(cid, "Updating your test suite", ["Look at the site again (read-only)", "Compare it with the suite", "Write tests only for what is new"])
     S.say(cid, "I look at the site again, read-only, and compare it with what I already know. Every test you have stays; I only add what is new and fix what changed.", "text")
     S.op_step(cid, 0, "opening pages and watching which APIs they call")
@@ -571,6 +580,14 @@ def update_suite(cid, progress):
     touched = sorted({x["item"] for x in changed})
     s["last_update"] = {"at": int(time.time()), "added": added, "changed": touched, "stale": stale}
     S.save(cid)
+    import mapflow, understand as understand_mod
+    if new_n or new_docs or not understand_mod.load(S.API.cdir(cid)):             # the picture of the site changes only when the site or the documents did
+        try:
+            mapflow.say_understanding(cid, mapflow.run_understanding(cid, progress, new, use_ai=bool(new_n or new_docs)))       # nothing new = no AI call
+        except core.JobStopped:
+            raise
+        except Exception as exc:                                              # noqa: BLE001
+            S.log_problem(cid, "working out what the site is about", exc)
     S.op_end(cid, True)
     ai = brain.USAGE["calls"] - ai_before
     lines = []
@@ -590,6 +607,11 @@ def update_suite(cid, progress):
     ids = added + [i for i in touched if i not in added]
     S.say(cid, "The suite is updated.", "card", title="Suite updated", lines=lines,
         buttons=([S.btn("Run the new and changed tests", "run_updated", "pri")] if ids else []) + [S.btn("Re-run the whole suite", "run", "" if ids else "pri"), S.btn("Start over (rebuild everything)", "build_fresh")])
+    if new_n or new_docs:
+        try:
+            mapflow.say_map(cid)
+        except Exception as exc:                                              # noqa: BLE001
+            S.log_problem(cid, "checking the suite against every kind of testing", exc)
     return {"added": len(added), "changed": len(changed), "stale": len(stale), "ai_calls": ai}
 
 
@@ -676,7 +698,7 @@ def build_gap_items(cid, progress):
         return []
     c = S.API.conn(cid)
     d = S.load_json(S.API.cdir(cid) / "discovery.json", None)
-    tabs = atlas_mod.build(d["endpoints"], d["screens"], S.load_json(S.API.cdir(cid) / "overrides.json", {}))
+    tabs = S.tabs_of(cid, d)
     entries = agents.detect(d["screens"], d["endpoints"])
     focus = "\n".join(f"- {f['name']} (page {f['screen']}; the documents say: {f['note'] or f['document']})" for f in todo[:20])
     progress("Writing tests for the untested features")
@@ -695,7 +717,7 @@ def build_negative_items(cid, progress):
     s = S.state(cid)
     c = S.API.conn(cid)
     d = S.load_json(S.API.cdir(cid) / "discovery.json", None) or {}
-    tabs = atlas_mod.build(d.get("endpoints", []), d.get("screens", []), S.load_json(S.API.cdir(cid) / "overrides.json", {}))
+    tabs = S.tabs_of(cid, d)
     entries = agents.detect(d.get("screens", []), d.get("endpoints", []))
     forms = S.forms_text(d) or "(no forms were seen: use the pages and their buttons)"
     focus = ("Write ONLY negative scenarios (kind: negative), at least 12, about what should be REFUSED: a required field left empty, a value in the wrong format, a value that is too long or too short, "
