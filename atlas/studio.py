@@ -70,6 +70,8 @@ from checks import (  # noqa: E402,F401
     _exec_authcheck, _exec_signupcheck, _load_targets, _exec_loadcheck, _exec_rolecheck, roles_accept,
     _exec_pagecheck, _offer_heal, heal_apply, save_film, _exec_crossbrowser, _exec_visual, visual_accept,
     _exec_flow, _entry, _ok_agents, write_setting, set_write_setting, _ok_write, _batch_result, _exec_agent,
+    PERMS, NEEDS_PERM, ask_permission, ask_permissions, not_allowed, permission_settings, set_permission_settings,
+    wanted_roles, gather_role_logins, ask_login,
 )
 from aichecks import (  # noqa: E402,F401
     _ai_dir, ai_save_run, ai_runs, ai_run_get, _chat_entry, ensure_ai_items, ai_start, _site_text, _ai_sched,

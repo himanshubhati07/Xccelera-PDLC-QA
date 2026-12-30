@@ -347,6 +347,7 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
     S.say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. I tell you what I test, and I stop at the first problem.", "text")
     if any(i.get("writes") for i in items):
         S._ok_write(cid)
+    S.ask_permissions(cid, items)
     ctx = {"c": c, "d": d, "email": email, "pw": pw, "hooks": S._hooks(cid), "run": rid}
     stopped, agents_ok, idx = False, None, 0
     with sync_playwright() as pw_:

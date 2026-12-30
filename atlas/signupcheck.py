@@ -260,6 +260,43 @@ def real_signup(br, base, box, progress=lambda m: None, reader=None, wait=120):
     return cards, proof, notes
 
 
+def create_account(br, base, box=None, progress=lambda m: None, reader=None, wait=120):
+    """A new ordinary account that Atlas makes itself through the sign-up, for the role comparison.
+    With a test inbox: a fresh plus-address of it, and the confirmation e-mail is read. Without one: a made-up example.com address,
+    which works only on sites that let a new account in without confirming the e-mail.
+    Returns (email, password, note); email is None when no usable account came out (the note says why)."""
+    email = inbox.plus(box[0], "atlas" + time.strftime("%m%d%H%M%S")) if box else _fake_email()
+    pw = strong_password()
+    pg = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
+    try:
+        if not open_signup(pg, base):
+            return None, None, "no sign-up page was found, so Atlas cannot make an account itself"
+        progress(f"Creating a new account for the role comparison ({email})")
+        since = time.time()
+        out, msg = _submit_and_read(pg, email, pw)
+        if out != "accepted":
+            return None, None, f"the sign-up did not accept a new account ({redact(msg or out, 120)})"
+        if box:
+            progress("Waiting for the confirmation e-mail in the test inbox")
+            m = inbox.wait_for(box[0], box[1], since, "link", to=email, host=box[2], timeout=wait, reader=reader) or \
+                inbox.wait_for(box[0], box[1], since, "code", to=email, host=box[2], timeout=5, reader=reader)
+            if m and m.get("link"):
+                pg.goto(m["link"], wait_until="domcontentloaded", timeout=30000)
+                pg.wait_for_timeout(1500)
+            elif m and m.get("code") and pg.evaluate(discover.OTP_JS):
+                discover.fill_code_step(pg, m["code"])
+                pg.wait_for_timeout(1500)
+    finally:
+        pg.context.close()
+    login = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
+    try:
+        if not discover.ui_login(login, base, email, pw):
+            return None, None, ("the new account could not sign in" + ("" if box else ": the site probably wants the e-mail confirmed. Save a test inbox in the Credentials tab and Atlas reads the e-mail itself"))
+    finally:
+        login.context.close()
+    return email, pw, f"the account {email} was made through the sign-up and stays on the site"
+
+
 def run(br, base, box=None, progress=lambda m: None, reader=None):
     cards, proof, notes = refusal_checks(br, base, progress)
     if notes and notes[0].startswith("no sign-up page"):

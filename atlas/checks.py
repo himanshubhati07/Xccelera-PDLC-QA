@@ -515,12 +515,78 @@ def role_logins(cid, main_email):
     return out
 
 
-def _exec_authcheck(cid, item, ctx, progress):
+# ------------------------------------------------------------------ checks that need the tester's permission
+PERMS = {   # state key: (title, what it does, yes button, audit names (yes, no))
+    "allow_auth": ("Allow login-security checks?",
+                   "The login-security checks try wrong passwords and wrong second-step codes on the real sign-in. They use a made-up address for the repeated tries and at most "
+                   "1 wrong password and 3 wrong codes on the real account, so it should not be locked, but some sites do count them.",
+                   "Yes, allow them", ("auth_checks_allowed", "auth_checks_denied")),
+    "allow_signup": ("Allow sign-up checks?",
+                     "The sign-up checks CREATE ACCOUNTS on the site: test accounts with made-up example.com addresses (to see that a weak password and a bad address are refused) and, "
+                     "if a test inbox is saved in the Credentials tab, one real account on that inbox (to read its confirmation e-mail and sign in). Nothing is deleted.",
+                     "Yes, allow them", ("signup_checks_allowed", "signup_checks_denied")),
+    "allow_load": ("Allow the load check?",
+                   "The load check sends many requests at the same time (reading only: pages and calls the site made itself), and the security check sends one data call "
+                   "many times quickly to see if the site slows it down. While it runs the site is slower for real visitors, so a test site or a quiet time is best.",
+                   "Yes, allow it", ("load_check_allowed", "load_check_denied")),
+}
+NEEDS_PERM = {"authcheck": ("allow_auth",), "signupcheck": ("allow_signup",), "loadcheck": ("allow_load",), "seccheck": ("allow_load",), "rolecheck": ()}
+
+
+def ask_permission(cid, key):
+    """True when the tester allows this kind of check. Asked once in the chat (the run waits for the answer) and remembered; Settings can change it.
+    A run with nobody there never asks: the check is skipped and the question stays open for the next run."""
     s = S.state(cid)
-    if not s.get("allow_auth"):
-        S.say(cid, "The login-security checks try wrong passwords and wrong second-step codes on the real sign-in. They use a made-up address for the repeated tries and at most 1 wrong password and 3 wrong codes on the real account, so it should not be locked, but some sites do count them. I only do this when you allow it.",
-            "card", title="Allow login-security checks?", buttons=[S.btn("Yes, allow them", "allow_auth", "pri"), S.btn("Not now", "deny_auth")])
-        return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "Skipped: the tester has not allowed login-security checks. Press “Yes, allow them” in the chat, then run this check again."}
+    if s.get(key) is not None:
+        return bool(s[key])
+    if S.unattended(cid):
+        return False
+    title, what, yes, (a_yes, a_no) = PERMS[key]
+    k = S.choose(cid, what + " May I?", [yes, "Not now"], lines=[what], title=title, wait_text=f"Waiting for you: {title.lower().rstrip('?')}")
+    if k is None:                                                     # the run was stopped while waiting: nothing decided
+        return False
+    s[key] = k == 0
+    S.audit(cid, a_yes if s[key] else a_no, "asked in the chat", "tester")
+    S.save(cid)
+    return s[key]
+
+
+def ask_permissions(cid, items):
+    """Ask, at the start of a run, every permission the chosen tests need, so a long run is not stopped half-way by a question."""
+    for key in dict.fromkeys(k for i in items for k in NEEDS_PERM.get(i["type"], ())):
+        S.ask_permission(cid, key)
+
+
+def not_allowed(cid, key, what):
+    """The skip result of a check whose permission is missing, saying how to give it."""
+    said_no = S.state(cid).get(key) is False
+    why = (f"you chose not to allow {what}. Allow it in Settings > Permissions, then run it again" if said_no
+           else f"nobody was there to allow {what} (a run by itself never asks). Run it once while you are here, or allow it in Settings > Permissions")
+    return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "Skipped: " + why + "."}
+
+
+def permission_settings(cid):
+    s = S.state(cid)
+    return {**{k: ("ask" if s.get(k) is None else "allow" if s[k] else "no") for k in PERMS}, "roles_done": bool(s.get("roles_done"))}
+
+
+def set_permission_settings(cid, values):
+    s = S.state(cid)
+    values = dict(values or {})
+    if values.pop("ask_roles", False):
+        s.pop("roles_done", None)                                      # ask for the logins of the other roles again
+    for k, v in values.items():
+        if k not in PERMS or v not in ("ask", "allow", "no"):
+            raise ValueError("Choose ask, allow or no for each check.")
+        s[k] = None if v == "ask" else v == "allow"
+        S.audit(cid, {"ask": f"{k}_ask_in_chat", "allow": PERMS[k][3][0], "no": PERMS[k][3][1]}[v], "Settings", "tester")
+    S.save(cid)
+    return S.permission_settings(cid)
+
+
+def _exec_authcheck(cid, item, ctx, progress):
+    if not S.ask_permission(cid, "allow_auth"):
+        return S.not_allowed(cid, "allow_auth", "login-security checks")
     S.audit(cid, "auth_check", "wrong passwords and wrong codes tried on the sign-in", "tester")
     cards, proof, notes = authcheck.run(ctx["br"], ctx["c"]["url"], ctx["email"], ctx["pw"], progress)
     out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof,
@@ -531,12 +597,8 @@ def _exec_authcheck(cid, item, ctx, progress):
 
 
 def _exec_signupcheck(cid, item, ctx, progress):
-    s = S.state(cid)
-    if not s.get("allow_signup"):
-        S.say(cid, "The sign-up checks CREATE ACCOUNTS on the site: test accounts with made-up example.com addresses (to see that a weak password and a bad address are refused) and, "
-                 "if a test inbox is saved in the Credentials tab, one real account on that inbox (to read its confirmation e-mail and sign in). Nothing is deleted. May I?",
-            "card", title="Allow sign-up checks?", buttons=[S.btn("Yes, allow them", "allow_signup", "pri"), S.btn("Not now", "deny_signup")])
-        return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "Skipped: the tester has not allowed sign-up checks (they create test accounts). Press “Yes, allow them” in the chat."}
+    if not S.ask_permission(cid, "allow_signup"):
+        return S.not_allowed(cid, "allow_signup", "sign-up checks")
     S.audit(cid, "signup_check", "test accounts created on the sign-up", "tester")
     cards, proof, notes = signupcheck.run(ctx["br"], ctx["c"]["url"], S.test_inbox(cid), progress, S.INBOX_READER)
     out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof,
@@ -556,11 +618,8 @@ def _load_targets(ctx):
 def _exec_loadcheck(cid, item, ctx, progress):
     s = S.state(cid)
     users, seconds = s.get("load_users") or loadcheck.DEFAULT_USERS, s.get("load_seconds") or loadcheck.DEFAULT_SECONDS
-    if not s.get("allow_load"):
-        S.say(cid, f"The load check sends many requests at the same time ({users} people at once at most, for {seconds} seconds, reading only: pages and calls the site made itself). "
-                 "While it runs the site is slower for real visitors, so use it on a test or staging site, or at a quiet time. May I?",
-            "card", title="Allow the load check?", buttons=[S.btn("Yes, allow it", "allow_load", "pri"), S.btn("Not now", "deny_load")])
-        return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "Skipped: the tester has not allowed the load check. Press “Yes, allow it” in the chat."}
+    if not S.ask_permission(cid, "allow_load"):
+        return S.not_allowed(cid, "allow_load", "the load check")
     S.audit(cid, "load_check", f"{users} people at once, {seconds} s", "tester")
     host = discover.host_of(ctx["c"]["url"])
     jar = "; ".join(f"{k['name']}={k['value']}" for k in ctx["page"].context.cookies() if host.endswith(k.get("domain", "").lstrip(".")) or not k.get("domain"))
@@ -574,11 +633,88 @@ def _exec_loadcheck(cid, item, ctx, progress):
     return out
 
 
+MAX_ROLE_ASKS = 4
+
+
+def wanted_roles(cid):
+    """The roles the site seems to have (from understanding the site): role names seen, else the kinds of users. At most MAX_ROLE_ASKS."""
+    import understand
+    prof = (understand.load(S.API.cdir(cid)) or {}).get("profile") or {}
+    names = [str(r).strip() for r in ((prof.get("access") or {}).get("roles") or []) if str(r).strip()]
+    names = names or [str(u.get("who", "")).strip() for u in prof.get("users") or [] if str(u.get("who", "")).strip()]
+    return list(dict.fromkeys(names))[:MAX_ROLE_ASKS]
+
+
+def _same_role(a, b):
+    wa, wb = set(re.findall(r"[a-z]{3,}", a.lower())), set(re.findall(r"[a-z]{3,}", b.lower()))
+    return bool(wa & wb)
+
+
+def ask_login(cid, role):
+    """Ask in the chat for the login of one role; the run waits. Saved in the Credentials tab. True when a login was given."""
+    S.say(cid, f"Give me a login for “{role}”. It is kept in the Credentials tab; the password goes into the .env file on this computer, which git ignores.", "form", name="role_login_run",
+          fields=[{"name": "role", "label": "Role", "value": role}, {"name": "email", "label": "Login e-mail or user name"}, {"name": "password", "label": "Password", "type": "password"}],
+          submit="Use this login", buttons=[S.btn("Skip this role", "opt_0")])
+    S.op_detail(cid, f"Waiting for you: a login for “{role}”")
+    cmd = S._wait(cid)
+    v = cmd.get("values") or {}
+    name, user, pw = (str(v.get(k) or "").strip() for k in ("role", "email", "password"))
+    if cmd.get("cmd") != "role_login" or not (user and pw):
+        return False
+    S.vault_save(cid, {"label": name or role, "kind": "login", "username": user, "secret": pw, "source": "role login"})
+    S.audit(cid, "role_login_saved", f"“{name or role}” (asked during the role comparison)", "tester")
+    return True
+
+
+def gather_role_logins(cid, ctx, progress):
+    """The extra logins for the role comparison. When the tester is here, Atlas asks for a login for each role the site seems to have
+    (one at a time, at most MAX_ROLE_ASKS), and can make an ordinary account itself through the sign-up. Returns role_logins()."""
+    roles = S.role_logins(cid, ctx["email"])
+    s = S.state(cid)
+    if S.unattended(cid) or s.get("roles_done"):
+        return roles
+    want = [r for r in S.wanted_roles(cid) if not any(_same_role(r, lab) for lab, _, _ in roles)]
+    made_one = False
+    for _ in range(MAX_ROLE_ASKS):
+        if roles and not want:
+            break
+        role = want[0] if want else "another role"
+        have = ", ".join(["the main login"] + [lab for lab, _, _ in roles])
+        lines = [f"Logins I have: {have}."] + ([f"The site seems to have these roles: {', '.join(S.wanted_roles(cid))}."] if S.wanted_roles(cid) else []) + \
+                ["Each extra login lets me check that one user cannot open another user's records or screens."]
+        opts = [f"I will type a login for “{role}”"] + ([] if made_one else ["Make a new ordinary account yourself (sign-up)"]) + ["Skip this role", "Done: compare with the logins I have"]
+        k = S.choose(cid, f"To compare users I need a login for {role}.", opts, lines=lines, title="Another login is needed", wait_text=f"Waiting for you: a login for {role}")
+        pick = opts[k] if k is not None else "Done"
+        if pick.startswith("Done"):
+            if not roles:
+                s["roles_done"] = True                                   # asked once: the next runs do not ask again (Settings > Permissions resets it)
+                S.save(cid)
+            break
+        if pick.startswith("Skip") and not want:
+            break
+        if pick.startswith("I will type"):
+            S.ask_login(cid, role if want else "Another role")
+        elif pick.startswith("Make a new"):
+            made_one = True
+            if S.ask_permission(cid, "allow_signup"):
+                email, pw, note = signupcheck.create_account(ctx["br"], ctx["c"]["url"], S.test_inbox(cid), progress, S.INBOX_READER)
+                if email:
+                    S.vault_save(cid, {"label": "New user (made by sign-up)", "kind": "login", "username": email, "secret": pw, "source": "made by Atlas"})
+                    S.audit(cid, "role_login_made", email, "atlas")
+                S.say(cid, note[0].upper() + note[1:] + ".", "text")
+                continue                                                 # the same role can still be typed in
+            S.say(cid, "Making an account needs the sign-up permission, so I did not make one.", "text")
+            continue
+        want = want[1:]
+        roles = S.role_logins(cid, ctx["email"])
+    return S.role_logins(cid, ctx["email"])
+
+
 def _exec_rolecheck(cid, item, ctx, progress):
     base, screens = ctx["c"]["url"], rolecheck.distinct(ctx["d"]["screens"])
-    roles = S.role_logins(cid, ctx["email"])
+    roles = S.gather_role_logins(cid, ctx, progress)
     if not roles:
-        return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "No second login is saved. Add one in the Credentials tab (kind: login, name it after the role, for example Viewer)."}
+        return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "No second login: " + ("nobody was there to give one (a run by itself never asks)" if S.unattended(cid) else "none was given") + ". Run it while you are here and Atlas asks for one, or add one in the Credentials tab (kind: login, name it after the role, for example Viewer)."}
     main = "Main user"
     main_links, idor_hits = set(), []
     per_user = {main: rolecheck.probe_user(ctx["page"], base, screens, progress, links=main_links)}

@@ -973,6 +973,21 @@ def post_studio_bug_retest(h, b, p):
         return h.send(400, {"error": str(exc)})
 
 
+def get_studio_permissions(h, q, p):
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.permission_settings(q["id"]))
+
+
+def post_studio_permissions(h, b, p):
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    try:
+        return h.send(200, studio.set_permission_settings(b["id"], b.get("values") or {}))
+    except ValueError as exc:
+        return h.send(400, {"error": str(exc)})
+
+
 def post_studio_write_setting(h, b, p):
     if not conn(b.get("id", "")):
         return h.send(404, {"error": "project not found"})
@@ -1109,6 +1124,7 @@ GET = {
     "/api/studio/manual": get_studio_manual,
     "/api/studio/bug/retest_status": get_studio_bug_retest_status,
     "/api/studio/write_setting": get_studio_write_setting,
+    "/api/studio/permissions": get_studio_permissions,
     "/api/studio/schedule": get_studio_schedule,
     "/api/studio/ci/status": get_studio_ci_status,
     "/api/studio/quality": get_studio_quality,
@@ -1167,6 +1183,7 @@ POST = {
     "/api/studio/doc/delete": post_studio_doc_delete,
     "/api/studio/bug/retest": post_studio_bug_retest,
     "/api/studio/write_setting": post_studio_write_setting,
+    "/api/studio/permissions": post_studio_permissions,
     "/api/studio/schedule": post_studio_schedule,
     "/api/studio/ci": post_studio_ci,
     "/api/connections/delete": post_connections_delete,

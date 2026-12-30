@@ -105,11 +105,15 @@ def test_without_the_testers_permission_nothing_is_tried_and_the_card_asks(tmp_p
     cid = tmp_path.name
     studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": cid, "name": "Shop", "url": "https://shop.example.com"}, creds=lambda c: ("a@b.c", "pw"))
     studio.ST.pop(cid, None)
+    import queue
+    studio.CMDS[cid] = queue.Queue()
+    studio.CMDS[cid].put({"cmd": "opt_1"})                                        # the tester answers "Not now"
     calls = []
     monkeypatch.setattr(studio.authcheck, "run", lambda *a, **k: calls.append(a) or ([], [], []))
     out = studio._exec_authcheck(cid, {"id": "AUTH-security"}, {"br": None, "c": {"url": "http://x"}, "email": "a@b.c", "pw": "p"}, lambda m: None)
     assert out["status"] == "skipped" and not calls and "allow" in out["summary"].lower()
     assert any(m.get("title") == "Allow login-security checks?" for m in studio.state(cid)["msgs"])
+    assert studio.state(cid).get("allow_auth") is False and "Settings > Permissions" in out["summary"]   # remembered, and says where to change it
 
 
 def test_forgot_password_uses_only_a_made_up_address_and_catches_a_message_that_reveals_users():

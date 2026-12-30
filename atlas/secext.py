@@ -65,8 +65,8 @@ def _exec_seccheck(cid, item, ctx, progress):
     add(seccheck.error_pages(base, eps, hdr))
     add(seccheck.cors(base, eps, hdr))
     uploads = [sc["path"] for sc in d.get("screens", []) if (sc.get("surfaces") or {}).get("files") and sc.get("path")]
-    add(seccheck.uploads(ctx["page"], base, uploads, bool(s.get("allow_write")), progress))
-    add(seccheck.rate_limit(base, eps, hdr, bool(s.get("allow_load"))))
+    add(seccheck.uploads(ctx["page"], base, uploads, bool(uploads) and S._ok_write(cid), progress))
+    add(seccheck.rate_limit(base, eps, hdr, S.ask_permission(cid, "allow_load")))
     if ctx.get("email") and ctx.get("email") != S.NO_LOGIN:
         add(seccheck.session_after_signout(ctx["br"], base, ctx["email"], ctx.get("pw"), eps, S.discover.ui_login, progress))
         studio_ext.stay_signed_in(cid, ctx, progress, now=True)                  # some sites end every login of the account on sign-out

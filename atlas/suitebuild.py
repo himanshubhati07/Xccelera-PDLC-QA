@@ -223,7 +223,7 @@ BUILTIN_WHAT = {"pagecheck": "page quality: fits phone and tablet, accessibility
                 "authcheck": "login security: wrong passwords again and again, wrong second-step codes, blocking of guessing (asks permission before it runs)",
                 "signupcheck": "sign-up: weak passwords and bad e-mail addresses refused, a real account gets its e-mail (asks permission before it runs)",
                 "loadcheck": "load: many people at the same time, the site stays fast and error-free (asks permission before it runs)",
-                "rolecheck": "roles: every saved login opens the same screens and nobody sees more than they should (needs a second login)",
+                "rolecheck": "roles: every login opens the screens its role may open and nobody sees more than they should (Atlas asks for a login per role, or makes one by sign-up)",
                 "crossbrowser": "cross-browser: pages look and behave the same in Firefox and Safari",
                 "visual": "visual comparison: a page that suddenly looks different is caught",
                 "seccheck": "security extras: secret keys in the page or scripts, server details in errors, other websites reading data (CORS), the login ends on sign-out, upload boxes refuse program files, floods of requests are slowed down",
@@ -253,8 +253,8 @@ def builtin_item(cid, d, kind):
     if kind == "compliance":
         return dict(S.COMP_ITEM)
     if kind == "rolecheck":
-        if not S.role_logins(cid, (S.API.creds(S.API.conn(cid)) or ("",))[0]):
-            return None
+        if not S.role_logins(cid, (S.API.creds(S.API.conn(cid)) or ("",))[0]) and len(S.wanted_roles(cid)) < 2:
+            return None                                                 # one kind of user and no extra login: nothing to compare
         return {"id": "ROLES-compare", "type": "rolecheck", "title": "Role comparison: every saved user opens the same screens, and nobody sees more than they should", "area": "Whole site",
                 "n": min(len(shown), rolecheck.MAX_SCREENS), "promise": "a lower role cannot open admin screens, and no role gains or loses a screen without anyone noticing"}
     if kind == "crossbrowser":
@@ -614,7 +614,7 @@ def update_suite(cid, progress):
         added = S.build_new_items(cid, progress, new_docs)
     if any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):         # checks added to Atlas after this suite was built: no AI needed
         have = {x["type"] for x in s["suite"]}
-        for kind in ("seccheck", "compliance", "authcheck", "signupcheck", "loadcheck"):
+        for kind in ("seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck"):
             it = builtin_item(cid, new, kind) if kind not in have else None
             if it:
                 s["suite"].append({**it, "new": True})

@@ -370,6 +370,14 @@ def handle(cid, ev, quiet=False):
             S.submit_access(cid, ev.get("values") or {})
         elif ev.get("name") == "role_login":
             studio_ext.role_login(cid, ev.get("values") or {})
+        elif ev.get("name") == "role_login_run" and S.live(cid):
+            vals = ev.get("values") or {}
+            with S.LOCK:
+                for m in S.state(cid)["msgs"]:
+                    if m["kind"] == "form" and m.get("name") == "role_login_run":
+                        m.update(kind="text", text=f"(login for “{vals.get('role', '')}”: given, the password is not kept in the chat)", fields=[], buttons=[])
+            S.save(cid)
+            S.CMDS[cid].put({"cmd": "role_login", "values": vals})
         elif ev.get("name") == "explore":
             explorer_ext.submit(cid, ev.get("values") or {})
         elif ev.get("name") == "answer" and S.live(cid):
