@@ -323,6 +323,10 @@ class JobStopped(RuntimeError):
     """The tester pressed Stop while a job (building, updating, exploring) was working."""
 
 
+class NeedsTester(RuntimeError):
+    """A helper browser reached something only the tester can answer (a name it cannot find, a file, a value, an approval): the main browser runs that test instead."""
+
+
 class Progress:
     """What a background job reports to the UI: a status line, a live feed of events, and the latest browser screenshot."""
 

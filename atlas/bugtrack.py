@@ -2,6 +2,7 @@
 
 Moved out of studio.py. Shared state, constants and helpers are reached through S (the studio module),
 so tests that replace studio.<name> still reach this code."""
+import caseinfo
 import re
 import time
 import manual as manual_mod
@@ -18,11 +19,21 @@ def _save_bugs(cid, bugs):
 def manual_view(cid, with_api=False):
     """All test cases for a person to review and execute (API checks only on request: there are hundreds)."""
     rows = S.structured(cid, with_api=with_api)
-    ls = S.last_status(cid)
+    ls, bugs = S.last_status(cid, cases=True), S.bugs_of(cid)
     for r in rows:
         r["auto"] = ls.get(r.get("item") or "-")
+        if r.get("codes") and r["auto"]:                          # one part of a whole-site check: its own result, from the findings of the latest run
+            status, actual, _ = caseinfo.sub_status(r, r["auto"], bugs)
+        elif r["auto"] and r.get("check"):                         # one API case: its own result, not its group's
+            status, actual, _ = S.case_result(r, r["auto"], bugs)
+        else:
+            status = None
+        if status:
+            r["auto"] = {**r["auto"], "status": status.lower().replace(" ", "_"), "summary": actual}
+        if r["auto"]:
+            r["auto"] = {k: v for k, v in r["auto"].items() if k != "cases"}          # every case's result would be sent with every row
     d = manual_mod.load(S.API.cdir(cid))
-    return {"cases": rows, "settings": d["settings"], "summary": manual_mod.summary(rows), "bugs": {b["id"]: b["status"] for b in S.bugs_of(cid)}, "sessions": d["sessions"]}
+    return {"cases": rows, "settings": d["settings"], "summary": manual_mod.summary(rows), "bugs": {b["id"]: b["status"] for b in bugs}, "sessions": d["sessions"]}
 
 
 def _save_shot(cid, prefix, b64):
@@ -174,6 +185,9 @@ def rtm(cid):
     gap = S.gap_report_of(cid) or {}
     reqs = [{"id": "REQ-" + hashlib.md5(f["name"].encode()).hexdigest()[:6].upper(), "text": f["name"] + (f": {f['document'][:140]}" if f.get("document") else ""), "source": "documents" + (f" · page {f['screen']}" if f.get("screen") else ""),
              "name": f["name"], "screen": f.get("screen", ""), "missing": f.get("status") == "missing"} for f in gap.get("features", [])]
+    if not reqs:                                                     # no documents: the features Atlas worked out from the site are the requirements
+        reqs = [{"id": f["id"], "text": f["name"] + (f": {f['what'][:140]}" if f["what"] else ""), "source": "what Atlas understood about the site", "name": f["name"],
+                 "screen": "", "missing": False, "feature": True} for f in caseinfo.features(cid, S.API.cdir(cid))]
     reqs += [{"id": r["id"], "text": r["text"], "source": r.get("source", "added by hand"), "name": r["text"], "screen": "", "missing": False} for r in d["requirements"]]
     rows_ = S.structured(cid, with_api=False)
     ls = S.last_status(cid)
@@ -185,7 +199,7 @@ def rtm(cid):
         rw = S._words(rq["text"])
         found = []
         for c in rows_:
-            hand = rq["id"] in links.get(c["id"], [])
+            hand = rq["id"] in links.get(c["id"], []) or (rq.get("feature") and c.get("feature_id") == rq["id"])     # linked by the tester, or found to test this feature
             it = items.get(c.get("item") or "-") or {}
             on_page = bool(rq["screen"]) and any(st.get("do") == "goto" and str(st.get("value", "")).split("?")[0].rstrip("/") == rq["screen"].rstrip("/") for st in it.get("steps", []))
             score = len(rw & S._words(f"{c['scenario']} {c['module']} {c.get('expected', '')}"))
@@ -301,6 +315,34 @@ def bug_set(cid, bug_id, to, note="", assignee=None, by="tester"):
     return b, None
 
 
+REVIEW_FILE = "result_reviews.json"
+REVIEW_VERDICTS = ("right", "wrong")
+
+
+def reviews(cid):
+    """{run id: {test id: {"verdict": "right"|"wrong", "note", "by", "at"}}}: what a person said about the results Atlas picked for a human check."""
+    return S.load_json(S.API.cdir(cid) / REVIEW_FILE, {}) or {}
+
+
+def review_set(cid, run_id, item, verdict, note="", by="tester"):
+    """A person checks one result of a run: was Atlas right? An empty verdict takes the answer back. Returns (saved, error)."""
+    if verdict and verdict not in REVIEW_VERDICTS:
+        return None, f"unknown answer “{verdict}”"
+    run = next((r for r in S.store.runs(S.API.cdir(cid)) if r.get("id") == run_id), None)
+    if not run or not any(x.get("item") == item for x in run.get("results") or []):
+        return None, "this result is not in that run"
+    with S.LOCK:
+        allr = reviews(cid)
+        mine = allr.setdefault(run_id, {})
+        if verdict:
+            mine[item] = {"verdict": verdict, "note": str(note or "").strip()[:300], "by": str(by)[:60], "at": int(time.time())}
+        else:
+            mine.pop(item, None)
+        S.save_json(S.API.cdir(cid) / REVIEW_FILE, allr)
+    S.audit(cid, "result_review", f"{run_id} {item}: {verdict or 'answer taken back'}" + (f" ({note[:80]})" if note else ""), by)
+    return mine.get(item) or {}, None
+
+
 def bug_comment(cid, bug_id, text, by="tester"):
     with S.LOCK:
         bugs = S.bugs_of(cid)
@@ -390,6 +432,12 @@ def _record(cid, item, run_id, key, title, module, feature, severity, steps, exp
         bugs = S.bugs_of(cid)
         hit = next((b for b in bugs if b["key"] == key and S.bug_open(b)), None)
         tc = item.get("tc") or item["id"]
+        quiet = next((b for b in bugs if b["key"] == key and b["status"] == "invalid"), None) if not hit else None
+        if quiet:                                                   # a person said this is not a bug: seeing it again is no new bug, it is counted as a repeated false alarm
+            quiet["last_seen"], quiet["runs"] = int(time.time()), sorted(set(quiet.get("runs", []) + [run_id]))
+            quiet["seen_again"] = quiet.get("seen_again", 0) + 1
+            S._save_bugs(cid, bugs)
+            return quiet, False
         back = next((b for b in bugs if b["key"] == key and b["status"] in ("fixed", "retest", "verified", "closed")), None) if not hit else None
         if back:
             S._to(back, "reopened", "atlas", f"the same problem came back in run {run_id}")

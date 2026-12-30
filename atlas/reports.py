@@ -5,6 +5,7 @@ so tests that replace studio.<name> still reach this code."""
 import re
 import time
 import covlist
+import testgen
 import manual as manual_mod
 import urllib.parse
 import testdatagen
@@ -375,11 +376,11 @@ def coverage_of(cid):
         return covlist.build({}, [])
     suite = S.state(cid)["suite"]
     runs = [dict(r) for r in S._runs_old_to_new(cid)]
-    cases = {}
+    cases, memo = {}, {}
     if any(i["type"] in ("api", "apiwrite") for i in suite):
         for i in suite:
             if i["type"] == "api":
-                cases.update({x["id"]: x["endpoint"] for x in S._api_cases(cid, i)})
+                cases.update({x["id"]: x["endpoint"] for x in S._api_cases(cid, i, memo)})
             elif i["type"] == "apiwrite":
                 cases.update({x["id"]: x["endpoint"] for x in S._write_cases(cid, i)})
-    return covlist.build(d, suite, runs, bool(S.state(cid).get("allow_write")), cases)
+    return covlist.build(d, suite, runs, bool(S.state(cid).get("allow_write")), cases, testgen.families(d.get("endpoints", [])))

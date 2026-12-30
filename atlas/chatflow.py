@@ -33,6 +33,8 @@ def _route(cid, text):
     """Free text from the tester: decide what they want (test all / a part / what is new / a question) and do it."""
     s, c = S.state(cid), S.API.conn(cid)
     t = text.lower()
+    if re.search(r"\b(positive|negative|edge)\b.*\b(missing|every feature|each feature|all features|har feature)\b|\b(missing|every feature|each feature|har feature)\b.*\b(positive|negative|edge)\b", t):
+        return S.handle(cid, {"type": "action", "action": "variants"}, quiet=True)
     if re.search(r"\b(think of|more tests|other tests|what else (can|could|should) (we|i|you) test|aur (kya )?test|aur tests?)\b", t):
         return S.handle(cid, {"type": "action", "action": "ideas"}, quiet=True)
     if re.search(r"\b(what (is|does) (this|the) (site|product|app|website)|what did you (understand|learn)|understanding|samjh|samajh)\b", t):

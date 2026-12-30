@@ -229,7 +229,7 @@ def control_status(ev, results, bugs, suite_types, ai):
     if ev.get("person"):
         return "A person checks", ev["person"], []
     syms = set(ev.get("syms", ()))
-    open_bugs = [b for b in bugs if _sym(b.get("key")) in syms and b.get("status") not in DONE_BUG]
+    open_bugs = [b for b in bugs if _sym(b.get("key")) in syms and b.get("status") not in DONE_BUG + ("invalid",)]
     asked, ai_failed, ai_runs = _ai_hits(ai, ev.get("ai"), ev.get("ai_checks"))
     types = ev.get("types", ())
     ran = [x for t in types for x in results.get(t, []) if x.get("status") in ("passed", "failed")]

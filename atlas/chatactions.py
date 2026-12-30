@@ -110,6 +110,19 @@ def _edge_cases(cid, s, ev, a, quiet):
     S._start(cid, "studio", go_edge, "Add and run edge cases", echo=not quiet)
 
 
+def _variants(cid, s, ev, a, quiet):
+    def go_var(p):
+        ids = S.build_variant_items(cid, p, retry=True)
+        if not ids:
+            if not S.variant_gaps(cid, retry=True):
+                S.say(cid, "Every feature already has a positive, a negative and an edge scenario.", "text")
+            elif not S.brain.available():
+                S.say(cid, "The AI part is not available on this computer, so I cannot write new scenarios now.", "text")
+            return {}                                             # otherwise the round itself already said what it could not write
+        return S.run_suite(cid, p, only=ids, kind="new", note="Missing positive, negative and edge scenarios")
+    S._start(cid, "studio", go_var, "Write the missing positive, negative and edge scenarios", echo=not quiet)
+
+
 def _ideas(cid, s, ev, a, quiet):
     S._start(cid, "studio", lambda p: mapflow.think(cid, p), "Think of more tests", echo=not quiet)
 
@@ -339,6 +352,7 @@ ACTIONS = {
     "run_items": _run_items,
     "reground": _reground,
     "negatives": _negatives,
+    "variants": _variants,
     "edge_cases": _edge_cases,
     "ideas": _ideas,
     "understand": _understand,

@@ -18,7 +18,7 @@ import re
 import string
 import time
 
-from core import Http, bare_path, full_url, host_of, keep_ids, redact
+from core import Http, bare_path, full_url, host_of, keep_ids, norm_path, redact
 
 LEAK = re.compile(r"(Traceback \(most recent|at [\w.$]+\([\w./-]+:\d+\)|\bNullPointerException\b|psycopg2|sqlalchemy|SQLSTATE|"
                   r"\"password\"\s*:\s*\"[^\"]+\"|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})")
@@ -66,6 +66,13 @@ def unknown_id_path(path):
     return path[:m.start()] + fake + path[m.end():]
 
 
+def with_query(path, key, value):
+    """The address with one query value set. A value the address already has is replaced, never repeated: with ?limit=10&limit=-1 many servers read only the 10."""
+    bare, _, query = path.partition("?")
+    keep = [p for p in query.split("&") if p and p.split("=", 1)[0] != key]
+    return bare + "?" + "&".join(keep + [f"{key}={value}"])
+
+
 RESERVED_CODES = {"EDG"}                                 # the edge scenarios are TC-EDG-…
 
 
@@ -86,15 +93,72 @@ def tab_codes(tabs):
     return out
 
 
+FAMILY_MIN, FAMILY_SAMPLES = 4, 3
+
+
+WRAPPERS = {"data", "result", "results", "items", "payload", "meta", "response", "body", "content", "records", "rows", "list", "value", "values", "success", "status", "ok",
+            "error", "errors", "message", "code", "page", "total", "count", "next", "links"}
+
+
+def _reply_sig(e):
+    """The fields of the reply seen when exploring, or None when they are not known (then nothing is grouped)."""
+    sh = e.get("shape")
+    if not isinstance(sh, dict):
+        return None
+    keys = sh.get("keys") if sh.get("type") == "object" else sh.get("item_keys") if sh.get("type") == "list" else None      # the two shapes discover.shape_of saves
+    if not keys or set(keys) <= WRAPPERS:
+        return None                                               # only wrapper fields ({"data": ...}) say nothing: every call of many APIs answers like that
+    return sh.get("type"), tuple(sorted(keys))
+
+
+def families(endpoints):
+    """GET addresses that are the same call for different records: the same address apart from one or two parts (a repository name, a user name)
+    that are followed by a fixed part (/repos/*/stats), and exactly the same fields in the reply (at least two), at least FAMILY_MIN of them. {path: {"template", "size", "samples"}}; only FAMILY_SAMPLES of each family are tested.
+    Different resources (/api/tenders/{id} and /api/users/{id}) answer with different fields, so they are never grouped."""
+    rows, fam = [], {}
+    for e in endpoints:
+        if e.get("method") == "GET" and _reply_sig(e):
+            rows.append((e, tuple(x for x in norm_path(e["path"]).split("/") if x), _reply_sig(e)))
+    for size in (2, 1):
+        for n in sorted({len(r[1]) for r in rows}):
+            for W in itertools.combinations(range(n), size):
+                if max(W) == n - 1:
+                    continue                                      # the last part varies: that names the thing itself (/products, /orders), not one record of it
+                groups = {}
+                for e, segs, sg in rows:
+                    if len(segs) != n or e["path"] in fam or any(segs[i] == "{id}" for i in W):
+                        continue
+                    key = ("/" + "/".join("*" if i in W else x for i, x in enumerate(segs)), sg)
+                    groups.setdefault(key, []).append((e, tuple(segs[i] for i in W)))
+                for (template, _sg), members in groups.items():
+                    if len({v for _e, v in members}) < FAMILY_MIN:
+                        continue
+                    segs0 = template.strip("/").split("/")
+                    for j, i in enumerate(W):                     # a part that is the same in every member stays in the template (/repos/*/stats, not /*/*/stats)
+                        same = {v[j] for _e, v in members}
+                        if len(same) == 1:
+                            segs0[i] = same.pop()
+                    template = "/" + "/".join(segs0)
+                    ordered = sorted((m[0] for m in members), key=lambda e: (not (e.get("sample_path") or "{id}" not in e["path"]),
+                                                                              not any(isinstance(x, int) and 200 <= x < 300 for x in e.get("statuses") or []), e["path"]))
+                    info = {"template": template, "size": len(members), "samples": [x["path"] for x in ordered[:FAMILY_SAMPLES]]}
+                    for e2, _v in members:
+                        fam[e2["path"]] = info
+    return fam
+
+
 def make_cases(tabs, public=False, keep=None):
     """Cases from the atlas. public = a site without a login: nothing has to refuse a visitor, so that check is not made and no step says "Sign in". IDs are stable because order is (tab, feature, path, check)."""
     codes = tab_codes(tabs)
+    fam = families([e for t in tabs for f in t["features"] for e in f["endpoints"]])
     cases, counters, extra, crowd = [], {}, [], []                       # the newer checks are numbered after every older one, so an id seen in a bug report never moves
     for t in tabs:
         for f in t["features"]:
             for e in f["endpoints"]:
                 if e["method"] != "GET":
                     continue
+                if e["path"] in fam and e["path"] not in fam[e["path"]]["samples"]:
+                    continue                                 # the same call for another record: its family's samples test it
                 needs_id = "{id}" in e["path"]
                 path = e["sample_path"] or (None if needs_id else e["path"])
                 if path is None:
@@ -133,6 +197,11 @@ def make_cases(tabs, public=False, keep=None):
     if public:
         for c in cases:
             c["steps"] = [s for s in c["steps"] if s != "Sign in."]
+    for c in cases:
+        fm = fam.get(c["endpoint"].split(" ", 1)[1])
+        if fm:
+            c["family"], c["family_size"] = fm["template"], fm["size"]
+            c["title"] += f" (a sample for {fm['size']} addresses that give the same reply: {fm['template']})"
     return keep_ids(cases, keep, "read")
 
 
@@ -156,8 +225,39 @@ def _case(t, f, e, kind, counters, codes, path, skip):
     prio, typ, title, expected = CHECKS[kind]
     counters[t["name"]] = counters.get(t["name"], 0) + 1
     return {"id": f"TC-{codes[t['name']]}-{counters[t['name']]:03d}", "tab": t["name"], "feature": f["name"], "endpoint": e["key"], "check": kind,
-            "path": path, "json_known": bool(e.get("json") or e.get("shape")), "worked": any(isinstance(x, int) and 200 <= x < 300 for x in e.get("statuses") or []), "priority": prio, "type": typ, "title": f"{title}: {e['key']}", "expected": expected,
+            "path": path, "json_known": bool(e.get("json") or e.get("shape")), "worked": any(isinstance(x, int) and 200 <= x < 300 for x in e.get("statuses") or []), "priority": prio, "type": typ, "title": f"{title}: {e['key']}", "expected": _expected(kind, e, path, expected),
             "steps": _steps(kind, path or e["path"]), "skip": skip}
+
+
+def _fields(e):
+    """The reply's fields seen when exploring, as words for a person ("id, name, status and 4 more"), or ""."""
+    sh = e.get("shape") if isinstance(e.get("shape"), dict) else {}
+    keys = sh.get("keys") if sh.get("type") == "object" else sh.get("item_keys") if sh.get("type") == "list" else None
+    keys = sorted(keys or [])
+    if not keys:
+        return ""
+    shown = ", ".join(keys[:6]) + (f" and {len(keys) - 6} more" if len(keys) > 6 else "")
+    return f"a list whose rows have the fields {shown}" if sh.get("type") == "list" else f"the fields {shown}"
+
+
+def _expected(kind, e, path, general):
+    """What this one check expects of this one address, with the fields seen when exploring: what a tester can compare with, not a general rule."""
+    p, f = path or e["path"], _fields(e)
+    with_f = f" with {f}" if f else ""
+    say = {
+        "OPEN": f"Signed in, GET {p} answers 200-299{with_f}.",
+        "AUTH": f"Not signed in, GET {p} is refused with 401 or 403 and sends none of its data.",
+        "JSON": f"GET {p} answers real JSON with a JSON content type" + (f" ({f})." if f else "."),
+        "SHAPE": f"GET {p} still answers with what was seen when the site was explored: {f}. A missing field breaks the screen that shows it." if f else general,
+        "FAST": f"Signed in, GET {p} answers in under {SLOW_MS // 1000} seconds.",
+        "LEAK": f"The reply of GET {p} shows no stack trace, database error, password or token.",
+        "BAD": f"GET {p} with limit=-1 gives a clear 4xx error, never a server crash (5xx).",
+        "PAGE": f"GET {p} with limit=0, limit=100000 and page=-1 never crashes (5xx), and the huge limit answers within 9 seconds.",
+        "NOTFOUND": f"GET {unknown_id_path(p) or p} (an id that does not exist) gives a 4xx error: no crash (5xx), no data, no internal details.",
+        "LOAD": f"{LOAD_CALLS} calls to GET {p}, {LOAD_PARALLEL} at the same time: no 5xx, no call dropped, the slowest calls under {LOAD_SLOW_MS // 1000} seconds.",
+        "BADQ": f"GET {p} with a script tag and a null character added: no crash (5xx), and the reply does not repeat the script.",
+    }
+    return say.get(kind, general)
 
 
 def _steps(kind, path):
@@ -287,18 +387,18 @@ def _check(c, anon, auth, cache, shapes):
                 return {**_res(r, True, ""), "status": "skipped", "reason": "not judged: a visitor gets a different answer than a signed-in user. Look at it and decide if a visitor may see it"}
         return _res(r, not bad, f"answered {r['status']} to a visitor who is not signed in" if bad else "refused")
     if kind == "BAD":
-        sep = "&" if "?" in path else "?"
-        r = auth.call("GET", f"{path}{sep}limit=-1")
-        return {**_res(r, 0 < r["status"] < 500, f"HTTP {r['status']} for limit=-1"), "path": f"{path}{sep}limit=-1"}          # the address that was really called: the bug report repeats it
+        sent = with_query(path, "limit", "-1")
+        r = auth.call("GET", sent)
+        return {**_res(r, 0 < r["status"] < 500, f"HTTP {r['status']} for limit=-1"), "path": sent}          # the address that was really called: the bug report repeats it
     if kind == "PAGE":
-        sep = "&" if "?" in path else "?"
         worst, bad, sent = None, [], ""
         for q in ("limit=0", "limit=100000", "page=-1"):
-            r = auth.call("GET", f"{path}{sep}{q}")
-            worst, sent = worst or r, sent or f"{path}{sep}{q}"
+            url = with_query(path, *q.split("="))
+            r = auth.call("GET", url)
+            worst, sent = worst or r, sent or url
             if r["status"] >= 500 or r["status"] == 0 or (q == "limit=100000" and r["ms"] > 9000 and not r.get("truncated")):
                 bad.append(f"{q}: HTTP {r['status']} in {r['ms']} ms")
-                worst, sent = r, f"{path}{sep}{q}"
+                worst, sent = r, url
         return {**_res(worst, not bad, "; ".join(bad) if bad else "all three extreme values were handled"), "path": sent}
     if kind == "NOTFOUND":
         fake = unknown_id_path(path)
@@ -362,6 +462,22 @@ def _shape_check(want, r):
         if miss:
             return {**res, "status": "failed", "detail": f"missing fields: {', '.join(miss[:8])}"}
     return res
+
+
+def said(r):
+    """What the site really answered for one case, in one plain line: the Actual Result of the test case file."""
+    if r.get("status") == "skipped":
+        why = str(r.get("reason") or r.get("detail") or "see the run").strip()
+        return (why[0].upper() + why[1:] if why.lower().startswith("not judged") else f"Not judged: {why}")[:240]
+    head = f"HTTP {r['http']}" if r.get("http") else "No answer from the site"
+    if r.get("http") and r.get("ms") is not None:
+        head += f" in {r['ms']} ms"
+    d = str(r.get("detail") or "")
+    out = f"{d} (in {r['ms']} ms)" if d.startswith("HTTP") and r.get("ms") is not None else f"{head}: {d}" if d else head      # never "HTTP 500 ...: HTTP 500 ..."
+    if r.get("status") == "passed" and r.get("body_keys"):
+        k = r["body_keys"]
+        out += f"; reply fields: {', '.join(k[:6])}" + (f" and {len(k) - 6} more" if len(k) > 6 else "")
+    return out[:240]
 
 
 def _res(r, passed, detail):

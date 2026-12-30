@@ -515,6 +515,7 @@ def test_excel_and_jira_exports(tmp_path):
     tc = wb["Test Cases"]
     assert [c.value for c in tc[1]] == studio.CASE_HEAD and tc["L2"].value == "Not run" and tc["S2"].value == "Automated" and tc["D2"].value == "Positive"
     assert tc.freeze_panes == "C2" and tc.auto_filter.ref.startswith("A1:S") and tc.page_setup.orientation == "landscape" and tc["O2"].value == "BUG-001"
+    assert tc["E2"].value == "Functional", "the Category column says what kind of testing it is, not how it runs"
     assert wb["Overview"]["A1"].value == "TEST CASE DOCUMENT" and wb["Bugs"]["B2"].value == "Save button does nothing"
     rows = studio.bugs_jira_csv(cid).splitlines()
     assert rows[0].lstrip("\ufeff").startswith("Summary,Issue Type,Priority") and "[BUG-001] Save button does nothing" in rows[1] and ",Bug,High," in rows[1]
@@ -863,6 +864,12 @@ def test_a_control_is_found_by_what_a_person_sees_not_by_a_helper_icon_with_a_si
         assert flowrun.locate(pg, "Permissions")[0].evaluate("e => e.getAttribute('role')") == "tab"
         pg.set_content("<button aria-label='Close'>x</button><a href='/a'>Dashboard</a>")
         assert flowrun.locate(pg, "Close")[0] is not None and flowrun.locate(pg, "Dashboard")[0] is not None, "icon buttons named by aria-label and plain links still work"
+        pg.set_content("<nav><a href='/repo' aria-current=page>Code</a><a href='/repo/issues'>Issues</a></nav><button id=codebtn aria-haspopup=true>Code</button>")
+        assert flowrun.locate(pg, "Code")[0].evaluate("e => e.id") == "codebtn", "the button that opens a menu, not the site menu's link to the page we are on"
+        pg.set_content("<nav><a href='/repo' aria-current=page>Code</a></nav>")
+        assert flowrun.locate(pg, "Code")[0] is not None, "the link alone is still found"
+        pg.set_content("<button id=srch aria-label='Search or jump to, type / to search'>Search <kbd>/</kbd></button><button>Search tips</button>")
+        assert flowrun.locate(pg, "Search or jump to...")[0].evaluate("e => e.id") == "srch", "a short visible text with the full name hidden in aria-label"
         b.close()
 
 
@@ -1458,3 +1465,32 @@ def test_no_two_tests_share_an_id_also_in_a_suite_saved_before(tmp_path, monkeyp
     studio.ST.pop(cid)
     studio.ID_SEEN.pop(cid, None)
     assert [i.get("tc") for i in studio.state(cid)["suite"]] == before, "the ids stay what they are after a restart"
+
+
+def test_a_helper_browser_never_asks_in_the_chat_it_hands_the_test_back():
+    import pytest
+    import core
+    import flowrun
+    import runner
+    from playwright.sync_api import sync_playwright
+    with pytest.raises(core.NeedsTester):
+        runner._needs_tester("Clone with HTTPS url", False)
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content("<button>Code</button>")
+        hooks = {"ask_target": runner._needs_tester, "learned": {}}
+        with pytest.raises(core.NeedsTester):                       # not a failed step: the whole test goes back to the main browser, which may ask
+            flowrun.run_flow(pg, "about:blank", [{"do": "click", "target": "Something that is not there"}], hooks=hooks)
+        b.close()
+
+
+def test_the_category_of_a_test_case_is_the_kind_of_testing():
+    import studio
+    t = studio.testing_type
+    assert t({"kind": "API check", "check": "FAST"}) == "Performance" and t({"kind": "API check", "check": "LEAK"}) == "Security"
+    assert t({"kind": "API check", "check": "SHAPE"}) == "Regression" and t({"kind": "API check", "check": "LOAD"}) == "Load"
+    assert t({"kind": "API check", "check": "NOTFOUND"}) == "Negative" and t({"kind": "API create/update", "check": "MISSING:name"}) == "Negative"
+    assert t({"kind": "Browser scenario", "variant": "negative"}) == "Negative" and t({"kind": "Browser scenario"}) == "Functional"
+    assert t({"kind": "Boundary value", "variant": "edge"}) == "Boundary" and t({"kind": "Cross-browser"}) == "Compatibility"
+    assert t({"kind": "Privacy and compliance"}) == "Compliance" and t({"kind": "Agent test", "itype": "aisec"}) == "AI security"

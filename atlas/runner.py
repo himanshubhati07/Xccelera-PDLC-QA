@@ -92,7 +92,8 @@ class Helpers:
                 try:
                     page = br.new_context(viewport={"width": 1366, "height": 800}, storage_state=self.session).new_page()
                     keep = {k: v for k, v in ctx.items() if k not in ("page", "br", "pw_", "hooks", "signed", "api_headers", "confirming")}
-                    wctx = {**keep, "page": page, "br": br, "pw_": pw_, "hooks": {**ctx["hooks"], "allow_write": False}, "confirming": True, "helper": True}
+                    hooks = {**ctx["hooks"], "allow_write": False, **{k: _needs_tester for k in ("ask_target", "need_file", "need_value", "gate")}}
+                    wctx = {**keep, "page": page, "br": br, "pw_": pw_, "hooks": hooks, "confirming": True, "helper": True}
                     if ctx.get("signed") and ctx.get("email") != S.NO_LOGIN and studio_ext.signed_out({**wctx, "signed": dict(ctx["signed"])}):
                         S.log_problem(cid, "a helper browser was not signed in with the shared session, so the main browser runs those tests")
                         return
@@ -107,6 +108,8 @@ class Helpers:
                         except core.JobStopped:
                             self._put(mine["id"], None)
                             return
+                        except NeedsTester:
+                            res = None                                            # the main browser runs it and may ask
                         except Exception as exc:                                  # noqa: BLE001  the main browser runs it again
                             S.log_problem(cid, f"a helper browser could not run {mine['id']}", exc)
                             res = None
@@ -140,6 +143,15 @@ class Helpers:
         self.quit = True
         for t in self.threads:
             t.join(timeout=60)
+
+
+NeedsTester = core.NeedsTester
+
+
+def _needs_tester(*_a, **_k):
+    """Helper browsers never ask in the chat: several of them asking at once mixed up the answers, and a helper waiting for an answer held up the whole run
+    (nothing was saved). The test is handed back and the main browser runs it, where asking is allowed."""
+    raise NeedsTester()
 
 
 def _helper_items(cid, items, ctl):

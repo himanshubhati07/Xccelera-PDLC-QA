@@ -20,7 +20,7 @@ import re
 import time
 from urllib.parse import urlparse
 
-from core import api_path, go, is_site_api, place_of
+from core import NeedsTester, api_path, go, is_site_api, place_of
 
 DESTRUCTIVE = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|publish|archive|cancel subscription|transfer|invite", re.I)   # never pressed
 GATE = re.compile(r"approve|sign.?off", re.I)
@@ -73,12 +73,15 @@ PICK_JS = r"""(want) => {
     if (t && t.split(' ').length <= w.split(' ').length + 2 && (' ' + t + ' ').includes(' ' + w + ' ')) return 2;     // the target is a whole word of a short label
     if (!t && h === w) return 3;                           // an icon button whose name is the target
     if (!t && (' ' + h + ' ').includes(' ' + w + ' ') && !/^(about|actions? for|more|open|help)\b/.test(h)) return 4;
+    if (w && (' ' + h + ' ').includes(' ' + w + ' ') && !/^(about|actions? for|more|open|help)\b/.test(h)) return 5;   // last: the hidden name holds the target although the visible text is short ("Search /" named "Search or jump to, type / to search")
     return 9; };
+  // a link to the page we are already on (a site menu's "Code" next to a "Code" button that opens a menu) does nothing when pressed: any other match of the same rank wins
+  const here = e => /^(page|true)$/.test(e.getAttribute('aria-current') || '') || (e.tagName === 'A' && !!e.href && e.href.split('#')[0] === location.href.split('#')[0]);
   let best = null, br = 9;
-  for (const e of cands) { const r = rank(e); if (r < br) { best = e; br = r; } }
+  for (const e of cands) { const r = rank(e); const rr = r < 9 && here(e) ? r + 0.5 : r; if (rr < br) { best = e; br = rr; } }
   if (!best || br >= 9) return -1;
   best.setAttribute('data-atlas-pick', '1');
-  return br;
+  return Math.floor(br);
 }"""
 
 
@@ -868,6 +871,8 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             at = ""
         try:
             status, detail = do_step(page, base, st, hooks=hooks)
+        except NeedsTester:
+            raise                                                             # a helper browser hands the whole test back to the main browser
         except Exception as exc:                                              # noqa: BLE001
             status, detail = "failed", str(exc).split("\n")[0][:200]
         if status in ("failed", "passed") and any(NOT_A_FORM_TEXT in x["detail"] for x in out):     # there was no form: what comes after says nothing about the product

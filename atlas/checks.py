@@ -120,6 +120,41 @@ def prune_generated(cid):
     return bad
 
 
+def refresh_api_items(cid):
+    """API items list the case ids Atlas made when the suite was built. Addresses that are the same call for another record are now tested through their family's
+    samples (testgen.families), so those ids are no longer made: drop them, keep each item's count right, and remove an API item that this left with none.
+    No AI. Returns the number of case ids dropped."""
+    s = S.state(cid)
+    api = [i for i in s["suite"] if i["type"] == "api" and i.get("cases")]
+    d = S.load_json(S.API.cdir(cid) / "discovery.json", None) if api else None
+    if not d:
+        return 0
+    tabs = S.tabs_of(cid, d)
+    fam = testgen.families([e for t in tabs for f in t["features"] for e in f["endpoints"]])
+    grouped = {p for p, info in fam.items() if p not in info["samples"]}                     # the same call for another record: tested through its family's samples
+    book = (S.load_json(S.API.cdir(cid) / "case_ids.json", {}) or {}).get("read", {})
+    gone = {cid_ for k, cid_ in book.items() if len(k.split(" ")) >= 3 and k.split(" ")[2] in grouped}   # "CHECK GET /path" -> only the ids of those addresses
+    dropped, emptied = 0, []
+    for it in api:
+        keep = [x for x in it["cases"] if x not in gone]
+        if len(keep) == len(it["cases"]):
+            continue
+        dropped += len(it["cases"]) - len(keep)
+        it["cases"], it["n"] = keep, len(keep)
+        if not keep:
+            emptied.append(it)
+    if not dropped:
+        return 0
+    s["suite"] = [i for i in s["suite"] if i not in emptied]
+    S.audit(cid, "suite_api_grouped", f"{dropped} API checks dropped, {len(emptied)} items removed", "atlas")
+    S.save(cid)
+    S.say(cid, f"I made the API checks shorter: {dropped} checks tested the same call again for another record (for example the same page data for another repository), "
+               f"with exactly the same reply. Now 3 samples of each such call are tested, and the test case says how many addresses it stands for."
+               + (f" {len(emptied)} API item(s) had nothing else and were removed." if emptied else ""), "card", title="Suite made shorter",
+          lines=[f"{i['id']}: {i['title'][:90]}" for i in emptied[:8]])
+    return dropped
+
+
 def redo_unclean(cid, progress):
     """The tests that did not run cleanly in the last run: drop the automatic checks that never applied, rewrite the tests that were wrong (AI), and run them again."""
     s = S.state(cid)
@@ -381,7 +416,8 @@ def _exec_api(cid, item, ctx, progress):
     res = testgen.run_cases(c["url"], d["login"], email, pw, cases, shapes, progress, session)
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
-    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok, "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"]} for r in res},
+    out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok,
+           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "said": testgen.said(r)} for r in res},
            "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → HTTP {r.get('http')} in {r.get('ms')} ms" for r in res if r["status"] == "passed"][:40]}
     if bad:
@@ -459,7 +495,8 @@ def _exec_apiwrite(cid, item, ctx, progress):
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped ({len(made)} test record{'s' if len(made) != 1 else ''} created, marked ATLAS-TEST)",
-           "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad), "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"]} for r in res},
+           "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
+           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "said": testgen.said(r)} for r in res},
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → {r['detail']}" for r in res if r["status"] == "passed"][:40],
            "skipped_why": [f"{r['endpoint']}: {r.get('reason', '')}" for r in res if r["status"] == "skipped"][:10]}
     if bad:

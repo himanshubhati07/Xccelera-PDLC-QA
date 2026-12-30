@@ -2,8 +2,10 @@
 
 Moved out of studio.py. Shared state, constants and helpers are reached through S (the studio module),
 so tests that replace studio.<name> still reach this code."""
+import collections
 import re
 import time
+import caseinfo
 import edgegen
 import quality as gen_quality
 import agents
@@ -217,7 +219,7 @@ def fault_item(wf):
 
 
 # ------------------------------------------------------------------ the checks Atlas has built in (one item each for the whole site)
-BUILTIN_ORDER = ("pagecheck", "sitecheck", "seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "crossbrowser", "visual")
+BUILTIN_ORDER = ("pagecheck", "sitecheck", "seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "revokecheck", "crossbrowser", "visual")
 BUILTIN_WHAT = {"pagecheck": "page quality: fits phone and tablet, accessibility, speed (Core Web Vitals), console errors",
                 "sitecheck": "site health and browser security: broken links and pictures, headings, https, security headers, cookies",
                 "authcheck": "login security: wrong passwords again and again, wrong second-step codes, blocking of guessing (asks permission before it runs)",
@@ -227,6 +229,7 @@ BUILTIN_WHAT = {"pagecheck": "page quality: fits phone and tablet, accessibility
                 "crossbrowser": "cross-browser: pages look and behave the same in Firefox and Safari",
                 "visual": "visual comparison: a page that suddenly looks different is caught",
                 "seccheck": "security extras: secret keys in the page or scripts, server details in errors, other websites reading data (CORS), the login ends on sign-out, upload boxes refuse program files, floods of requests are slowed down",
+                "revokecheck": "access taken away: a turned-off user, or a removed role, loses access at once, also in a login that is already open (you take the access away when asked)",
                 "compliance": "privacy and compliance: tracking cookies only after a yes, privacy policy and terms links, full card / Aadhaar / PAN numbers not shown, download own data and delete account, the AI chat says it is an AI"}
 
 
@@ -252,6 +255,8 @@ def builtin_item(cid, d, kind):
         return dict(S.SEC_ITEM)
     if kind == "compliance":
         return dict(S.COMP_ITEM)
+    if kind == "revokecheck":
+        return None if (d or {}).get("public") else dict(S.REVOKE_ITEM)          # a site without a login has no access to take away
     if kind == "rolecheck":
         if not S.role_logins(cid, (S.API.creds(S.API.conn(cid)) or ("",))[0]) and len(S.wanted_roles(cid)) < 2:
             return None                                                 # one kind of user and no extra login: nothing to compare
@@ -382,6 +387,14 @@ def build_suite(cid, progress, resume=False):
     except Exception as exc:                                              # noqa: BLE001
         S.log_problem(cid, "adding the API calls named in the technical document", exc)
         pass
+    if brief:
+        try:
+            S.build_variant_items(cid, progress)                     # every feature gets a positive, a negative and an edge scenario where it can have one
+            suite = S.state(cid)["suite"]
+        except core.JobStopped:
+            raise
+        except Exception as exc:                                          # noqa: BLE001
+            S.log_problem(cid, "writing the missing positive, negative and edge scenarios", exc)
     S._suite_card(cid, suite, brief)
     try:
         mapflow.say_map(cid)
@@ -605,6 +618,7 @@ def update_suite(cid, progress):
     new_docs = sorted(n for n, h in sig.items() if (s.get("doc_sig") or {}).get(n) != h)
     changed, stale = S.apply_site_changes(s["suite"], dff)
     S.prune_generated(cid)
+    S.refresh_api_items(cid)
     new_n = len(dff["added_pages"]) + len(dff["added_eps"])
     added = []
     ai_before = brain.USAGE["calls"]
@@ -614,7 +628,7 @@ def update_suite(cid, progress):
         added = S.build_new_items(cid, progress, new_docs)
     if any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):         # checks added to Atlas after this suite was built: no AI needed
         have = {x["type"] for x in s["suite"]}
-        for kind in ("seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck"):
+        for kind in ("seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "revokecheck"):
             it = builtin_item(cid, new, kind) if kind not in have else None
             if it:
                 s["suite"].append({**it, "new": True})
@@ -653,8 +667,13 @@ def update_suite(cid, progress):
         lines = ["Nothing is new or changed: the suite is up to date."]
     lines.append(f"{len(s['suite'])} test items in the suite now. AI use: {ai} call{'s' if ai != 1 else ''}" + (" (nothing new to write)." if not ai else "."))
     ids = added + [i for i in touched if i not in added]
+    gaps = S.variant_gaps(cid)
+    if gaps:
+        lines.append(f"{len(gaps)} feature{'s' if len(gaps) != 1 else ''} still miss a positive, a negative or an edge scenario (for example {gaps[0]['name']}: {', '.join(gaps[0]['missing'])}). "
+                     "Press the button to write only those (one AI call).")
     S.say(cid, "The suite is updated.", "card", title="Suite updated", lines=lines,
-        buttons=([S.btn("Run the new and changed tests", "run_updated", "pri")] if ids else []) + [S.btn("Re-run the whole suite", "run", "" if ids else "pri"), S.btn("Start over (rebuild everything)", "build_fresh")])
+        buttons=([S.btn("Run the new and changed tests", "run_updated", "pri")] if ids else []) + [S.btn("Re-run the whole suite", "run", "" if ids else "pri")]
+                + ([S.btn("Write the missing positive, negative and edge scenarios", "variants")] if gaps else []) + [S.btn("Start over (rebuild everything)", "build_fresh")])
     if new_n or new_docs:
         try:
             mapflow.say_map(cid)
@@ -757,6 +776,89 @@ def build_gap_items(cid, progress):
     s["suite"] = [i for i in s["suite"] if not str(i["id"]).startswith("GAP-")] + new_items
     S.save(cid)
     S.say(cid, f"I wrote {len(new_items)} new test case{'s' if len(new_items) != 1 else ''} for the untested features and start them now.", "text")
+    return [i["id"] for i in new_items]
+
+
+VARIANT_KINDS = ("positive", "negative", "edge")
+VARIANT_ROUND = 20             # features per AI round
+
+
+def variant_gaps(cid, retry=False):
+    """Features (or, before Atlas has worked the site out, modules) whose browser scenarios lack a positive, a negative or an edge case:
+    [{key, name, where, missing}]. A kind already asked for once is not asked again (no token is spent twice on it) unless retry is set."""
+    s = S.state(cid)
+    flows = {i["id"] for i in s["suite"] if i["type"] == "flow"}
+    rows = [r for r in S.structured(cid, with_api=False) if r.get("item") in flows]
+    have = collections.defaultdict(set)
+    feats = caseinfo.features(cid, S.API.cdir(cid))
+    if feats:
+        for r in rows:
+            if r.get("feature_id"):
+                have[r["feature_id"]].add(r.get("variant") or "positive")
+        groups = [(f["id"], f["name"], ", ".join(sorted(f["paths"]))[:160] or f["what"][:160]) for f in feats]
+    else:
+        for r in rows:
+            have["area:" + str(r.get("module") or "")].add(r.get("variant") or "positive")
+        groups = [("area:" + m, m, "") for m in sorted({str(r.get("module") or "") for r in rows} - {""})]
+    tried = s.get("variant_tried") or {}
+    out = []
+    for key, name, where in groups:
+        miss = [v for v in VARIANT_KINDS if v not in have[key] and (retry or v not in tried.get(key, []))]
+        if miss:
+            out.append({"key": key, "name": name, "where": where, "missing": miss})
+    return out
+
+
+def _next_tc(suite, code):
+    nums = [int(m.group(1)) for i in suite for m in [re.search(rf"(?:^|-)TC-{re.escape(code)}-(\d+)$", str(i.get("tc") or ""))] if m]
+    return max(nums, default=0) + 1
+
+
+def build_variant_items(cid, progress, retry=False):
+    """One AI round that writes only the MISSING kinds (positive / negative / edge) for the features that lack them, appended to the suite.
+    Nothing already in the suite is changed or written again. Returns the new item ids."""
+    gaps = variant_gaps(cid, retry)[:VARIANT_ROUND]
+    if not gaps or not brain.available():
+        return []
+    s = S.state(cid)
+    c = S.API.conn(cid)
+    d = S.load_json(S.API.cdir(cid) / "discovery.json", None) or {}
+    tabs = S.tabs_of(cid, d)
+    entries = agents.detect(d.get("screens", []), d.get("endpoints", []))
+    lines = "\n".join(f"- {g['name']}" + (f" (pages {g['where']})" if g["where"] else "") + f": write {' and '.join(g['missing'])}" for g in gaps)
+    focus = ("Each feature below is missing some kinds of scenario. Write ONLY the missing kinds, one scenario for each, and set \"area\" to the feature name EXACTLY as it is written here. "
+             "positive = the normal, correct use; negative = wrong or missing input, or something the user may not do, ending with a check of the refusal message the page really shows; "
+             "edge = very long text, special characters, the smallest or largest value, an empty list, a duplicate. "
+             "Leave a kind out only when the feature has nothing a person can type, choose or press for it. "
+             "Never write a scenario that signs in with a wrong password, asks for a password reset or creates an account: Atlas has separate checks for those that run only with the tester's permission.\n" + lines)
+    progress("Writing the missing positive, negative and edge scenarios")
+    brief = brain.ask_json(S._brief_prompt(c, d, tabs, S.docs_of(cid), entries, focus), S.BRIEF_SYSTEM)
+    want = {g["name"].strip().lower(): g for g in gaps}
+    old_sigs = [gen_quality.signature(i.get("steps") or []) for i in s["suite"] if i["type"] == "flow"]
+    n = max([int(m.group(1)) for i in s["suite"] for m in [re.match(r"VAR-(\d+)$", str(i["id"]))] if m], default=0)
+    got, new_items = set(), []
+    for it in S._items_from_brief(brief, "VAR-", d):
+        g = want.get(str(it.get("area") or "").strip().lower())
+        sig = gen_quality.signature(it["steps"])
+        if not g or it["variant"] not in g["missing"] or (g["key"], it["variant"]) in got or any(gen_quality.similar(sig, o) for o in old_sigs):
+            continue                                              # only what was asked for, once, and never a journey the suite already has
+        got.add((g["key"], it["variant"]))
+        old_sigs.append(sig)
+        n += 1
+        code = S._module_code(it["area"])
+        it.update({"id": f"VAR-{n}", "tc": f"TC-{code}-{_next_tc(s['suite'] + new_items, code):03d}", "new": True})
+        if g["key"].startswith("FEAT-"):
+            it["feature_id"] = g["key"]                           # written for this feature: the Requirement column says so
+        new_items.append(it)
+    tried = s.setdefault("variant_tried", {})
+    for g in gaps:
+        tried[g["key"]] = sorted(set(tried.get(g["key"], [])) | set(g["missing"]))
+    s["suite"] += new_items
+    S.save(cid)
+    left = sum(len(g["missing"]) for g in gaps) - len(new_items)
+    S.say(cid, f"I wrote {len(new_items)} missing scenario{'s' if len(new_items) != 1 else ''} (positive, negative or edge) for {len({k for k, _ in got})} feature{'s' if len({k for k, _ in got}) != 1 else ''}."
+          + (f" For {left} more, the feature has nothing to type or choose, or the scenario would repeat one the suite already has." if left > 0 else ""), "text",
+          buttons=[S.btn("Run them now", "run_items", "pri", ids=[i["id"] for i in new_items])] if new_items else [])
     return [i["id"] for i in new_items]
 
 

@@ -1,6 +1,8 @@
 """The one look of every Excel file Atlas writes: a dark header row, thin borders, striped rows, a coloured status cell,
 filters, a frozen header, landscape print on one page wide, and a page footer."""
 
+from copy import copy
+
 INK, STRIPE, LINE = "1F2937", "FAF8F5", "D9D4CC"
 
 
@@ -20,17 +22,39 @@ def table_sheet(ws, header, rows, widths, fills=None, color_cols=(), freeze="A2"
         ws.append(["" if v is None else v for v in r] if blank_none else r)
     for i, wd in enumerate(widths, 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = wd
-    for n, row in enumerate(ws.iter_rows(min_row=2), 2):
-        for c in row:
+    made = {}                                    # each look is built once and copied to the other cells: building it per cell took seconds for a big sheet
+
+    def look(c, key, build):
+        if getattr(c._style, "numFmtId", 0):     # a date or number format of its own: style this cell by itself
+            build(c)
+        elif key in made:
+            c._style = copy(made[key])
+        else:
+            build(c)
+            made[key] = copy(c._style)
+
+    def plain(odd):
+        def build(c):
             c.alignment, c.border, c.font = Alignment(wrap_text=True, vertical="top"), box, Font(name="Calibri", size=10)
-            if n % 2 == 1:
+            if odd:
                 c.fill = PatternFill("solid", fgColor=STRIPE)
+        return build
+
+    def coloured(colour):
+        def build(c):
+            c.alignment, c.border = Alignment(horizontal="center", vertical="top", wrap_text=True), box
+            c.fill, c.font = PatternFill("solid", fgColor=colour), Font(name="Calibri", size=10, bold=True)
+        return build
+
+    for n, row in enumerate(ws.iter_rows(min_row=2), 2):
+        odd = n % 2 == 1
+        for c in row:
+            look(c, ("plain", odd), plain(odd))
         for ci in color_cols:
             v = str(row[ci].value or "").lower()
             v = v.split(" ")[0] if first_word else v
             if v in fills:
-                row[ci].fill, row[ci].font = PatternFill("solid", fgColor=fills[v]), Font(name="Calibri", size=10, bold=True)
-                row[ci].alignment = Alignment(horizontal="center", vertical="top", wrap_text=True)
+                look(row[ci], ("fill", v), coloured(fills[v]))
     ws.freeze_panes = freeze
     ws.auto_filter.ref = f"A1:{ws.cell(1, len(header)).column_letter}{max(ws.max_row, 2)}"
     ws.page_setup.orientation, ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = "landscape", 1, 0

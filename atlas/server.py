@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas as atlas_mod                       # noqa: E402
 import covlist, modelcfg                                 # noqa: E402,E401
 import core, store                                       # noqa: E402,E401
-import compreport, flowview, mapflow  # noqa: E402,E401
+import compreport, factory, flowview, insights, mapflow  # noqa: E402,E401
 import agentrun, agents, aieval, apiagent, apidoc, discover, explain, judge, schedule, studio, testgen, vault   # noqa: E402,E401
 from core import DATA, NO_LOGIN, ROOT, SITE, Progress, creds_from_env, host_of, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
@@ -32,6 +32,15 @@ PASSWORDS, JOBS, LOCK = {}, {}, threading.Lock()
 # ------------------------------------------------------------------ storage
 def conns():
     return load_json(CONN_FILE, [])
+
+
+ORDER_FILE = DATA / "project_order.json"
+
+
+def ordered(items):
+    """The projects in the order the tester chose on the Projects screen. A project not placed yet (a new one) comes after the placed ones."""
+    pos = {pid: i for i, pid in enumerate(load_json(ORDER_FILE, []) or [])}
+    return sorted(items, key=lambda c: (c["id"] not in pos, pos.get(c["id"], 0)))       # sorted() keeps the old order of the unplaced ones
 
 
 def conn(cid):
@@ -469,7 +478,45 @@ def get_studio_chat(h, q, p):
 
 
 def get_studio_projects(h, q, p):
-    return h.send(200, [studio.project_card(x) for x in conns()])
+    return h.send(200, [studio.project_card(x) for x in ordered(conns())])
+
+
+def post_studio_projects_order(h, b, p):
+    """The tester puts the projects in the order they want to see them."""
+    known = [c["id"] for c in conns()]
+    ids = [str(x) for x in b.get("ids") or [] if str(x) in known]
+    if not ids or len(set(ids)) != len(ids):
+        return h.send(400, {"error": "send every project once, in the new order"})
+    save_json(ORDER_FILE, ids + [x for x in known if x not in ids])
+    return h.send(200, {"ok": True, "order": load_json(ORDER_FILE, [])})
+
+
+def get_studio_insights(h, q, p):
+    cid = q.get("id", "")
+    if not conn(cid):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, insights.project(studio.store.runs(cdir(cid)), studio.bugs_of(cid), tuple(set(studio.DONE_STATES) | {"invalid"}), studio.reviews(cid)))
+
+
+def post_studio_review(h, b, p):
+    """A person says whether Atlas was right about one result of a run (the human check in Insights)."""
+    if not conn(b.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    saved, err = studio.review_set(b["id"], str(b.get("run", "")), str(b.get("item", "")), str(b.get("verdict", "")), str(b.get("note", "")), str(b.get("by") or "tester"))
+    return h.send(409 if err else 200, {"error": err} if err else saved)
+
+
+def get_factory(h, q, p):
+    return h.send(200, factory.overview(ordered(conns())))
+
+
+def post_factory_queue(h, b, p):
+    try:
+        if b.get("clear"):
+            return h.send(200, {"queue": factory.clear_finished()})
+        return h.send(200, {"queue": factory.enqueue([str(x) for x in b.get("ids") or []], str(b.get("action", "")), conn)})
+    except ValueError as exc:
+        return h.send(400, {"error": str(exc)})
 
 
 def get_studio_suite(h, q, p):
@@ -1102,6 +1149,8 @@ GET = {
     "/api/connections": get_connections,
     "/api/studio/chat": get_studio_chat,
     "/api/studio/projects": get_studio_projects,
+    "/api/studio/insights": get_studio_insights,
+    "/api/factory": get_factory,
     "/api/studio/suite": get_studio_suite,
     "/api/studio/cases": get_studio_cases,
     "/api/studio/export.csv": get_studio_export_csv,
@@ -1179,6 +1228,8 @@ POST = {
     "/api/studio/bug/draft": post_studio_bug_draft,
     "/api/studio/bug/new": post_studio_bug_new,
     "/api/studio/bug/status": post_studio_bug_status,
+    "/api/studio/review": post_studio_review,
+    "/api/studio/projects/order": post_studio_projects_order,
     "/api/studio/bug/comment": post_studio_bug_comment,
     "/api/studio/doc/delete": post_studio_doc_delete,
     "/api/studio/bug/retest": post_studio_bug_retest,
@@ -1188,6 +1239,7 @@ POST = {
     "/api/studio/ci": post_studio_ci,
     "/api/connections/delete": post_connections_delete,
     "/api/judge": post_judge,
+    "/api/factory/queue": post_factory_queue,
 }
 POST_ANY = [
     (lambda p: p.startswith("/api/studio/manual/") and p.count("/") == 4, post_studio_manual_any),
@@ -1207,6 +1259,11 @@ def main():
     _log_to_file()
     studio.API = _studio_api()
     studio.recover_runs()                                                      # a run the last server lost is shown as interrupted, with a button to go on from where it stopped
+    for c in conns():                                                           # suites built before same-reply addresses were grouped: drop the repeated API checks (no AI)
+        try:
+            studio.refresh_api_items(c["id"])
+        except Exception as exc:                                                # noqa: BLE001  one broken project must not stop the server from starting
+            studio.log_problem(c["id"], "making the API checks shorter", exc)
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_ai_scheduled(cid)), kwargs={"name": "ai_schedule"}, daemon=True).start()
     threading.Thread(target=backup_loop, daemon=True, name="backups").start()

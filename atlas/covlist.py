@@ -6,6 +6,7 @@
 Pure data: worked out each time from the saved map, the test suite and the saved runs. Opening a page while exploring is NOT a test."""
 import csv
 import io
+import functools
 import re
 
 from core import norm_path
@@ -22,6 +23,7 @@ def _key(t):
     return re.sub(r"\s+", " ", str(t or "")).strip().strip("*:+… ").casefold()
 
 
+@functools.lru_cache(maxsize=20000)
 def _place(p):
     return norm_path(str(p or "/").split("?")[0]).rstrip("/") or "/"
 
@@ -170,12 +172,19 @@ def _api_key(L, text):
     m = re.search(r"\b(GET|POST|PUT|PATCH|DELETE|HEAD)\s+(\S+)", str(text or ""))
     if not m:
         return None
-    method, path = m.group(1), _place(m.group(2))
-    return next((i for i in L.items if i["kind"] == "api" and i["method"] == method and _place(i["label"].split(" ", 1)[1]) == path), None)
+    idx = getattr(L, "_api_index", None)
+    if idx is None or idx[0] != len(L.items):                   # one lookup table instead of a walk over every item per case (a big site has thousands)
+        table = {}
+        for i in L.items:
+            if i["kind"] == "api":
+                table.setdefault((i["method"], _place(i["label"].split(" ", 1)[1])), i)       # the first match wins, as before
+        idx = L._api_index = (len(L.items), table)
+    return idx[1].get((m.group(1), _place(m.group(2))))
 
 
-def build(d, suite, runs=(), allow_write=False, cases=None):
-    """d: the saved map; suite: the test items; runs: saved runs, oldest first; cases: {API case id: 'METHOD /path'}."""
+def build(d, suite, runs=(), allow_write=False, cases=None, families=None):
+    """d: the saved map; suite: the test items; runs: saved runs, oldest first; cases: {API case id: 'METHOD /path'};
+    families: testgen.families() - an address that is the same call for another record is covered through its family's samples."""
     L, cases = _inventory(d or {}), cases or {}
     for item in suite:                                                      # what has a test
         _walk(L, item.get("steps"), item.get("id"), _planned)
@@ -209,6 +218,19 @@ def build(d, suite, runs=(), allow_write=False, cases=None):
                     for i in L.items:
                         if i["kind"] == "page" and i["page"] == _place(m.group(1)):
                             _set(i, "tested", r.get("item"))
+    for p, fm in (families or {}).items():                                  # tested through samples with exactly the same reply
+        if p in fm["samples"]:
+            continue
+        it = _api_key(L, f"GET {p}")
+        if not it or it["status"] == "tested":
+            continue
+        reps = [x for x in (_api_key(L, f"GET {q}") for q in fm["samples"]) if x]
+        done = next((x for x in reps if x["status"] == "tested"), None)
+        if done:
+            _set(it, "tested", (done["tests"] or [None])[0], "")
+            it["reason"] = f"tested through {len(fm['samples'])} samples that give exactly the same reply ({fm['template']})"
+        elif reps and reps[0]["status"] != "no_test":
+            _set(it, reps[0]["status"], (reps[0]["tests"] or [None])[0], f"covered by its samples ({fm['template']}), which have not run yet")
     for it in L.items:                                                      # why the rest is not tested
         if it["status"] == "tested":
             continue

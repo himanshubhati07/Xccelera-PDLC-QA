@@ -4,7 +4,7 @@ const MRES = {pass: "Pass", fail: "Fail", blocked: "Blocked", na: "Not applicabl
 const MAPP = {draft: "Draft", in_review: "In review", approved: "Approved", rejected: "Rejected"};
 const MCOL = {pass: "passed", fail: "failed", blocked: "blocked", na: "skipped"};
 const ACOL = {draft: "kind", in_review: "flaky", approved: "passed", rejected: "failed"};
-let MSTATE = {tab: "cases", filter: {q: "", module: "", approval: "", result: ""}, api: false, open: null, data: null};
+let MSTATE = {tab: "cases", filter: {q: "", module: "", approval: "", result: "", priority: "", review: false}, api: false, open: null, data: null};
 const who = () => (localStorage.getItem("atlas_name") || "").trim();
 const mpost = (what, body) => api("/api/studio/manual/" + what, {id: PID, by: who(), ...body});
 
@@ -98,19 +98,28 @@ async function manual() {
   if (tab === "cases") manualCases(); else if (tab === "explore") manualExplore(); else manualRtm();
 }
 
+/* the review queue: P0 and P1 cases nobody has approved yet, most important first */
+const PRANK = {P0: 0, P1: 1, P2: 2, P3: 3};
+const toReview = () => MSTATE.data.cases.filter(c => (c.priority === "P0" || c.priority === "P1") && ["draft", "in_review"].includes(c.approval))
+  .sort((a, b) => PRANK[a.priority] - PRANK[b.priority] || String(a.id).localeCompare(String(b.id)));
+/* approving or rejecting needs the reviewer's name, so the file says who approved what */
+const needName = () => { if (who()) return true; toast("Write your name at the top first (Your name), so it shows who approved"); const n = $("#mwho"); if (n) n.focus(); return false; };
+
 function manualCases() {
   const d = MSTATE.data, f = MSTATE.filter, box = $("#mbody");
   const mods = [...new Set(d.cases.map(c => c.module))].sort();
   box.innerHTML = `<div class="mflt" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><input id="mq" placeholder="Search…" value="${esc(f.q)}" style="width:200px">
     <select id="mm"><option value="">all modules</option>${mods.map(x => `<option ${f.module === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
     <select id="ma"><option value="">any approval</option>${Object.entries(MAPP).map(([k, v]) => `<option value="${k}" ${f.approval === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <select id="mp"><option value="">any priority</option>${["P0", "P1", "P2", "P3"].map(x => `<option ${f.priority === x ? "selected" : ""}>${x}</option>`).join("")}</select>
     <select id="mr"><option value="">any result</option><option value="none" ${f.result === "none" ? "selected" : ""}>not run by hand</option>${Object.entries(MRES).map(([k, v]) => `<option value="${k}" ${f.result === k ? "selected" : ""}>${v}</option>`).join("")}</select>
     <label><input type="checkbox" id="mapi" ${MSTATE.api ? "checked" : ""}> show API checks</label><span style="flex:1"></span>
     <label title="Atlas runs only the browser test cases that a reviewer approved"><input type="checkbox" id="mreq" ${d.settings.require_approval ? "checked" : ""}> run approved cases only</label>
-    <button class="btn" id="mappall" title="Approve every case that is still a draft or in review">Approve all drafts</button><button class="btn pri" id="mnew">＋ New test case</button></div>
+    <button class="btn ${f.review ? "pri" : ""}" id="mrev" title="The most important cases (P0 and P1) that nobody has approved yet, most important first">To review: ${toReview().length} important</button>
+    <button class="btn" id="mappall" title="Approve the cases in the list below that are still a draft or in review">Approve the cases shown</button><button class="btn pri" id="mnew">＋ New test case</button></div>
     <div id="mrows"></div>`;
-  const rows = () => d.cases.filter(c => (!f.q || (c.id + " " + c.scenario + " " + c.module).toLowerCase().includes(f.q.toLowerCase())) && (!f.module || c.module === f.module) && (!f.approval || c.approval === f.approval)
-    && (!f.result || (f.result === "none" ? !c.manual : c.manual && c.manual.status === f.result)));
+  const rows = () => (f.review ? toReview() : d.cases).filter(c => (!f.q || (c.id + " " + c.scenario + " " + c.module).toLowerCase().includes(f.q.toLowerCase())) && (!f.module || c.module === f.module) && (!f.approval || c.approval === f.approval)
+    && (!f.priority || c.priority === f.priority) && (!f.result || (f.result === "none" ? !c.manual : c.manual && c.manual.status === f.result)));
   const draw = () => {
     const rs = rows();
     $("#mrows").innerHTML = rs.length ? rs.slice(0, 200).map(c => {
@@ -124,7 +133,9 @@ function manualCases() {
   };
   const caseBody = c => `<div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:14px">
     <div><b>Steps</b><ol style="margin:4px 0 8px;padding-left:20px">${(c.steps || []).map(x => `<li style="margin:3px 0"><label><input type="checkbox"> ${esc(x)}</label></li>`).join("")}</ol>
-      ${c.preconditions ? `<div><b>Before you start:</b> ${esc(c.preconditions)}</div>` : ""}${c.test_data ? `<div><b>Test data:</b> ${esc(c.test_data)}</div>` : ""}<div style="margin-top:4px"><b>Expected result:</b> ${esc(c.expected || "(not written)")}</div></div>
+      ${c.preconditions ? `<div><b>Before you start:</b> ${esc(c.preconditions)}</div>` : ""}${c.test_data ? `<div><b>Test data:</b> ${esc(c.test_data)}</div>` : ""}<div style="margin-top:4px"><b>Expected result:</b> ${esc(c.expected || "(not written)")}</div>
+      ${c.priority_why ? `<div style="margin-top:6px;color:var(--mut)"><b>Why ${esc(c.priority)}:</b> ${esc(c.priority_why.replace(/^P\d[^:]*:\s*/, ""))}</div>` : ""}
+      ${(c.req || []).length ? `<div style="color:var(--mut)"><b>Tests:</b> ${esc(c.req.join(", "))}${c.req_auto ? " (linked by Atlas from what it understood about the site)" : ""}</div>` : ""}</div>
     <div><b>Your result</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${Object.entries(MRES).map(([k, v]) => `<button class="btn ${k === "pass" ? "" : ""}" data-mres="${k}" data-c="${esc(c.id)}">${v}</button>`).join("")}</div>
       <input id="mc-${esc(c.id)}" placeholder="Comment (what you saw)" style="width:100%"><div style="margin-top:6px"><button class="btn" data-mshot="${esc(c.id)}">📷 Attach screenshot</button><span id="ms-${esc(c.id)}" style="color:var(--mut);margin-left:6px"></span></div>
       <div style="margin-top:10px"><b>Review</b> <span class="chip ${ACOL[c.approval]}">${MAPP[c.approval]}</span>${c.reviewer ? ` <small style="color:var(--mut)">by ${esc(c.reviewer)}${c.approval_note ? ": " + esc(c.approval_note) : ""}</small>` : ""}
@@ -136,9 +147,17 @@ function manualCases() {
   $("#mm").onchange = e => { f.module = e.target.value; draw(); };
   $("#ma").onchange = e => { f.approval = e.target.value; draw(); };
   $("#mr").onchange = e => { f.result = e.target.value; draw(); };
+  $("#mp").onchange = e => { f.priority = e.target.value; draw(); };
+  $("#mrev").onclick = () => { f.review = !f.review; manualCases(); };
   $("#mapi").onchange = e => { MSTATE.api = e.target.checked; manual(); };
   $("#mreq").onchange = async e => { await mpost("settings", {require_approval: e.target.checked}); toast(e.target.checked ? "Atlas runs approved browser cases only" : "Atlas runs all cases"); };
-  $("#mappall").onclick = async () => { const ids = d.cases.filter(c => ["draft", "in_review"].includes(c.approval)).map(c => c.id); if (!ids.length) return toast("Nothing to approve"); if (!confirm(`Approve ${ids.length} cases?`)) return; await mpost("approve", {ids, state: "approved", note: "bulk approve"}); manual(); };
+  $("#mappall").onclick = async () => {
+    const ids = rows().filter(c => ["draft", "in_review"].includes(c.approval)).map(c => c.id);
+    if (!ids.length) return toast("Nothing in the list needs approving");
+    if (!needName()) return;
+    if (!confirm(`Approve the ${ids.length} cases in the list as ${who()}?`)) return;
+    await mpost("approve", {ids, state: "approved", note: "approved together from the list"}); manual();
+  };
   $("#mnew").onclick = () => newCase();
   box.onclick = async e => {
     const t = e.target;
@@ -154,7 +173,7 @@ function manualCases() {
       } catch (x) { toast(x.message); }
       return;
     }
-    const ap = t.closest("[data-mapp]"); if (ap) { const note = ap.dataset.mapp === "rejected" ? prompt("Why is it rejected? (the author will see this)", "") : ""; if (note === null) return; try { await mpost("approve", {case: ap.dataset.c, state: ap.dataset.mapp, note}); manual(); } catch (x) { toast(x.message); } return; }
+    const ap = t.closest("[data-mapp]"); if (ap) { if (ap.dataset.mapp !== "in_review" && !needName()) return; const note = ap.dataset.mapp === "rejected" ? prompt("Why is it rejected? (the author will see this)", "") : ""; if (note === null) return; try { await mpost("approve", {case: ap.dataset.c, state: ap.dataset.mapp, note}); manual(); } catch (x) { toast(x.message); } return; }
     const ed = t.closest("[data-medit]"); if (ed) return editCase(d.cases.find(x => x.id === ed.dataset.medit));
   };
 }

@@ -2,14 +2,15 @@
 they look in the test case list. Installed into the studio like studio_ext."""
 import agents
 import compliance
+import revokecheck
 import seccheck
 import sitecheck
 import studio_ext
 from core import go
 
 S = None
-TYPES = ("seccheck", "compliance")
-LABELS = {"seccheck": "Security extras", "compliance": "Privacy and compliance"}
+TYPES = ("seccheck", "compliance", "revokecheck")
+LABELS = {"seccheck": "Security extras", "compliance": "Privacy and compliance", "revokecheck": "Security (access taken away)"}
 
 SEC_ITEM = {"id": "SEC-extra", "type": "seccheck", "title": "Security extras: secrets in the page, error details, other websites reading data, sign-out ends the login, upload boxes, too many requests",
             "area": "Whole site", "promise": "no secret keys in what the browser downloads, errors show no server internals, other websites cannot read data with the login, "
@@ -18,11 +19,15 @@ COMP_ITEM = {"id": "COMP-privacy", "type": "compliance", "title": "Privacy and c
              "area": "Whole site", "promise": "tracking only after a yes, a privacy policy and terms can be reached, no full card / Aadhaar / PAN numbers are shown, "
                                               "users can download their data and delete their account, and the AI chat says it is an AI whose answers can be wrong"}
 
+REVOKE_ITEM = {"id": "ACCESS-revoked", "type": "revokecheck", "title": "Access taken away: a turned-off user, or a removed role, really loses access, also in a login that is already open",
+               "area": "Whole site", "promise": "when a user is turned off, their open login stops working and they cannot sign in again; when a role is taken away, "
+                                                "what it allowed stops at once, not only at the next sign-in"}
+
 
 def install(studio):
     global S
     S = studio
-    S.EXEC.update({"seccheck": _exec_seccheck, "compliance": _exec_compliance})
+    S.EXEC.update({"seccheck": _exec_seccheck, "compliance": _exec_compliance, "revokecheck": _exec_revokecheck})
 
 
 def _headers(ctx):
@@ -123,6 +128,44 @@ def _exec_compliance(cid, item, ctx, progress):
     return _result(f, "cookies, privacy links, personal numbers, own-data controls and the AI label are fine")
 
 
+def _exec_revokecheck(cid, item, ctx, progress):
+    """A test user signs in; the tester takes access away in the site's own admin screen and presses Done; the old and a new login are tried again."""
+    skip = lambda why: {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "Not checked: " + why}
+    if S.unattended(cid):
+        return skip("it needs you to take access away from a test user during the run (a run by itself never asks). Run it once while you are here.")
+    if not ctx.get("email") or ctx.get("email") == S.NO_LOGIN:
+        return skip("the site is tested without a login, so there is no access to take away.")
+    users = S.gather_role_logins(cid, ctx, progress)
+    if not users:
+        return skip("it needs the login of a test user whose access you may take away for a moment (add one in the Credentials tab, or give one when asked).")
+    pick = 0
+    if len(users) > 1:
+        pick = S.choose(cid, "Which test user may I use? You will take its access away for a moment and give it back afterwards.", [f"{lab} ({mail})" for lab, mail, _ in users] + ["Skip this check"],
+                        title="Access taken away: choose a test user", wait_text="Waiting for you: choose a test user")
+        if pick is None or pick >= len(users):
+            return skip("you chose to skip it.")
+    label, mail, pw = users[pick]
+    d = ctx.get("d") or {}
+    b, why = revokecheck.before(ctx["br"], ctx["c"]["url"], mail, pw, d.get("screens", []), d.get("endpoints", []), S.discover.ui_login, progress)
+    if not b:
+        return skip(why + ".")
+    opened = [s.get("name") or s["path"] for s in b.screens][:6] + b.calls[:3]
+    k = S.choose(cid, f"Now take access away from “{label}” ({mail}) in the site's own admin screen, then press a button here. Do not delete the user: you give the access back afterwards.",
+                 ["Done: I turned this user off (no access at all)", "Done: I took one role or right away", "Skip this check"],
+                 lines=[f"Signed in as “{label}”. That login can open now: {', '.join(opened) or 'nothing Atlas could see'}.",
+                        "Turn the user off (or block / deactivate it), or take one role away from it. Atlas does not change users itself.",
+                        "Then I try the login that is already open, and a new sign-in, again."],
+                 title="Take access away from a test user", wait_text=f"Waiting for you: take access away from {label}")
+    if k not in (0, 1):
+        b.close()
+        return skip("you chose to skip it." if k == 2 else "nobody answered.")
+    S.audit(cid, "access_revoked_by_tester", f"“{label}”: {'turned off' if k == 0 else 'a role taken away'}", "tester")
+    f = Found()
+    f.add(revokecheck.after(b, ctx["br"], ctx["c"]["url"], mail, pw, "off" if k == 0 else "role", S.discover.ui_login, progress))
+    S.say(cid, f"Done with “{label}”. Please give its access back now in the admin screen (turn it on again, or give the role back), so the next runs can use it.", "text")
+    return _result(f, "the access really stopped, also for the login that was already open")
+
+
 def case_row(cid, it):
     steps = {"seccheck": ["Open up to 6 pages and the site's own scripts; look for secret keys, passwords and internal addresses",
                           "Open a wrong page address and a wrong data-call address; read the error",
@@ -135,8 +178,14 @@ def case_row(cid, it):
                             "Look for working privacy-policy and terms-of-use links on the public pages",
                             "Read the pages and data-call answers for full card, Aadhaar, PAN or social-security numbers",
                             "Look for a download of one's own data and a way to delete the account",
-                            "Read the AI chat page: does it say it is an AI, and that answers can be wrong?"]}[it["type"]]
+                            "Read the AI chat page: does it say it is an AI, and that answers can be wrong?"],
+             "revokecheck": ["Sign in as a test user in a separate window; note the screens and data calls it opens; keep that window open",
+                             "The tester turns that user off, or takes one role away, in the site's own admin screen",
+                             "Try the open login again, then sign in again as the same user",
+                             "The tester gives the access back"]}[it["type"]]
     return {"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"],
-            "preconditions": "Signed in; the upload and too-many-requests parts need the permissions for test records and load checks" if it["type"] == "seccheck" else "Signed in (a fresh private window is used for cookies)",
+            "preconditions": {"seccheck": "Signed in; the upload and too-many-requests parts need the permissions for test records and load checks",
+                              "compliance": "Signed in (a fresh private window is used for cookies)",
+                              "revokecheck": "A test user whose access the tester may take away for a moment; the tester is there to do it"}[it["type"]],
             "steps": steps, "expected": it.get("promise", ""), "priority": "P1", "test_data": "made-up values only; nothing is submitted or saved",
             "kind": LABELS[it["type"]], "variant": "negative", "new": bool(it.get("new"))}

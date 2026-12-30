@@ -471,6 +471,11 @@ def deep_inspect(page, path, base, snap, limit=12):
     return inside.look_inside(page, path, base, snap, inspect_surfaces)["deep"][:limit]
 
 
+def html_api(path, headers):
+    """A data call that answers with a piece of HTML (an /api/ address, or an htmx call): it is tested like any data call, so a reply that repeats the address back is caught."""
+    return bool(re.search(r"(^|/)api(/|$)", path or "") or str((headers or {}).get("hx-request", "")).lower() == "true")
+
+
 def browse(base, email, password, max_pages=100, progress=lambda m: None, headless=True, deep=False):
     """Sign in and open pages. Returns {'screens': [...], 'endpoints': [...], 'login': {...}|None, 'signed_in': bool}."""
     from playwright.sync_api import sync_playwright
@@ -508,7 +513,8 @@ def browse(base, email, password, max_pages=100, progress=lambda m: None, headle
                     o = others.setdefault(host, {"calls": 0, "example": f"{req.method} {u.path[:80]}"})
                     o["calls"] += 1
                 return
-            if u.path.startswith(("/cdn-cgi/", "/_next/", "/_nuxt/")) or "_rsc=" in u.query or "x-component" in kind or (req.method == "GET" and (STATIC_FILE.search(u.path) or re.match(r"(image|font|text/css|text/html|application/javascript|text/javascript)", kind))):
+            if u.path.startswith(("/cdn-cgi/", "/_next/", "/_nuxt/")) or "_rsc=" in u.query or "x-component" in kind or (req.method == "GET" and (STATIC_FILE.search(u.path) or re.match(r"(image|font|text/css|application/javascript|text/javascript)", kind)
+                                                                                                              or (kind.startswith("text/html") and not html_api(u.path, req.headers)))):
                 return                                   # Cloudflare's own traffic, files and pieces of pages: not the product's API
             path = api_path(resp.url, base)
             if req.method == "POST" and login and path == login.get("path"):
@@ -574,7 +580,7 @@ def browse(base, email, password, max_pages=100, progress=lambda m: None, headle
                 cur["name"] = label if label and len(label) > 1 else path
                 progress(f"Opening {cur['name']} ({len(screens) + 1})")
                 try:
-                    go(page, base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
+                    resp = go(page, base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
                     try:
                         page.wait_for_load_state("networkidle", timeout=15000)
                     except Exception:
@@ -600,10 +606,13 @@ def browse(base, email, password, max_pages=100, progress=lambda m: None, headle
                     continue
                 if is_login_page(page) and email != NO_LOGIN and ui_login(page, base.rstrip("/"), email, password):          # the site signed Atlas out on the way: sign in again, once per page
                     progress(f"Signed in again, opening {cur['name']} once more")
-                    go(page, base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
+                    resp = go(page, base.rstrip("/") + path, wait_until="domcontentloaded", timeout=30000)
                     page.wait_for_timeout(1200)
                 if is_login_page(page):                                          # bounced back to login
                     screens.append({"name": cur["name"], "path": path, "error": "redirected to login"})
+                    continue
+                if resp is not None and resp.status >= 400 and not any(cur["name"] in e["screens"] for e in calls.values()):
+                    screens.append({"name": cur["name"], "path": path, "error": f"the page answers HTTP {resp.status}"})      # a broken link, not a page: the link check reports it once
                     continue
                 screens.append({"name": cur["name"], "path": path, "title": page.title()[:80], "shows": page_words(page), "surfaces": inspect_surfaces(page)})
                 stp = stepper_info(page)

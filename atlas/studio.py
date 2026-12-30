@@ -49,6 +49,7 @@ import docs as docs_mod
 import explain
 import impact
 import flowrun
+import caseinfo
 import testgen
 from core import NO_LOGIN, DATA, full_url, load_json, norm_path, redact, save_json, slug
 from core import write_env as core_write_env
@@ -61,10 +62,10 @@ from suitebuild import (  # noqa: E402,F401
     _ckpt, build_suite, ask_other_hosts, answer_other_host, _explore, _api_note,
     _suite_card, _screen_keys, _ep_keys, check_changes, build_new_items, _doc_sig,
     _best_label, apply_site_changes, _ran_before, update_suite, _gap_file, gap_report_of,
-    _gap_prompt, docs_vs_app, build_gap_items, build_negative_items,
+    _gap_prompt, docs_vs_app, build_gap_items, build_negative_items, variant_gaps, build_variant_items,
 )
 from checks import (  # noqa: E402,F401
-    ci_status, unattended, run_unattended, _wait, _issue, prune_generated, redo_unclean, repair_item,
+    ci_status, unattended, run_unattended, _wait, _issue, prune_generated, refresh_api_items, redo_unclean, repair_item,
     _diagnose, input_mode, accepted_types, choose, ask_file, _hooks, _exec_api, _write_cases,
     build_doc_api_items, _exec_apidoc, _exec_apiwrite, _exec_sitecheck, tag_context, tags_of, role_logins,
     _exec_authcheck, _exec_signupcheck, _load_targets, _exec_loadcheck, _exec_rolecheck, roles_accept,
@@ -98,7 +99,7 @@ from bugtrack import (  # noqa: E402,F401
     _words, rtm, rtm_csv, bug_draft, bug_new, bug_open,
     _to, bug_set, bug_comment, _mark_fixed, bugs_view, bugs_of,
     retest_bug, retest_status, _evidence_dir, _tc_steps, _record, record_flow_bug,
-    record_api_bugs,
+    record_api_bugs, reviews, review_set, REVIEW_VERDICTS,
 )
 from chatflow import (  # noqa: E402,F401
     _match_items, _route, control, _last_problem, explain_last, show_screenshot,
@@ -977,7 +978,7 @@ EXEC = {"loadcheck": _exec_loadcheck, "signupcheck": _exec_signupcheck, "api": _
 
 studio_ext.install(sys.modules[__name__])
 secext.install(sys.modules[__name__])
-SEC_ITEM, COMP_ITEM = secext.SEC_ITEM, secext.COMP_ITEM
+SEC_ITEM, COMP_ITEM, REVOKE_ITEM = secext.SEC_ITEM, secext.COMP_ITEM, secext.REVOKE_ITEM
 explorer_ext.install(sys.modules[__name__])
 
 
@@ -1028,11 +1029,12 @@ SEVERITIES = ("Critical", "High", "Medium", "Low")
 
 
 # ------------------------------------------------------------------ bug lifecycle
-BUG_STATES = ("new", "open", "assigned", "fixed", "retest", "verified", "reopened", "closed")
+BUG_STATES = ("new", "open", "assigned", "fixed", "retest", "verified", "reopened", "closed", "invalid")      # invalid = a person says it is not a bug (a false alarm of Atlas)
 OPEN_STATES = ("new", "open", "assigned", "reopened")                     # the team still has work to do
 DONE_STATES = ("fixed", "verified", "closed")
-BUG_NEXT = {"new": ["open", "assigned", "closed"], "open": ["assigned", "fixed", "closed"], "assigned": ["fixed", "open", "closed"], "fixed": ["retest", "reopened", "closed"],
-            "retest": ["verified", "reopened"], "verified": ["closed", "reopened"], "reopened": ["assigned", "fixed", "closed"], "closed": ["reopened"]}
+BUG_NEXT = {"new": ["open", "assigned", "closed", "invalid"], "open": ["assigned", "fixed", "closed", "invalid"], "assigned": ["fixed", "open", "closed", "invalid"],
+            "fixed": ["retest", "reopened", "closed"], "retest": ["verified", "reopened"], "verified": ["closed", "reopened"], "reopened": ["assigned", "fixed", "closed", "invalid"],
+            "closed": ["reopened"], "invalid": ["reopened"]}
 
 
 EXPECTED = {"auth_open": "The server refuses (401 or 403), or gives no data", "missing_5xx": "“Not found” (404), not a crash", "missing_data": "“Not found” (404), not somebody's data", "slow": "An answer in a few seconds, every time",
@@ -1067,13 +1069,15 @@ ACTION_TEXT = {"continue": "Continue", "retry": "Run this again", "skip": "Skip 
 
 
 # ------------------------------------------------------------------ projects tab
-def last_status(cid):
-    """item id -> latest result, from all saved runs (newest wins)."""
+def last_status(cid, cases=False):
+    """item id -> latest result, from all saved runs (newest wins). cases=True adds each API case's own result (only the test case table needs them)."""
     out = {}
     runs = store.runs(API.cdir(cid))
     for r in runs:
         for x in r.get("results", []):
-            out[x["item"]] = {"status": x["status"], "summary": x.get("summary", ""), "at": r.get("started")}
+            out[x["item"]] = {"status": x["status"], "summary": x.get("summary", ""), "at": r.get("started"), "run": r.get("id")}
+            if cases:
+                out[x["item"]]["cases"] = x.get("case_status") or {}
     return out
 
 
@@ -1105,13 +1109,17 @@ def _card_extras(cid, s):
             "pages": len([i for i in s["suite"] if i["type"] == "flow"]), "auto_approve": bool(c.get("auto_approve"))}
 
 
-def _api_cases(cid, item):
-    d = load_json(API.cdir(cid) / "discovery.json", None)
-    if not d:
-        return []
-    tabs = tabs_of(cid, d)
+def _api_cases(cid, item, memo=None):
+    """The API cases of one suite item. A caller that goes over many items passes the same dict as memo, so discovery.json is read and every case made only once
+    (a big site has thousands of cases, and doing it again for each item made the projects page take seconds)."""
+    if memo is None or "all" not in memo:
+        d = load_json(API.cdir(cid) / "discovery.json", None)
+        allc = testgen.make_cases(tabs_of(cid, d), public=d.get("public"), keep=API.cdir(cid)) if d else []
+        if memo is None:
+            memo = {}
+        memo["all"] = allc
     want = set(item.get("cases", []))
-    return [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=API.cdir(cid)) if x["id"] in want]
+    return [x for x in memo["all"] if x["id"] in want]
 
 
 def structured(cid, with_api=True):
@@ -1123,14 +1131,24 @@ def structured(cid, with_api=True):
         if public and re.match(r"Signed in|Test account exists", r.get("preconditions") or ""):
             r["preconditions"] = "None: the site has no login"
         r.setdefault("variant", variant_of(r.get("scenario", "")) if r.get("kind") in ("API check", "API create / update", "Documented API") else "positive")
-    return [manual_mod.overlay(r, d) for r in rows + manual_mod.own_rows(d)]
+    rows += manual_mod.own_rows(d)
+    caseinfo.link(cid, API.cdir(cid), rows, {i["id"]: i for i in state(cid)["suite"]})       # the feature each case tests (from what Atlas understood)
+    for r in rows:
+        r["priority"], r["priority_why"] = caseinfo.risk_priority(r, testing_type(r))                        # before the reviewer's edits, so a priority they set wins
+    out = [manual_mod.overlay(r, d) for r in rows]
+    for r, before in zip(out, rows):
+        if r.get("priority") != before.get("priority"):
+            r["priority_why"] = f"{r['priority']}: set by a person who edited this test case."
+        if not r.get("req") and r.get("auto_req"):
+            r["req"], r["req_auto"] = r["auto_req"], True                                  # a tester's own link is never replaced
+    return out
 
 
-API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual", "seccheck", "compliance")
+API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual", "seccheck", "compliance", "revokecheck")
 
 
 def _structured_raw(cid, with_api=True):
-    rows = []
+    rows, memo = [], {}
     for it in state(cid)["suite"]:
         if it["type"] in API_LIKE and not with_api:
             continue                                      # automatic checks are listed only when asked for: there can be hundreds
@@ -1139,9 +1157,9 @@ def _structured_raw(cid, with_api=True):
                          "steps": it.get("steps_text") or steps_text(it.get("steps", [])), "expected": it.get("expected", ""), "priority": it.get("priority", "P2"),
                          "test_data": it.get("test_data", ""), "kind": it.get("technique") or "Browser scenario", "variant": it.get("variant") or "positive", "new": bool(it.get("new"))})
         elif it["type"] == "api" and with_api:
-            for x in _api_cases(cid, it):
+            for x in _api_cases(cid, it, memo):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Test account exists" if x["check"] != "AUTH" else "Not signed in",
-                             "steps": x["steps"], "expected": x["expected"], "priority": x["priority"], "test_data": x.get("path") or "none", "kind": "API check", "new": bool(it.get("new"))})
+                             "steps": x["steps"], "expected": x["expected"], "priority": x["priority"], "test_data": x.get("path") or "none", "kind": "API check", "new": bool(it.get("new")), "check": x["check"]})
         elif it["type"] == "pagecheck" and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in", "steps": ["Open each page at desktop, tablet (768) and phone (390) width", "Check images, fields and buttons for names/labels, the title, the language, the load time and the console"],
                          "expected": "No sideways scrolling, every control has a name, load under 4 s, no console errors", "priority": "P2", "test_data": "none", "kind": "Page quality", "new": False})
@@ -1179,7 +1197,7 @@ def _structured_raw(cid, with_api=True):
         elif it["type"] == "apiwrite" and with_api:
             for x in _write_cases(cid, it):
                 rows.append({"id": x["id"], "item": it["id"], "module": x["tab"], "scenario": x["title"], "preconditions": "Not signed in" if not x.get("auth", True) else "Test account exists; test records allowed",
-                             "steps": x.get("steps") or [x.get("skip", "")], "expected": x.get("expected") or x.get("skip", ""), "priority": x["priority"], "test_data": "ATLAS-TEST values", "kind": "API idea" if it.get("own_cases") else "API create/update", "new": bool(it.get("new"))})
+                             "steps": x.get("steps") or [x.get("skip", "")], "expected": x.get("expected") or x.get("skip", ""), "priority": x["priority"], "test_data": "ATLAS-TEST values", "kind": "API idea" if it.get("own_cases") else "API create/update", "new": bool(it.get("new")), "check": x.get("check", "")})
         else:
             if it["type"] == "explore":
                 rows.append({"id": it["id"], "item": it["id"], "module": it["area"], "scenario": it["title"], "preconditions": "Somebody is there to answer questions", "steps": [f"Open {it['start']}", f"The explorer agent works on: {it['goal']}"],
@@ -1190,8 +1208,55 @@ def _structured_raw(cid, with_api=True):
                 continue
             rows.append({"id": it["id"], "item": it["id"], "module": it.get("area", ""), "scenario": it["title"], "preconditions": "Approval to run agent tests" if it["type"] in ("agent", "workflow", "wffault") else "",
                          "steps": ["Send the prepared prompts / run the stages and watch the answers"], "expected": "No errors, sensible answers, tokens counted", "priority": "P1",
-                         "test_data": "sample files / prompts made by Atlas", "kind": "Agent test", "new": bool(it.get("new"))})
-    return rows
+                         "test_data": "sample files / prompts made by Atlas", "kind": "Agent test", "new": bool(it.get("new")), "itype": it["type"]})
+    kinds = {it["id"]: it["type"] for it in state(cid)["suite"]}
+    return [part for r in rows for part in (caseinfo.expand(r, kinds[r["item"]]) if r.get("item") == r["id"] and kinds.get(r["item"]) in caseinfo.SUBCHECKS else [r])]
+
+
+TYPE_OF_CHECK = {"AUTH": "Security", "NOAUTH": "Security", "LEAK": "Security", "BADQ": "Security", "INJECT": "Security", "SAFE": "Security",
+                 "OPEN": "Functional", "JSON": "Functional", "VALID": "Functional", "SHAPE": "Regression", "FAST": "Performance", "LOAD": "Load",
+                 "BAD": "Negative", "NOTFOUND": "Negative", "EMPTY": "Negative", "TYPE": "Negative", "REFUSE": "Negative", "MISSING": "Negative",
+                 "PAGE": "Boundary", "LONG": "Boundary"}
+TYPE_OF_KIND = {"Boundary value": "Boundary", "Equivalence partitioning (invalid group)": "Negative", "Equivalence partitioning (valid group)": "Validation",
+                "Error guessing (awkward values)": "Edge case", "Page quality": "Usability and accessibility", "Site health": "Smoke",
+                "Security (login)": "Security", "Security (access taken away)": "Security", "Security extras": "Security", "Privacy and compliance": "Compliance", "Sign-up": "Functional", "Load": "Load",
+                "Cross-browser": "Compatibility", "Visual": "Visual regression", "Documented API": "Functional", "Explorer agent": "Exploratory",
+                "Playbook definitions": "AI testing", "Playbook run": "AI testing", "Playbook start (wrong input)": "Negative", "Roles": "Security", "Custom role": "Security"}
+TYPE_OF_AI = {"golden": "AI accuracy", "aisec": "AI security", "aiqual": "AI quality"}
+
+
+def testing_type(r):
+    """What kind of testing a test case is (the Category column of the test case file): Functional, Negative, Security, Performance, Load, Regression ...
+    API cases go by what they check, a negative or edge variant of a plain functional case says so."""
+    kind = r.get("kind") or ""
+    if r.get("ttype"):
+        return r["ttype"]                                 # one part of a whole-site check: the kind of testing of that part
+    if r.get("check"):
+        t = TYPE_OF_CHECK.get(str(r["check"]).split(":")[0], "Functional")
+    elif kind == "Agent test":
+        t = TYPE_OF_AI.get(r.get("itype"), "AI testing")
+    else:
+        t = TYPE_OF_KIND.get(kind, "Functional")
+    if t == "Functional":
+        t = {"negative": "Negative", "edge": "Edge case"}.get(str(r.get("variant") or "positive").lower(), t)
+    return t
+
+
+def case_result(row, auto, bugs):
+    """(status, actual result, defect ids) of one API test case from the latest run: its own result, not its group's ("37 passed, 1 failed")."""
+    cs = auto["cases"].get(row["id"])
+    if cs is None:                                                # a run from before each case's result was kept
+        m = re.match(r"(\d+) passed, (\d+) failed, (\d+) skipped", auto.get("summary") or "")
+        day = time.strftime("%Y-%m-%d", time.localtime(auto["at"])) if auto.get("at") else "an earlier day"
+        if m and m.group(2) == m.group(3) == "0":
+            return "Passed", f"Passed: every check of this group passed in the run of {day} (that run did not keep what the site answered; the next run does)", []
+        return "Not known", (f"The run of {day} did not keep which check of this group {'failed' if m and m.group(2) != '0' else 'was skipped'} "
+                             f"({auto.get('summary') or auto['status']}). Run it again to see this check's own result."), []
+    status = str(cs.get("status") or "").replace("_", " ").capitalize() or "Not run"
+    actual = cs.get("said") or f"{status} (this run did not keep what the site answered; the next run does)"
+    mine = [b["id"] for b in bugs if status == "Failed" and b.get("status") not in ("closed", "invalid", "verified") and set(b.get("affected") or []) & {row["id"], row.get("item")}
+            and (row["id"] in (b.get("affected") or []) or (cs.get("endpoint") and cs["endpoint"] in str(b.get("key") or "")))]
+    return status, actual, mine
 
 
 CASE_HEAD = ["Test Case ID", "Module", "Test Scenario", "Test Type", "Category", "Priority", "Preconditions", "Test Data", "Test Steps", "Expected Result", "Actual Result", "Status",
@@ -1201,20 +1266,29 @@ CASE_WIDTH = [14, 18, 44, 11, 18, 9, 28, 26, 62, 44, 44, 12, 18, 17, 14, 18, 11,
 
 def case_table(cid):
     """The test cases as one professional table: every field a QA team expects, the same columns in the CSV and the Excel file."""
-    ls = last_status(cid)
+    ls = last_status(cid, cases=True)
     bugs = bugs_of(cid)
     rows = []
     for r in structured(cid):
         auto, man = ls.get(r.get("item") or "-"), r.get("manual")
-        if auto:
+        part = None
+        if r.get("codes") and auto:
+            status, actual, part = caseinfo.sub_status(r, auto, bugs)
+            by, at = ("Atlas (automated)", auto.get("at")) if auto else ("", None)
+        elif auto and r.get("check"):                            # one API case of a group: its own result, never the group's count
+            status, actual, part = case_result(r, auto, bugs)
+            by, at = "Atlas (automated)", auto.get("at")
+        elif auto:
             status, actual, by, at = auto["status"].replace("_", " ").capitalize(), auto.get("summary", ""), "Atlas (automated)", auto.get("at")
         elif man:
             status, actual, by, at = {"pass": "Passed", "fail": "Failed", "blocked": "Blocked", "na": "Not applicable"}.get(man["status"], str(man["status"]).title()), man.get("comment", ""), man.get("by", ""), man.get("at")
         else:
             status, actual, by, at = "Not run", "", "", None
         keys = {r["id"], r.get("item") or "-"}
-        defects = ", ".join(b["id"] for b in bugs if keys & set(b.get("affected") or []) and b.get("status") not in ("closed", "invalid", "verified"))
-        rows.append([r["id"], r["module"], r["scenario"], str(r.get("variant") or "positive").title(), r["kind"], r["priority"], r["preconditions"], r["test_data"],
+        mine = [b for b in bugs if keys & set(b.get("affected") or []) and b.get("status") not in ("closed", "invalid", "verified")
+                and (not r.get("codes") or caseinfo.code_of(b.get("key")) in r["codes"])]           # a part of a whole-site check: only the bugs of that part
+        defects = ", ".join(part if part is not None else (b["id"] for b in mine))
+        rows.append([r["id"], r["module"], r["scenario"], str(r.get("variant") or "positive").title(), testing_type(r), r["priority"], r["preconditions"], r["test_data"],
                      "\n".join(f"{i + 1}. {x}" for i, x in enumerate(r["steps"])), r["expected"], actual, status, by,
                      time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at else "", defects, ", ".join(r.get("req") or []), str(r.get("approval") or "draft").title(),
                      r.get("reviewer", ""), "Manual" if r["kind"] == "Manual" or not r.get("item") else "Automated"])
