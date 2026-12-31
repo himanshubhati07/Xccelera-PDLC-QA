@@ -97,7 +97,7 @@ def start_job(cid, kind, fn):
     with LOCK:
         j = JOBS.get(cid)
         if j and j["state"] == "running":
-            return None, f"a {j['kind']} job is already running for this connection"
+            return None, "Atlas is already working on this project (a run or a build). Wait until it finishes, or stop it first."
         JOBS[cid] = {"cid": cid, "id": uuid.uuid4().hex[:6], "kind": kind, "state": "running", "msg": "Starting", "started": time.time(), "result": None, "events": []}
     job = JOBS[cid]
 

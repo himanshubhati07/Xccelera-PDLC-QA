@@ -511,8 +511,11 @@ def test_excel_and_jira_exports(tmp_path):
     studio.state(cid)["suite"] = [item]
     studio._record(cid, item, "r1", "k1", "Save button does nothing", "Team", "members", "High", ["Open Team", "Press Save"], "It saves", "Nothing happens", "JS error", None, None, "Frontend")
     wb = load_workbook(io.BytesIO(studio.export_xlsx(cid)))
-    assert wb.sheetnames == ["Overview", "Test Cases", "Bugs", "Manual results", "Latest run"]
-    tc = wb["Test Cases"]
+    assert wb.sheetnames == ["Overview", "Test Cases", "All details", "Bugs", "Manual results", "Latest run"]
+    sh = wb["Test Cases"]
+    assert [c.value for c in sh[1]] == studio.SHEET_HEAD == ["ID", "Module / Screen", "Use case / Title", "Steps", "Expected result", "Priority", "Status", "Actual result", "Defect ID", "Executed on"]
+    assert sh["G2"].value == "Not run" and sh["I2"].value == "BUG-001" and sh["C2"].value and sh["D2"].value.startswith(("1.", "Before you start")) and sh.auto_filter.ref.startswith("A1:J")
+    tc = wb["All details"]
     assert [c.value for c in tc[1]] == studio.CASE_HEAD and tc["L2"].value == "Not run" and tc["S2"].value == "Automated" and tc["D2"].value == "Positive"
     assert tc.freeze_panes == "C2" and tc.auto_filter.ref.startswith("A1:S") and tc.page_setup.orientation == "landscape" and tc["O2"].value == "BUG-001"
     assert tc["E2"].value == "Functional", "the Category column says what kind of testing it is, not how it runs"
@@ -1494,3 +1497,26 @@ def test_the_category_of_a_test_case_is_the_kind_of_testing():
     assert t({"kind": "Browser scenario", "variant": "negative"}) == "Negative" and t({"kind": "Browser scenario"}) == "Functional"
     assert t({"kind": "Boundary value", "variant": "edge"}) == "Boundary" and t({"kind": "Cross-browser"}) == "Compatibility"
     assert t({"kind": "Privacy and compliance"}) == "Compliance" and t({"kind": "Agent test", "itype": "aisec"}) == "AI security"
+
+
+def test_test_sheet_uses_simple_words():
+    import studio
+    assert studio.simple_actual("Passed", "Passed: every check of this group passed in the run of 2026-12-22 (that run did not keep what the site answered; the next run does)") == "As expected"
+    assert studio.simple_actual("Passed", "7/7 steps ok") == "As expected"
+    assert studio.simple_actual("Passed", "answered in 0.4 s with the fields items") == "As expected: answered in 0.4 s with the fields items"
+    assert studio.simple_actual("Failed", "the page has no main heading") == "The page has no main heading"
+    full = ["TC-1", "Team", "Team page opens", "Positive", "Functional", "P1", "Signed in", "none", "1. Open /team", "The list shows", "Failed: nothing loads", "Failed",
+            "Atlas (automated)", "2026-12-22 12:09", "BUG-004", "", "Draft", "", "Automated"]
+    assert studio.sheet_row(full) == ["TC-1", "Team", "Team page opens", "Before you start: Signed in\n1. Open /team", "The list shows", "P1", "Fail", "Nothing loads", "BUG-004", "2026-12-22"]
+
+
+def test_test_sheet_text_has_no_code_words():
+    import plainwords as P
+    assert P.plain("Refuses a visitor who is not signed in: GET /api/v1/agents/architect/file (a sample for 36 addresses that give the same reply: /api/v1/agents/*/file)") == \
+        "Refuses a visitor who is not signed in: the “agents › architect › file” data (one sample for 36 similar addresses)"
+    assert P.plain("2. Send GET /api/activity?limit=40.") == "2. Ask the site for the “activity” data."
+    assert P.plain("3. Look at the status code, the time and the reply.") == "3. Check that it answers, how fast it answers and what it sends back."
+    assert P.plain("GET /api/activity answers real JSON with a JSON content type (the fields items, next_before).") == "The “activity” data sends data in the expected format."
+    assert P.plain("As expected: HTTP 200 in 59 ms: fields unchanged; reply fields: rows") == "As expected: answered normally in 0.06 seconds: the same information as before"
+    assert P.plain("HTTP 401 in 20 ms") == "Refused it in 0.02 seconds (code 401)"
+    assert P.plain("Opens the Team page and shows the list") == "Opens the Team page and shows the list", "plain sentences are left alone"

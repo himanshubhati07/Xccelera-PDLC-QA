@@ -30,7 +30,7 @@ PLANTED = [
     ("B07", "api", "JSON", "/api/stats", "after an update the numbers call no longer answers JSON", ()),
     ("B08", "api", "SHAPE", "/api/team", "after an update the team call lost the field email", ()),
     ("B09", "api", "BADQ", "/api/preview", "the preview repeats a script tag from the address back", ()),
-    ("B10", "site", "s_link", "/dashboard", "a link on the dashboard leads to a page that does not exist", ()),
+    ("B10", "site", "s_link", "/dashboard", "a link on the dashboard leads to a page that does not exist", ("k_wrongpage",)),
     ("B11", "site", "s_img", "/team", "a picture on the team page does not load", ("p_console",)),
     ("B12", "site", "s_h1", "/reports", "the reports page has no main heading", ()),
     ("B13", "site", "s_meta", "/orders", "the orders page has no description for search results", ()),
@@ -47,6 +47,11 @@ PLANTED = [
     ("B24", "login", "a_nolimit", None, "wrong passwords are never slowed down", ()),
     ("B25", "revoke", "v_session", None, "a user who was turned off keeps the login that was already open", ()),
     ("B26", "privacy", "c_card", "/billing", "the billing page shows a full card number", ()),
+    ("B27", "controls", "k_forward", None, "the forward arrow in the header does nothing", ()),
+    ("B28", "controls", "k_dead", "Refresh numbers", "the Refresh numbers button on the dashboard does nothing", ()),
+    ("B29", "controls", "k_broken", "Show details", "the Show details button on the team page ends in an error", ()),
+    ("B30", "controls", "k_wrongpage", "Open orders", "the Open orders link opens the team page", ()),
+    ("B31", "controls", "k_switch", None, "choosing another project in the project switcher changes nothing", ()),
 ]
 
 STATE = {"sessions": {}, "disabled": set(), "updated": False}
@@ -57,8 +62,19 @@ CARD = "4111 1111 1111 1111"                                       # the well-kn
 STYLE = """<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#1d1d1f;background:#fff}main{padding:16px 24px;max-width:960px}
 nav{display:flex;flex-wrap:wrap;gap:8px;padding:12px 24px;background:#f4f4f6}nav a,nav button{display:inline-block;padding:10px 14px;color:#1d1d1f;font:inherit;
 background:#fff;border:1px solid #c8c8cc;border-radius:8px;text-decoration:none;cursor:pointer}label{display:block;margin:12px 0 4px}
-input{font:inherit;padding:8px;border:1px solid #8a8a8e;border-radius:6px;min-width:240px}img{display:block;margin:8px 0}</style>"""
-NAV = """<nav aria-label="Main"><a href="/dashboard">Dashboard</a><a href="/orders">Orders</a><a href="/team">Team</a><a href="/reports">Reports</a>
+input{font:inherit;padding:8px;border:1px solid #8a8a8e;border-radius:6px;min-width:240px}img{display:block;margin:8px 0}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 24px}.bar .ic,.bar #swb,.sw [role=menuitemradio],main button,[role=tab]{display:inline-block;min-width:44px;padding:10px 14px;font:inherit;
+color:#1d1d1f;background:#fff;border:1px solid #c8c8cc;border-radius:8px;text-decoration:none;cursor:pointer;text-align:center}.sw{position:relative}
+.sw [role=menu]{position:absolute;top:48px;left:0;background:#fff;border:1px solid #c8c8cc;border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.sw [role=menu][hidden]{display:none}</style>"""
+BAR = """<header class="bar"><button type="button" class="ic" aria-label="Back" onclick="history.back()">‹</button>
+<button type="button" class="ic" aria-label="Forward" onclick="void 0">›</button>
+<a class="ic" aria-label="Up" href="/dashboard">↑</a>
+<div class="sw"><button type="button" id="swb" aria-haspopup="menu" aria-expanded="false" onclick="swOpen()">Project: <span id="swn">Alpha</span></button>
+<div role="menu" id="swm" hidden><button role="menuitemradio" aria-checked="true" onclick="swPick()">Alpha</button><button role="menuitemradio" aria-checked="false" onclick="swPick()">Beta</button></div></div></header>
+<script>function swOpen(){const m=document.getElementById('swm');m.hidden=!m.hidden;document.getElementById('swb').setAttribute('aria-expanded',String(!m.hidden))}
+function swPick(){document.getElementById('swm').hidden=true;document.getElementById('swb').setAttribute('aria-expanded','false')}</script>"""
+NAV = BAR + """<nav aria-label="Main"><a href="/dashboard">Dashboard</a><a href="/orders">Orders</a><a href="/team">Team</a><a href="/reports">Reports</a>
 <a href="/profile">Profile</a><a href="/settings">Settings</a><a href="/billing">Billing</a><button type="button" onclick="out()">Sign out</button></nav>
 <script>async function out(){await fetch('/api/auth/logout',{method:'POST'});document.cookie='sid=; Max-Age=0; Path=/';location='/login'}</script>"""
 PIC = "/static/logo.svg"
@@ -74,19 +90,27 @@ def page(title, body, desc=True, calls=(), head=""):
 PAGES = {
     "/dashboard": lambda: page("Dashboard", '<h1>Dashboard</h1><p>Welcome back. Here is what changed this week.</p>'
                                f'<img src="{PIC}" alt="Bank Test logo" width="64" height="64"><p><a href="/orders">See all orders</a></p>'
-                               '<p><a href="/old-reports">Last year\'s reports</a></p>',                                       # B10: that page does not exist
+                               '<p><a href="/old-reports">Last year\'s reports</a></p>'                                         # B10: that page does not exist
+                               '<p><a href="/orders" onclick="event.preventDefault();location.href=\'/team\'">Open orders</a></p>'   # B30: opens the team page
+                               '<p><button type="button">Refresh numbers</button></p>',                                          # B28: does nothing
                                calls=("/api/me", "/api/stats", "/api/invoices", "/api/health")),
     "/orders": lambda: page("Orders", "<h1>Orders</h1><p>Every order of the team, newest first.</p>", desc=False,               # B13: no description
                             calls=("/api/me", "/api/orders?limit=10", "/api/orders/7", "/api/products?limit=10", "/api/products/3", "/api/preview?view=list")),
     "/team": lambda: page("Team", "<h1>Team</h1><p>The people who work on this account.</p>"
                           '<img src="/static/missing-photo.png" alt="Photo of the team" width="64" height="64">'              # B11: the picture is not there
-                          f'<img src="{PIC}" width="64" height="64">',                                                       # B17: no alt
+                          f'<img src="{PIC}" width="64" height="64">'                                                        # B17: no alt
+                          '<p><button type="button" onclick="null.open()">Show details</button></p>',                        # B29: a crash in the page
                           calls=("/api/me", "/api/team")),
     "/reports": lambda: page("Reports", "<h2>Reports</h2><p>Monthly reports of the team.</p>", calls=("/api/me", "/api/reports")),   # B12: no h1
     "/profile": lambda: page("Profile", '<h1>Profile</h1><form onsubmit="return false"><label for="nm">Full name</label><input id="nm" name="fullname" type="text">'
                              '<label for="em">Email address</label><input id="em" name="email" type="text" placeholder="name@company.com">'   # B14: not an email field
-                             '<p>Phone</p><input name="phone" type="tel"></form>', calls=("/api/me",)),                    # B18: no label
-    "/settings": lambda: page("Settings", "<h1>Settings</h1><p>Choose how the product looks and what it sends you.</p>",
+                             '<p>Phone</p><input name="phone" type="tel"><p><button type="submit" onclick="fetch(\'/api/profile\',{method:\'POST\',body:\'{}\'})">Save profile</button></p></form>',
+                             calls=("/api/me",)),                                                                            # B18: no label
+    "/settings": lambda: page("Settings", "<h1>Settings</h1><p>Choose how the product looks and what it sends you.</p>"
+                              '<div role="tablist" aria-label="Settings"><button role="tab" id="t1" aria-selected="true" aria-controls="p1" onclick="tab(1)">General</button>'
+                              '<button role="tab" id="t2" aria-selected="false" aria-controls="p2" onclick="tab(2)">Notifications</button></div>'
+                              '<div role="tabpanel" id="p1" aria-labelledby="t1"><p>Theme: light. Language: English.</p></div><div role="tabpanel" id="p2" aria-labelledby="t2" hidden><p>E-mail me a weekly summary.</p></div>'
+                              '<script>function tab(n){for(const k of [1,2]){document.getElementById("t"+k).setAttribute("aria-selected",String(k===n));document.getElementById("p"+k).hidden=k!==n}}</script>',
                               calls=("/api/me", "/api/settings"), head='<script src="/static/app.js"></script>'),           # B19: the script holds a key
     "/billing": lambda: page("Billing", f"<h1>Billing</h1><p>Card on file: {CARD}</p><p>Next invoice on the first of the month.</p>",   # B26
                              calls=("/api/me",)),

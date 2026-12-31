@@ -176,6 +176,14 @@ SUBCHECKS = {
         ("Security headers are set", ("s_hsts", "s_csp", "s_frame", "s_sniff"), "Security", ["Open the site", "Read the response headers"], "Strict-Transport-Security, Content-Security-Policy, framing protection and nosniff are set"),
         ("Cookies are protected", ("s_cookie",), "Security", ["Sign in", "Read the cookies the site sets"], "Login cookies are Secure, HttpOnly and SameSite"),
     ],
+    "controls": [
+        ("Every link opens the page it points to", ("k_wrongpage",), "Functional", ["Open each page", "Press every link to a page of the site"], "Each link opens its page without an error"),
+        ("No button or link does nothing", ("k_dead",), "Functional", ["Open each page", "Press every button and link that may be pressed"], "Each one opens, changes, loads or goes somewhere"),
+        ("Pressing a control never ends in an error", ("k_broken",), "Functional", ["Open each page", "Press every control and watch for errors"], "No server error and no crash in the page"),
+        ("Back, forward and up go where they should", ("k_back", "k_forward", "k_up"), "Functional", ["Open a page, then another", "Press back, then forward, then up"], "Back returns, forward goes there again, up goes one level up"),
+        ("A switcher shows the item that is chosen", ("k_switch",), "Functional", ["Open the switcher (for example the project picker)", "Choose another item", "Switch back"], "The page shows the chosen item"),
+        ("Tabs show their own content", ("k_tab",), "Functional", ["Open each page", "Press every tab"], "Each tab shows its own content"),
+    ],
     "pagecheck": [
         ("Pages fit desktop, tablet and phone widths", ("p_overflow", "p_clipped", "p_crooked"), "Compatibility", ["Open each page at desktop, tablet (768) and phone (390) width"], "No sideways scrolling, no cut-off text, buttons in a row line up"),
         ("Pictures have a text alternative", ("p_alt",), "Usability and accessibility", ["Open each page", "Check every image for alternative text"], "Every image can be described by a screen reader"),
@@ -237,6 +245,21 @@ def expand(row, kind):
     for n, (what, codes, ttype, steps, expected) in enumerate(SUBCHECKS.get(kind) or [], 1):
         out.append({**row, "id": f"{row['id']}-{n:02d}", "scenario": f"{row['scenario'].split(':')[0]}: {what}", "steps": list(steps), "expected": expected,
                     "codes": list(codes), "ttype": ttype})
+    return out or [row]
+
+
+KIND_WORDS = {"link": "Link", "back": "Back button", "forward": "Forward button", "up": "Up button", "tab": "Tab", "menu": "Menu", "switcher": "Switcher",
+              "form": "Form button", "button": "Button"}
+
+
+def expand_controls(row, controls):
+    """One row per button, link or menu found in the latest run of the buttons-and-links check (its id stays the same from run to run)."""
+    out = []
+    for c in controls:
+        what = KIND_WORDS.get(c.get("kind"), "Control")
+        out.append({**row, "id": c["id"], "scenario": f"{what} “{c['name']}” on {c['page']}: it {c['expected'] or 'works'}",
+                    "steps": [f"Open {c['page']}", f"Press “{c['name']}”", f"Check that it {c['expected'] or 'works'}"], "expected": f"It {c['expected'] or 'works'}",
+                    "ttype": "Functional", "check": "CTL", "test_data": "none"})
     return out or [row]
 
 

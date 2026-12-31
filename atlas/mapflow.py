@@ -17,7 +17,7 @@ import studio as S
 
 IDEAS_MAX = 20
 IDEA_MODULE = re.compile(r"^Ideas \(([A-Z]\.\d+)\)$")
-CHECK_NAMES = {"pagecheck": "Page quality", "sitecheck": "Site health", "authcheck": "Login security", "signupcheck": "Sign-up",
+CHECK_NAMES = {"pagecheck": "Page quality", "sitecheck": "Site health", "controls": "Buttons and links", "authcheck": "Login security", "signupcheck": "Sign-up",
                "loadcheck": "Load", "rolecheck": "Roles", "crossbrowser": "Cross-browser", "visual": "Visual comparison",
                "seccheck": "Security extras", "compliance": "Privacy and compliance"}
 API_CHECK = {"ok": "VALID", "refuse": "REFUSE", "safe": "SAFE", "noauth": "NOAUTH"}

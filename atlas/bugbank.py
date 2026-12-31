@@ -19,6 +19,7 @@ import atlas as atlas_mod                                                       
 import authcheck                                                                          # noqa: E402
 import bugbank_site as site                                                               # noqa: E402
 import compliance                                                                         # noqa: E402
+import controls                                                                           # noqa: E402
 import discover                                                                           # noqa: E402
 import pagecheck                                                                          # noqa: E402
 import revokecheck                                                                        # noqa: E402
@@ -27,7 +28,7 @@ import sitecheck                                                                
 import testgen                                                                            # noqa: E402
 
 KNOWN_GAPS = {}                                                                     # planted bugs Atlas is known to miss, with the reason
-CHECK_NAMES = {"api": "data-call checks", "site": "site health", "page": "page quality", "security": "security checks",
+CHECK_NAMES = {"controls": "buttons and links", "api": "data-call checks", "site": "site health", "page": "page quality", "security": "security checks",
                "login": "login security", "revoke": "access taken away", "privacy": "privacy check"}
 
 
@@ -82,6 +83,13 @@ def collect(progress=lambda m: None):
             progress("Page quality")
             r = _guarded(notes, "page quality", pagecheck.run, page, base, screens)
             findings += _cards("page", r[0] if r else [])
+            progress("Buttons, links and menus")
+            r = _guarded(notes, "buttons and links", controls.run, page, base, screens)
+            findings += _cards("controls", r[0] if r else [])
+            if r:
+                facts["controls"] = len(r[1])
+                facts["controls_pictures"] = sum(bool(c.get("shot")) for c in r[0])
+                facts["controls_rows"] = [(x["page"], x["name"], x["kind"], x["status"], x["said"][:90]) for x in r[1]]
 
             progress("Security")
             heads = seccheck.login_headers(ctx.cookies(), base)

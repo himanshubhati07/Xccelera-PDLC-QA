@@ -26,6 +26,7 @@ import covlist
 import crossbrowser
 import manual as manual_mod
 import xlsxkit
+import plainwords
 import urllib.parse
 import pagecheck
 import rolecheck
@@ -67,7 +68,7 @@ from suitebuild import (  # noqa: E402,F401
 from checks import (  # noqa: E402,F401
     ci_status, unattended, run_unattended, _wait, _issue, prune_generated, refresh_api_items, redo_unclean, repair_item,
     _diagnose, input_mode, accepted_types, choose, ask_file, _hooks, _exec_api, _write_cases,
-    build_doc_api_items, _exec_apidoc, _exec_apiwrite, _exec_sitecheck, tag_context, tags_of, role_logins,
+    build_doc_api_items, _exec_apidoc, _exec_apiwrite, _exec_sitecheck, _exec_controls, tag_context, tags_of, role_logins,
     _exec_authcheck, _exec_signupcheck, _load_targets, _exec_loadcheck, _exec_rolecheck, roles_accept,
     _exec_pagecheck, _offer_heal, heal_apply, save_film, _exec_crossbrowser, _exec_visual, visual_accept,
     _exec_flow, _entry, _ok_agents, write_setting, set_write_setting, _ok_write, _batch_result, _exec_agent,
@@ -150,7 +151,7 @@ def transient_failure(item, res):
         if bad:
             return all(TRANSIENT.search(x.get("detail", "")) for x in bad)
         return bool(api5)
-    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", *secext.TYPES):
+    if item["type"] in ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "controls", "authcheck", "signupcheck", "loadcheck", *secext.TYPES):
         return bool(res.get("transient"))
     return bool(res.get("error") and TRANSIENT.search(res["error"]))
 
@@ -560,7 +561,7 @@ def ask_access(cid, password_only=False, login_only=False):
     fields = [{"name": "url", "label": "Website address", "placeholder": "https://www.example.com", "value": c.get("url", "")},
               {"name": "email", "label": "Test login: email or user name", "placeholder": "tester@company.com", "value": c.get("email", "")},
               {"name": "password", "label": "Test login password", "type": "password", "note": "By default kept in memory only: after a restart I ask again."},
-              {"name": "remember", "label": "Remember it on this computer, so I never ask again (saved in the .env file, which git never uploads)", "type": "checkbox"},
+              {"name": "remember", "label": "Remember it on this computer, so I never ask again, also after a restart (saved in the .env file, which git never uploads)", "type": "checkbox", "checked": True},
               {"name": "public", "label": "This site has no login: test what every visitor sees (leave the login empty)", "type": "checkbox"},
               {"name": "allowed", "label": "For a site without a login: I own it, or I have permission to test it", "type": "checkbox"}]
     if login_only:
@@ -712,6 +713,9 @@ def vault_list(cid):
 
 
 def vault_save(cid, e):
+    if not e.get("id") and e.get("kind") == "login" and e.get("username"):            # the same login given again (chat, form, Credentials tab) changes the entry, never adds a second one
+        same = next((x for x in vault.listing(cid, API.cdir(cid)) if x["kind"] == "login" and x["username"].lower() == str(e["username"]).strip().lower() and x["source"] != "login form"), None)
+        e = {**e, "id": same["id"]} if same else e
     out = vault.save(cid, API.cdir(cid), e)
     audit(cid, "credential_saved", f"“{out['label']}” ({out['kind']})", "tester")
     return out
@@ -973,7 +977,7 @@ WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a
 MAX_AUTO_GATES = 6
 
 
-EXEC = {"loadcheck": _exec_loadcheck, "signupcheck": _exec_signupcheck, "api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "aiqual": _exec_aiqual, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "authcheck": _exec_authcheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow, "wffault": _exec_workflow_fault}
+EXEC = {"loadcheck": _exec_loadcheck, "signupcheck": _exec_signupcheck, "api": _exec_api, "apiwrite": _exec_apiwrite, "apidoc": _exec_apidoc, "golden": _exec_aieval, "aisec": _exec_aieval, "aiqual": _exec_aiqual, "pagecheck": _exec_pagecheck, "sitecheck": _exec_sitecheck, "controls": _exec_controls, "authcheck": _exec_authcheck, "rolecheck": _exec_rolecheck, "crossbrowser": _exec_crossbrowser, "visual": _exec_visual, "flow": _exec_flow, "agent": _exec_agent, "workflow": _exec_workflow, "wffault": _exec_workflow_fault}
 
 
 studio_ext.install(sys.modules[__name__])
@@ -1144,7 +1148,7 @@ def structured(cid, with_api=True):
     return out
 
 
-API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual", "seccheck", "compliance", "revokecheck")
+API_LIKE = ("api", "apiwrite", "apidoc", "pagecheck", "sitecheck", "controls", "authcheck", "signupcheck", "loadcheck", "crossbrowser", "visual", "seccheck", "compliance", "revokecheck")
 
 
 def _structured_raw(cid, with_api=True):
@@ -1166,6 +1170,10 @@ def _structured_raw(cid, with_api=True):
         elif it["type"] == "sitecheck" and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in", "steps": ["Open each page", "Follow every plain link (never log-out, delete or pay links) and look at the answer", "Look for broken pictures, the main heading, the page description and email fields", "On a phone-sized window check that a menu button shows the menu"],
                          "expected": "No broken link or picture, one main heading, a description, email fields of type email, a working phone menu, https, security headers, safe cookies", "priority": "P2", "test_data": "none", "kind": "Site health", "new": False})
+        elif it["type"] == "controls" and with_api:
+            rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "Signed in",
+                         "steps": ["Open each page", "Press every button, link, tab and menu (never delete, pay, send or sign out)", "Check that each one does what it should"],
+                         "expected": "Every control does what its name says, and none does nothing or ends in an error", "priority": "P1", "test_data": "none", "kind": "Buttons and links", "new": False})
         elif it["type"] == "authcheck" and with_api:
             rows.append({"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"], "preconditions": "The tester allowed login-security checks (they try wrong passwords and wrong codes)",
                          "steps": ["Open the sign-in", "Give a wrong password for an address that has no account, then up to 5 more times", "Give one wrong password for the real address and compare the message",
@@ -1210,7 +1218,9 @@ def _structured_raw(cid, with_api=True):
                          "steps": ["Send the prepared prompts / run the stages and watch the answers"], "expected": "No errors, sensible answers, tokens counted", "priority": "P1",
                          "test_data": "sample files / prompts made by Atlas", "kind": "Agent test", "new": bool(it.get("new")), "itype": it["type"]})
     kinds = {it["id"]: it["type"] for it in state(cid)["suite"]}
-    return [part for r in rows for part in (caseinfo.expand(r, kinds[r["item"]]) if r.get("item") == r["id"] and kinds.get(r["item"]) in caseinfo.SUBCHECKS else [r])]
+    ctl = load_json(API.cdir(cid) / "controls.json", []) or [] if "controls" in kinds.values() else []
+    return [part for r in rows for part in (caseinfo.expand_controls(r, ctl) if ctl and r.get("item") == r["id"] and kinds.get(r["item"]) == "controls" else
+                                            caseinfo.expand(r, kinds[r["item"]]) if r.get("item") == r["id"] and kinds.get(r["item"]) in caseinfo.SUBCHECKS else [r])]
 
 
 TYPE_OF_CHECK = {"AUTH": "Security", "NOAUTH": "Security", "LEAK": "Security", "BADQ": "Security", "INJECT": "Security", "SAFE": "Security",
@@ -1220,7 +1230,7 @@ TYPE_OF_CHECK = {"AUTH": "Security", "NOAUTH": "Security", "LEAK": "Security", "
 TYPE_OF_KIND = {"Boundary value": "Boundary", "Equivalence partitioning (invalid group)": "Negative", "Equivalence partitioning (valid group)": "Validation",
                 "Error guessing (awkward values)": "Edge case", "Page quality": "Usability and accessibility", "Site health": "Smoke",
                 "Security (login)": "Security", "Security (access taken away)": "Security", "Security extras": "Security", "Privacy and compliance": "Compliance", "Sign-up": "Functional", "Load": "Load",
-                "Cross-browser": "Compatibility", "Visual": "Visual regression", "Documented API": "Functional", "Explorer agent": "Exploratory",
+                "Cross-browser": "Compatibility", "Buttons and links": "Functional", "Visual": "Visual regression", "Documented API": "Functional", "Explorer agent": "Exploratory",
                 "Playbook definitions": "AI testing", "Playbook run": "AI testing", "Playbook start (wrong input)": "Negative", "Roles": "Security", "Custom role": "Security"}
 TYPE_OF_AI = {"golden": "AI accuracy", "aisec": "AI security", "aiqual": "AI quality"}
 
@@ -1295,14 +1305,38 @@ def case_table(cid):
     return rows
 
 
+# The test sheet a QA team hands around: ten columns, simple words. The full table (CASE_HEAD) stays in the Excel file as "All details".
+SHEET_HEAD = ["ID", "Module / Screen", "Use case / Title", "Steps", "Expected result", "Priority", "Status", "Actual result", "Defect ID", "Executed on"]
+SHEET_WIDTH = [14, 20, 44, 46, 46, 10, 12, 40, 12, 14]
+SHEET_STATUS = {"Passed": "Pass", "Failed": "Fail"}
+NO_DETAIL = re.compile(r"^$|every check of this group passed|^\d+/\d+ (steps|checks)( were)? ok\.?$", re.I)
+
+
+def simple_actual(status, actual):
+    """What happened, in plain words: "As expected" for a pass with nothing more to say, the observation for anything else."""
+    a = re.sub(r"\s*\((this|that) run did not keep what the site answered; the next run does\)", "", str(actual or "")).strip()
+    a = re.sub(r"^(Passed|Failed|Skipped|Blocked|Not run)\s*:?\s*", "", a).strip()
+    if status == "Passed":
+        return "As expected" if NO_DETAIL.search(a) else "As expected: " + a
+    return a[:1].upper() + a[1:]
+
+
+def sheet_row(r):
+    """One row of the full case table (CASE_HEAD order) as one row of the test sheet."""
+    pre = str(r[6] or "").strip()
+    steps = (f"Before you start: {pre}\n" if pre.lower() not in ("", "none", "-") else "") + str(r[8] or "")
+    steps = "\n".join(plainwords.plain(x) for x in steps.split("\n"))              # everyday words; the technical text stays in "All details"
+    return [r[0], r[1], plainwords.plain(r[2]), steps, plainwords.plain(r[9]), r[5], SHEET_STATUS.get(r[11], r[11]), plainwords.plain(simple_actual(r[11], r[10])), r[14], str(r[13] or "")[:10]]
+
+
 def export_csv(cid):
     import csv
     import io
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(CASE_HEAD)
+    w.writerow(SHEET_HEAD)
     for r in case_table(cid):
-        w.writerow(r)
+        w.writerow(sheet_row(r))
     return "\ufeff" + out.getvalue()
 
 
@@ -1446,12 +1480,23 @@ def export_xlsx(cid):
             ws.cell(r, k2, v).border = box
         r += 1
     r += 1
-    ws.cell(r, 1, "How to read: the Test Cases sheet holds one row per test case. Status shows the latest result (automated or manual). Defect ID lists the open bugs found by that case.").font = Font(name="Calibri", italic=True, color="6B7280")
+    ws.cell(r, 1, "How to read: the Test Cases sheet holds one row per test case. Status shows the latest result (automated or manual). Defect ID lists the open bugs found by that case. The All details sheet adds the test type, category, test data, who ran it and more.").font = Font(name="Calibri", italic=True, color="6B7280")
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
     ws.cell(r, 1).alignment = Alignment(wrap_text=True, vertical="top")
     ws.row_dimensions[r].height = 32
 
     tc = wb.create_sheet("Test Cases")
+    xlsxkit.table_sheet(tc, SHEET_HEAD, [sheet_row(x) for x in table], SHEET_WIDTH,
+                        {"pass": "C6EFCE", "fail": "FFC7CE", "blocked": "CBD5E1", "not run": "F1F5F9", "test problem": "FDE68A", "not known": "FDE68A"}, (6,), freeze="B2")
+    for cell in tc[1]:
+        cell.fill = PatternFill("solid", fgColor="1F3864")
+    for row in tc.iter_rows(min_row=2):
+        row[0].font = Font(name="Calibri", size=10, bold=True)
+        for k in (5, 8, 9):
+            row[k].alignment = Alignment(horizontal="center", vertical="top", wrap_text=True)
+    tc.sheet_view.zoomScale = 100
+
+    tc = wb.create_sheet("All details")
     sheet(tc, CASE_HEAD, table, CASE_WIDTH, 11, freeze="C2")
     for row in tc.iter_rows(min_row=2):
         row[5].alignment = Alignment(horizontal="center", vertical="top")

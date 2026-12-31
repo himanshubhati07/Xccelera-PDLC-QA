@@ -64,11 +64,30 @@ def test_signs_in_again_and_a_list_choice_is_not_a_field_name(monkeypatch):
         r = studio._exec_flow("x", item, ctx, progress)
         assert r["status"] == "passed" and len(logins) == 2
         live.clear()
-        r = studio._exec_flow("x", {**item, "writes": True}, ctx, progress)     # it may have saved something: never done twice, never called a bug
-        assert r["status"] == "needs_review" and "signed the test user out" in r["summary"] and len(logins) == 3
+        r = studio._exec_flow("x", {**item, "writes": True}, ctx, progress)     # a test that saves, but pressed nothing yet: nothing can be saved, so it runs once more
+        assert r["status"] == "passed" and len(logins) == 3
+        live.clear()
+        pressed = {**item, "writes": True, "steps": [{"do": "goto", "value": "/rooms"}, {"do": "press", "value": "Tab"}, {"do": "expect_text", "value": "Rooms"}]}
+        r = studio._exec_flow("x", pressed, ctx, progress)                  # it pressed something: it may have saved, so never done twice, never called a bug
+        assert r["status"] == "needs_review" and "signed the test user out" in r["summary"] and len(logins) == 4
         bad = {**item, "steps": [{"do": "goto", "value": "/rooms"}, {"do": "expect_text", "value": "Suites"}]}
-        assert studio._exec_flow("x", bad, ctx, progress)["status"] == "failed" and len(logins) == 3           # still signed in: a real failure stays one
+        assert studio._exec_flow("x", bad, ctx, progress)["status"] == "failed" and len(logins) == 4           # still signed in: a real failure stays one
         out = {**item, "steps": [{"do": "goto", "value": "/rooms"}, {"do": "click", "target": "Logout"}, {"do": "goto", "value": "/rooms"}, {"do": "expect_no_text", "value": "Log in"}]}
         r = studio._exec_flow("x", out, ctx, progress)
-        assert r["status"] == "failed" and len(logins) == 4, "a test that signs out itself is judged, and the browser is signed in again for the next one"
+        assert r["status"] == "failed" and len(logins) == 5, "a test that signs out itself is judged, and the browser is signed in again for the next one"
     srv.shutdown()
+
+
+def test_never_asks_for_a_name_on_a_sign_in_or_sign_up_page():
+    import flowrun
+    from playwright.sync_api import sync_playwright
+    asked = []
+    hooks = {"ask_target": lambda label, field: asked.append(label) or "x"}
+    with sync_playwright() as p:
+        pg = p.chromium.launch().new_page()
+        pg.set_content("<h1>Create your admin account</h1><input type=email><input type=password><input type=password><button>Create account</button>")
+        loc, how = flowrun._find(pg, "New workspace", hooks)
+        assert loc is None and not asked and hooks.get("signed_out_seen") and "sign-in page" in how
+        pg.set_content("<h1>Home</h1><button>Other</button>")
+        flowrun._find(pg, "New workspace", hooks)
+        assert asked == ["New workspace"], "a signed-in page with no such button still asks the tester"

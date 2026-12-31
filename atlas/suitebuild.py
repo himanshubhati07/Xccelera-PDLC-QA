@@ -15,6 +15,7 @@ import pagecheck
 import rolecheck
 import authcheck
 import sitecheck
+import controls
 import explorer_ext, studio_ext
 import brain
 import core
@@ -219,9 +220,10 @@ def fault_item(wf):
 
 
 # ------------------------------------------------------------------ the checks Atlas has built in (one item each for the whole site)
-BUILTIN_ORDER = ("pagecheck", "sitecheck", "seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "revokecheck", "crossbrowser", "visual")
+BUILTIN_ORDER = ("pagecheck", "sitecheck", "controls", "seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "revokecheck", "crossbrowser", "visual")
 BUILTIN_WHAT = {"pagecheck": "page quality: fits phone and tablet, accessibility, speed (Core Web Vitals), console errors",
                 "sitecheck": "site health and browser security: broken links and pictures, headings, https, security headers, cookies",
+                "controls": "buttons, links and menus: each one is pressed and what it should do is checked (links open their page, back/forward/up, switchers, tabs; nothing does nothing or ends in an error)",
                 "authcheck": "login security: wrong passwords again and again, wrong second-step codes, blocking of guessing (asks permission before it runs)",
                 "signupcheck": "sign-up: weak passwords and bad e-mail addresses refused, a real account gets its e-mail (asks permission before it runs)",
                 "loadcheck": "load: many people at the same time, the site stays fast and error-free (asks permission before it runs)",
@@ -244,6 +246,9 @@ def builtin_item(cid, d, kind):
     if kind == "sitecheck":
         return {"id": "SITE-health", "type": "sitecheck", "title": "Site health and browser security: broken links, pictures, headings, email fields, phone menu, https, security headers, cookies", "area": "Whole site",
                 "n": min(len(shown), sitecheck.MAX_PAGES), "promise": "no link leads nowhere, every picture loads, pages have a heading and a description, and the menu works on a phone; the site uses https, sends the browser-protection headers and keeps its cookies safe"}
+    if kind == "controls":
+        return {"id": "UI-controls", "type": "controls", "title": "Buttons, links and menus: each one is pressed and what it should do is checked", "area": "Whole site",
+                "n": min(len(shown), controls.MAX_PAGES) * 8, "promise": "every link opens its page, back, forward and up go where they should, a switcher shows the chosen item, tabs show their content, and no control does nothing or ends in an error"}
     if kind == "authcheck":
         return {"id": "AUTH-security", "type": "authcheck", "title": "Login security: wrong passwords again and again, and wrong second-step codes", "area": "Whole site",
                 "n": authcheck.MAX_WRONG + authcheck.MAX_CODES + 4, "promise": "a wrong password or a wrong code never lets anybody in, never crashes the sign-in, and repeated guessing gets slowed down or blocked"}
@@ -628,7 +633,7 @@ def update_suite(cid, progress):
         added = S.build_new_items(cid, progress, new_docs)
     if any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):         # checks added to Atlas after this suite was built: no AI needed
         have = {x["type"] for x in s["suite"]}
-        for kind in ("seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "revokecheck"):
+        for kind in ("controls", "seccheck", "compliance", "authcheck", "signupcheck", "loadcheck", "rolecheck", "revokecheck"):
             it = builtin_item(cid, new, kind) if kind not in have else None
             if it:
                 s["suite"].append({**it, "new": True})

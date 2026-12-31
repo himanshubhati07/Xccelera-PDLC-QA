@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 from core import NeedsTester, api_path, go, is_site_api, place_of
 
 DESTRUCTIVE = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|publish|archive|cancel subscription|transfer|invite", re.I)   # never pressed
-GATE = re.compile(r"approve|sign.?off", re.I)
+GATE = re.compile(r"(?<![a-z])approve(?!d)|\bsign.?off\b", re.I)          # "Approve", "Sign off"; never a status such as "SOW not approved"
 SIGN_BTN = re.compile(r"\b(log\s*-?\s*(in|out|off)|sign\s*-?\s*(in|out|up|off)|register|join now|forgot)\b", re.I)                       # never pressed to look for something                                                                                            # the tester decides
 WRITE = re.compile(r"create|new\b|add\b|save|submit|confirm|upload|import|continue to|proceed|run\b|start\b|analy[sz]e|generate", re.I)       # only when test data is allowed
 ROLES = ("button", "link", "tab", "menuitem", "checkbox", "radio", "combobox", "option")
@@ -419,6 +419,16 @@ def _try(page, label, field):
     return locate(page, label)
 
 
+def signed_out_page(page):
+    """The page asks for a password (sign-in, first sign-up, 'create your admin account'): the test is not signed in any more."""
+    try:
+        p = place_of(page.url).split("?")[0].lower()
+        return any(re.sub(r"\.\w+$", "", s) in ("login", "signin", "sign-in", "sign_in", "log-in", "auth") for s in p.split("/")) \
+            or page.locator('input[type="password"]:visible').count() > 0
+    except Exception:                                                    # noqa: BLE001  the page is changing right now
+        return False
+
+
 def _find(page, tgt, hooks, field=False):
     """locate(), then a name the tester taught earlier (hooks["learned"]), then the same element under a slightly changed label (hooks["healed_now"]),
     and last of all ask the tester what it is called (hooks["ask_target"]); the answer is kept for next time (hooks["learned_now"])."""
@@ -450,6 +460,9 @@ def _find(page, tgt, hooks, field=False):
                 hooks["healed_now"] = {"was": str(tgt), "now": alt}
             return loc2, how2 + f" (the page now calls it '{alt}', the test said '{tgt}')"
     ask = (hooks or {}).get("ask_target")
+    if ask and signed_out_page(page):
+        hooks["signed_out_seen"] = True                                 # the login ended: the test signs in again and runs once more, nobody is asked for a name
+        return loc, how + " (the page is a sign-in page: the login seems to have ended)"
     if ask and str(tgt) not in hooks.setdefault("asked", set()):
         hooks["asked"].add(str(tgt))
         told = ask(str(tgt), field)

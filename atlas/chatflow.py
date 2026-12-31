@@ -207,6 +207,113 @@ def talk_live(cid, text):
     return False
 
 
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+NOT_A_PASSWORD = {"and", "or", "with", "aur", "ke", "se", "is", "hai", "password", "pass", "pwd", "pw", "login", "use", "for", "the", "to", "id", "role"}
+
+
+def logins_in_text(text):
+    """Logins typed or pasted in the chat: a table (role, e-mail, password), "role: a@b.c password: x" lines, or "a@b.c x".
+    Returns [(role, e-mail, password)]. A sentence that only names an e-mail gives nothing."""
+    out = []
+    for line in str(text or "").splitlines():
+        found = list(EMAIL.finditer(line))
+        for i, m in enumerate(found):
+            rest = line[m.end():found[i + 1].start() if i + 1 < len(found) else len(line)]
+            kw = re.search(r"\b(?:pass(?:word)?|pwd|pw)\b\s*(?:is|hai|:|=|-)?\s*(\S+)", rest, re.I)
+            words = rest.replace("|", " ").replace(",", " ").replace(";", " ").split()
+            pw = kw.group(1) if kw else (words[0] if words else "")
+            pw = pw.strip(",;|\"'“”")
+            if not pw or pw.lower() in NOT_A_PASSWORD or EMAIL.fullmatch(pw):
+                continue
+            if not (kw or "\t" in line or "|" in line or re.search(r"[\d\W_]", pw)):          # "write to a@b.c today" is a sentence, not a login
+                continue
+            before = line[found[i - 1].end():m.start()] if i else line[:m.start()]
+            if i:
+                before = before.split(pw, 1)[-1] if pw in before else before
+            role = re.sub(r"(?i)\b(role|name|user ?name|e-?mail|login|id)\s*[:=-]?\s*$", "", before).strip(" \t:,;|-–•*")
+            out.append((role[:60], m.group(0), pw))
+    return out
+
+
+def take_logins(cid, found):
+    """Save logins given in the chat (Credentials tab, password only in the .env), and answer a login form the run waits at. Returns the plain line shown instead of the message."""
+    s = S.state(cid)
+    form = next((m for m in reversed(s["msgs"][-6:]) if m.get("kind") == "form" and m.get("name") == "role_login_run"), None) if cid in S.WAITING else None
+    names = []
+    for role, email, pw in found:
+        label = role or email.split("@")[0].replace(".", " ").title()
+        if form and email == found[0][1]:
+            continue                                                    # the waiting run saves this one itself
+        S.vault_save(cid, {"label": label, "kind": "login", "username": email, "secret": pw, "source": "given in the chat"})
+        names.append(f"{label} ({email})")
+    if form:
+        role, email, pw = found[0]
+        with S.LOCK:
+            form.update(kind="text", text=f"(login for “{role or 'another role'}”: given in the chat, the password is not kept in the chat)", fields=[], buttons=[])
+        S.CMDS[cid].put({"cmd": "role_login", "values": {"role": role or next((f.get("value") for f in form.get("fields", []) if f.get("name") == "role"), ""), "email": email, "password": pw}})
+        names.insert(0, f"{role or 'the asked role'} ({email}, used by the run now)")
+    S.save(cid)
+    return f"(I gave {len(found)} login{'s' if len(found) != 1 else ''}: {', '.join(names)}. The passwords are not kept in the chat.)"
+
+
+SKIPISH = re.compile(r"\b(skip|remove|chhod|chod|hata|hatao|ignore|leave it|report (it|a problem)|(it is|it's|ye|yeh) (an? )?(issue|problem|bug))\b", re.I)
+
+
+def answer_waiting(cid, text):
+    """While a run waits at a question, a typed "2", "skip it" or the words of a button answer it, the same as pressing the button. True when it did."""
+    s = S.state(cid)
+    if not (S.live(cid) and cid in S.WAITING and cid in S.CMDS):
+        return False
+    last = next((m for m in reversed(s["msgs"]) if m.get("who") == "atlas" and (m.get("buttons") or m.get("kind") == "form")), None)
+    if not last:
+        return False
+    t = text.strip().strip(".!").lower()
+    if last.get("kind") == "form" and last.get("name") == "answer":
+        if not SKIPISH.search(t):
+            return False
+        with S.LOCK:
+            last.update(kind="text", text="(you answered: skip it)", fields=[], buttons=[])
+        S.CMDS[cid].put({"cmd": "answer", "value": "", "opener": ""})
+        S.say(cid, "Skipped. I note it as a problem in this test, and the run goes on.", "text")
+        return True
+    opts = [b for b in last.get("buttons") or [] if re.fullmatch(r"opt_\d+", str(b.get("action", "")))]
+    num = re.fullmatch(r"(?:option|choice|no\.?)?\s*(\d)", t)
+    pick = opts[int(num.group(1)) - 1] if num and 1 <= int(num.group(1)) <= len(opts) else \
+        next((b for b in opts if b["label"].strip().lower() == t), None) or (next((b for b in opts if b["label"].lower().startswith("skip")), None) if SKIPISH.search(t) else None)
+    if not pick:
+        return False
+    S.say(cid, f"(you chose: {pick['label']})", "text")
+    S.CMDS[cid].put({"cmd": pick["action"]})
+    return True
+
+
+def teach_names(cid, values):
+    """The names the tester typed in the card shown after a run: kept for the next runs (the same place as a name taught during a test)."""
+    s = S.state(cid)
+    form = next((m for m in reversed(s["msgs"]) if m.get("kind") == "form" and m.get("name") == "teach_names"), None)
+    if not form:
+        return
+    learned, got, ids = S.load_json(S.API.cdir(cid) / "learned.json", {}), [], []
+    for i, u in enumerate(form.get("unfound") or []):
+        v = str(values.get(f"n{i}") or "").strip()
+        if v:
+            learned[u["label"]] = v
+            got.append(f"“{u['label']}” is “{v}”")
+            if u.get("item"):
+                ids.append(u["item"])
+    with S.LOCK:
+        form.update(kind="text", text="(names after the run: " + ("; ".join(got) if got else "none given") + ")", fields=[], buttons=[])
+    if got:
+        S.save_json(S.API.cdir(cid) / "learned.json", learned)
+        S.audit(cid, "learned_name", "; ".join(got), "tester")
+    S.save(cid)
+    if got:
+        S.say(cid, f"Thanks. I use {'this name' if len(got) == 1 else 'these names'} from now on.", "text",
+              buttons=[S.btn(f"Run {'this test' if len(set(ids)) == 1 else 'these tests'} again", "run_items", "pri", ids=list(dict.fromkeys(ids)))] if ids else [])
+    else:
+        S.say(cid, "Fine, nothing changed. Those tests stay marked as test problems.", "text")
+
+
 def status_now(cid):
     """The truth about what Atlas is doing this moment, from the run itself (never from a guess): which test, how far, how long, what it is waiting for, what just finished."""
     s = S.state(cid)
@@ -380,6 +487,8 @@ def handle(cid, ev, quiet=False):
                         m.update(kind="text", text=f"(login for “{vals.get('role', '')}”: given, the password is not kept in the chat)", fields=[], buttons=[])
             S.save(cid)
             S.CMDS[cid].put({"cmd": "role_login", "values": vals})
+        elif ev.get("name") == "teach_names":
+            teach_names(cid, ev.get("values") or {})
         elif ev.get("name") == "explore":
             explorer_ext.submit(cid, ev.get("values") or {})
         elif ev.get("name") == "answer" and S.live(cid):
@@ -423,8 +532,17 @@ def handle(cid, ev, quiet=False):
         text = (ev.get("text") or "").strip()
         if not text:
             return {"id": cid}
+        found = logins_in_text(text)
+        if found:                                                        # never keep a password in the chat: save the logins, show a line without them
+            line = take_logins(cid, found)
+            if not quiet:
+                S.say(cid, line, "text", who="user")
+            S.say(cid, "Saved in the Credentials tab. I use them for the role and access checks." + (" The run goes on with the first one." if "used by the run now" in line else ""), "text")
+            return {"id": cid}
         if not quiet:
             S.say(cid, text, "text", who="user")
+        if answer_waiting(cid, text):
+            return {"id": cid}
         if s.get("waiting_file") and S.live(cid) and cid in S.CMDS and not S.talk_live(cid, text):        # a typed answer while Atlas waits for a file
             if re.search(r"wrong|galat|again|dobara|provide|upload|myself|khud|change|different|another|instead|not (this|that)", text, re.I):
                 S.CMDS[cid].put({"cmd": "again", "text": text})

@@ -243,7 +243,7 @@ def _bug_lines(res):
 
 def _announce(cid, item, i, n):
     """Say what is about to be tested: the feature, why, and what will be done."""
-    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "wffault": "Workflow broken-file check", "explore": "Explorer agent", "pagecheck": "Page quality", "sitecheck": "Site health", "authcheck": "Login security", "signupcheck": "Sign-up", "loadcheck": "Load", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", **S.secext.LABELS, "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow", **studio_ext.LABELS}[item["type"]]
+    kind = {"api": "API checks", "apiwrite": "API create/update", "apidoc": "Documented API", "golden": "AI answers", "aisec": "AI security", "aiqual": "AI quality", "wffault": "Workflow broken-file check", "explore": "Explorer agent", "pagecheck": "Page quality", "sitecheck": "Site health", "controls": "Buttons and links", "authcheck": "Login security", "signupcheck": "Sign-up", "loadcheck": "Load", "rolecheck": "Role comparison", "crossbrowser": "Cross-browser", "visual": "Visual comparison", **S.secext.LABELS, "flow": "Screen / flow", "agent": "Agent", "workflow": "Staged workflow", **studio_ext.LABELS}[item["type"]]
     lines = []
     if item.get("area"):
         lines.append(f"Area: {item['area']}")
@@ -467,7 +467,7 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
             except Exception as exc:                                         # noqa: BLE001
                 S.log_problem(cid, "remembering the test data this test created", exc)
                 pass
-            if item["type"] in ("pagecheck", "sitecheck", "crossbrowser", "visual", "authcheck", "signupcheck", "loadcheck", *S.secext.TYPES) and res.get("cards") and res["status"] != "failed":
+            if item["type"] in ("pagecheck", "sitecheck", "controls", "crossbrowser", "visual", "authcheck", "signupcheck", "loadcheck", *S.secext.TYPES) and res.get("cards") and res["status"] != "failed":
                 try:
                     got = S.record_api_bugs(cid, item, res["cards"], rid, c["url"])
                     res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
@@ -571,5 +571,11 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
         s0["redo_ids"] = redo
     buttons = ([S.btn(f"Fix and re-run the {len(redo)} that did not run cleanly", "redo_unclean", "pri")] if redo else []) + [S.btn("Test everything again", "run"), S.btn("Is anything new on the site?", "check_changes")]
     S.say(cid, "Stopped." if stopped else "Finished.", "card", title="Result", lines=lines, buttons=buttons)
+    unfound = (run.get("unfound") or [])[:8]
+    if unfound:                                                              # asked once, after the run, never in the middle of it
+        S.say(cid, f"{len(unfound)} button{'s' if len(unfound) != 1 else ''} or field{'s' if len(unfound) != 1 else ''} could not be found during the run. If the site calls one of them something else, "
+                   "type its real name (only the words you see on it). Leave a box empty when the thing is really missing, or when the test was wrong about it.", "form", name="teach_names",
+              fields=[{"name": f"n{i}", "label": f"“{u['label']}” (test {u['item']})" if u.get("item") else f"“{u['label']}”", "placeholder": "Real name on the page (optional)"} for i, u in enumerate(unfound)],
+              submit="Use these names", unfound=unfound)
     S.save(cid)
     return {"ok": ok, "failed": bad, "run": rid}

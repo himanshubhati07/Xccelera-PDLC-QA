@@ -48,8 +48,8 @@ def test_own_case_execution_edit_and_approval(tmp_path):
     assert studio.manual_view(cid)["summary"]["approved"] == 2
     csv_text = studio.export_csv(cid)
     head = csv_text.lstrip("\ufeff").split("\n")[0]
-    assert head.startswith("Test Case ID,Module,Test Scenario,Test Type,Category,Priority,Preconditions,Test Data,Test Steps,Expected Result,Actual Result,Status,Executed By")
-    assert "Passed" in csv_text and "Approved" in csv_text and "approved" not in head.lower()
+    assert head.strip() == "ID,Module / Screen,Use case / Title,Steps,Expected result,Priority,Status,Actual result,Defect ID,Executed on"
+    assert ",Pass," in csv_text and "Passed" not in head
 
 
 def test_unapproved_flow_cases_are_skipped_when_approval_is_required(tmp_path):

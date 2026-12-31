@@ -6,9 +6,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import authcheck, bugbank, bugbank_site as site, compliance, revokecheck, seccheck, sitecheck, testgen   # noqa: E402,E401
-import pagecheck   # noqa: E402
+import controls, pagecheck   # noqa: E402,E401
 
-CODES = {"api": set(testgen.CHECKS), "site": set(sitecheck.CAUSES), "page": set(pagecheck.CAUSES), "security": set(seccheck.CAUSES),
+CODES = {"controls": set(controls.CAUSES), "api": set(testgen.CHECKS), "site": set(sitecheck.CAUSES), "page": set(pagecheck.CAUSES), "security": set(seccheck.CAUSES),
          "login": set(authcheck.CAUSES), "revoke": set(revokecheck.CAUSES), "privacy": set(compliance.CAUSES)}
 
 

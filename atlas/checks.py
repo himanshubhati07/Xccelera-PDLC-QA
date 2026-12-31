@@ -16,6 +16,7 @@ import crossbrowser
 import pagecheck
 import rolecheck
 import authcheck
+import controls
 import signupcheck
 import loadcheck
 import sitecheck
@@ -365,6 +366,17 @@ def _hooks(cid):
         return S.need_secret(cid, label)
 
     def ask_target(label, field):
+        """Never stops a run: the name is listed, and one card at the end of the run asks for all of them at once (the test is judged without it)."""
+        run = S.state(cid)["run"]
+        if run.get("state") in ("running", "paused"):
+            ids, idx = (S.CTL.get(cid) or {}).get("ids") or [], run.get("idx", 0)
+            un = run.setdefault("unfound", [])
+            if not any(u["label"] == label for u in un):
+                un.append({"label": label, "field": bool(field), "item": ids[idx] if idx < len(ids) else ""})
+            return None
+        return ask_target_now(label, field)
+
+    def ask_target_now(label, field):
         what = "field" if field else "button or link"
         k = S.choose(cid, f"I cannot find the {what} “{label}” on this page.",
                    ["Tell me what it is called", "Skip it and report a problem"], title=f"I cannot find “{label}”",
@@ -515,6 +527,24 @@ def _exec_sitecheck(cid, item, ctx, progress):
     if rows and not opened:
         out["status"], out["summary"] = "failed", "no page could be opened: " + rows[0].get("error", "")
         out["transient"] = True
+    return out
+
+
+CONTROLS_FILE = "controls.json"
+
+
+def _exec_controls(cid, item, ctx, progress):
+    """Buttons, links and menus: each one pressed, and what it should do checked. The list of controls is kept, so the test cases show one row per control."""
+    studio_ext.stay_signed_in(cid, ctx, progress, now=True)
+    journeys = [" ".join(str(x.get("target") or "") for x in i.get("steps", [])) for i in S.state(cid)["suite"] if i.get("type") == "flow"]
+    cards, rows = controls.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], journeys, progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
+    S.save_json(S.API.cdir(cid) / CONTROLS_FILE, [{k: r[k] for k in ("id", "page", "name", "kind", "expected")} for r in rows])
+    n = {st: sum(r["status"] == st for r in rows) for st in ("passed", "failed", "skipped")}
+    out = {"status": "passed" if rows else "failed", "cards": cards[:60], "transient": not rows,
+           "case_status": {r["id"]: {"status": r["status"], "said": r["said"], "endpoint": f"{r['page']} › {r['name']}"} for r in rows},
+           "proof_lines": [f"{r['page']} › “{r['name']}”: {r['said']}" for r in rows if r["status"] != "skipped"][:40],
+           "summary": (f"{len(rows)} buttons, links and menus: {n['passed']} did what they should, {n['failed']} did not, {n['skipped']} not pressed"
+                       + (f"; {len(cards)} problem(s) logged as bugs with a picture (the run goes on)" if cards else "")) if rows else "no page could be opened to press its controls"}
     return out
 
 
@@ -922,7 +952,8 @@ def _exec_flow(cid, item, ctx, progress):
     left = any(x["status"] == "passed" and x["do"] == "click" and studio_ext.SIGN_OUT.search(str(x.get("target") or "")) for x in r["steps"])      # the test signed out on purpose: that is what it checks
     if (left or not r["ok"]) and studio_ext.stay_signed_in(cid, ctx, progress, now=True) and not left and not r["ok"]:
         # The site signed the test user out: what the test saw was a login page, so it says nothing about the product. Once more, signed in (never when the first try may have saved something).
-        if not item.get("writes") and not ctx.get("signed_out_twice"):
+        pressed = any(x["status"] == "passed" and x["do"] in ("click", "press", "upload") for x in r["steps"])
+        if (not item.get("writes") or not pressed) and not ctx.get("signed_out_twice"):       # nothing can have been saved yet
             ctx["signed_out_twice"] = True
             try:
                 return S._exec_flow(cid, item, ctx, progress)

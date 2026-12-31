@@ -145,7 +145,7 @@
     const w = working();
     if (w) html += `<div class="grow bot"><div class="gav">✦</div><div class="gbody"><div class="gtyping"><i></i><i></i><i></i></div> <span class="gwork">${esc(w)}…</span></div></div>`;
     box.innerHTML = `<div class="gcol">${html}</div>`;
-    box.querySelectorAll("[data-f]").forEach(i => { if (keep[i.dataset.f] !== undefined && keep[i.dataset.f] !== "") { if (i.type === "checkbox") i.checked = true; else i.value = keep[i.dataset.f]; } });
+    box.querySelectorAll("[data-f]").forEach(i => { const k = keep[i.dataset.f]; if (k === undefined) return; if (i.type === "checkbox") i.checked = k === "1"; else if (k !== "") i.value = k; });
     if (near || S.stick) { box.scrollTop = box.scrollHeight; S.stick = false; }
     $("#jump").style.display = "none";
     drawChips();

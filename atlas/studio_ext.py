@@ -93,7 +93,7 @@ def signed_out(ctx):
     for _ in range(14):                                                    # a page draws itself in steps, and some show the menu with "Log out" first and only then the login form: a form decides at once, a menu only when it stays alone
         page.wait_for_timeout(300)
         try:
-            if discover.is_login_page(page) or page.locator('input[type="password"]:visible').count() == 1:
+            if discover.is_login_page(page) or page.locator('input[type="password"]:visible').count() >= 1:      # the page after the login has no password box; a sign-up page has two
                 return True
             calm += 1 if not was["out"] or page.evaluate(SIGN_OUT_JS) else 0
         except Exception:                                                  # noqa: BLE001  the page is changing right now

@@ -507,7 +507,7 @@ def record_api_bugs(cid, item, cards, run_id, base):
                  "Compare the reply with the expected result"]
         b = S._record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, x.get("steps") or steps, x.get("expected") or S.EXPECTED.get(x["key"]) or "A clean, correct answer without internal details",
                     (x.get("actual") or f"HTTP {dev.get('http')}: {dev.get('detail')}") + (f" ({x['seen']})" if x.get("seen") else ""), "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
-                    None, x["owner"], x.get("confidence", ""))
+                    x.get("shot") or None, x["owner"], x.get("confidence", ""))
         if page_q:
             bug, _new = b
             pages = bug.setdefault("evidence", {}).setdefault("pages", [])
