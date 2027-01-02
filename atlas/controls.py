@@ -278,8 +278,12 @@ def judge(kind, c, seen, path, expect_path=None):
         target = _path(c["href"])
         if _path(a["url"]) == target and (seen["nav"] is None or seen["nav"] < 400):
             return "passed", f"it opened {target}" + (f" (the title is “{a['h1']}”)" if a["h1"] else ""), None
+        if seen["nav"] in (401, 403):                               # "not for you" is the product refusing on purpose, never a broken link
+            return "skipped", f"it leads to {target}, which this login may not open (HTTP {seen['nav']}). That is a refusal, not a broken link; the role and access checks cover who may open it", None
         if _path(a["url"]) == target:
             return "failed", f"it opened {target}, but the page answered HTTP {seen['nav']}", "k_wrongpage"
+        if moved and re.search(r"/(log-?in|sign-?in|unauthori[sz]ed|forbidden|access-denied|403)\b", _path(a["url"]), re.I) and not re.search(r"log-?in|sign-?in", target, re.I):
+            return "skipped", f"it points to {target} and the site sent this login to {_path(a['url'])} instead: it may not be allowed to open it, so this is not reported as a bug", None
         if moved:
             return "failed", f"it points to {target} but opened {_path(a['url'])}", "k_wrongpage"
         return "failed", f"it points to {target}, but nothing happened when it was pressed", "k_dead"

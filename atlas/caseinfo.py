@@ -8,6 +8,7 @@
 import hashlib
 import re
 
+import checked
 from core import load_json, norm_path
 
 PATH = re.compile(r"(?<![\w.])/[A-Za-z0-9_\-./{}]*")
@@ -214,7 +215,7 @@ SUBCHECKS = {
         ("The sign-in and forgot-password do not reveal who has an account", ("a_enum", "r_enum"), "Security", ["Give a wrong password for a made-up address and for the real one", "Ask forgot-password for a made-up address"], "The same message either way"),
         ("Many wrong passwords are slowed down or blocked", ("a_nolimit",), "Security", ["Give wrong passwords for a made-up address several times in a row"], "Guessing is slowed down or blocked"),
         ("Forgot-password does not crash", ("r_crash",), "Security", ["Ask forgot-password for an address that has no account"], "No server error"),
-        ("Wrong second-step codes are refused and limited", ("o_open", "o_crash", "o_nolimit"), "Security", ["Give an empty, a short, a non-numeric and up to 3 different wrong codes"], "Every wrong code is refused, nothing crashes, guessing is limited"),
+        ("Wrong second-step codes are refused and limited", ("o_open", "o_crash", "o_nolimit"), "Security", ["Give up to 3 different wrong six-digit codes"], "Every wrong code is refused, nothing crashes, guessing is limited"),
     ],
     "signupcheck": [
         ("A weak password is refused", ("u_weak",), "Negative", ["Open the sign-up", "Sign up with the password “123”"], "Refused"),
@@ -276,8 +277,17 @@ def sub_status(row, auto, bugs):
     mine = [b for b in bugs if row.get("item") in (b.get("affected") or []) and code_of(b.get("key")) in row["codes"] and auto.get("run") in (b.get("runs") or [])]
     if mine:
         return "Failed", "; ".join(str(b.get("title") or "")[:120] for b in mine[:3]), [b["id"] for b in mine]
-    if auto["status"] == "passed":
+    if auto["status"] in ("passed", "unproven"):            # which says only that the check ran: each part needs its own proof
+        if auto.get("checked") is None:
+            return "Not known", "this result is from an older run that did not record what it checked: run it again", []
+        states = [checked.state([auto["checked"]], c) for c in row["codes"]]
+        if "found" in states:
+            return "Failed", "the check found a problem here that is not in the bug list", []
+        if None in states or "not" in states:
+            return "Skipped", "not checked, or only partly. " + str(auto.get("summary") or "")[:200], []
+        if "ok" not in states:
+            return "Skipped", "there is nothing of this kind on the site to check", []
         return "Passed", "nothing wrong found for this part", []
     if auto["status"] == "failed":
         return "Failed", auto.get("summary", ""), []                # the check failed and no finding names a part: it is not known which part, so none is called passed
-    return auto["status"].replace("_", " ").capitalize(), auto.get("summary", ""), []
+    return checked.label(auto["status"]).capitalize(), auto.get("summary", ""), []

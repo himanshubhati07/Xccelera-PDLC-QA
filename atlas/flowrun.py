@@ -18,8 +18,10 @@ Every 5xx answer from the site's own API while a scenario runs is reported too, 
 import difflib
 import re
 import time
+from collections import Counter
 from urllib.parse import urlparse
 
+import readguard
 from core import NeedsTester, api_path, go, is_site_api, place_of
 
 DESTRUCTIVE = re.compile(r"delete|remove|discard|pay\b|purchase|buy\b|send\b|publish|archive|cancel subscription|transfer|invite", re.I)   # never pressed
@@ -182,7 +184,7 @@ INVALID_JS = r"""() => {
   });
   const items = [...bad].map((e, i) => { e.setAttribute('data-atlas-bad', i);
     const lab = [...(e.labels || [])].map(l => l.innerText).join(' ') || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.id || 'field';
-    return {i, label: lab.replace(/\s+/g, ' ').trim().slice(0, 50), tag: e.tagName.toLowerCase(), type: e.type || '', empty: !e.value}; });
+    return {i, label: lab.replace(/\s+/g, ' ').trim().slice(0, 50).replace(/[\uD800-\uDBFF]$/, ''), tag: e.tagName.toLowerCase(), type: e.type || '', empty: !e.value}; });
   return {items, atLeast: /at least one|choose one|select one/i.test(d.innerText)};
 }"""
 
@@ -324,12 +326,12 @@ OPENER_JS = """() => [...document.querySelectorAll('button,a,[role=button],[role
   const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && e.getAttribute('aria-expanded') !== 'true'
   && (e.tagName !== 'A' || e.getAttribute('role') === 'button' || !e.getAttribute('href') || e.getAttribute('href').startsWith('#') || e.getAttribute('href').startsWith('javascript'))
   && !(e.tagName === 'BUTTON' && e.form && (e.getAttribute('type') || 'submit').toLowerCase() === 'submit' && !e.hasAttribute('aria-expanded') && !e.hasAttribute('aria-haspopup')); })
-  .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 40)).filter(Boolean)"""
+  .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 40).replace(/[\\uD800-\\uDBFF]$/, '')).filter(Boolean)"""
 
 
 PANEL_JS = """() => [...document.querySelectorAll('[role=tab], [role=dialog] button, dialog button, aside button, [role=dialog] [role=button], aside [role=button]')].filter(e => {
   const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && e.getAttribute('aria-selected') !== 'true' && !e.querySelector('input'); })
-  .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 30)).filter(Boolean)"""
+  .map(e => ((e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ')).slice(0, 30).replace(/[\\uD800-\\uDBFF]$/, '')).filter(Boolean)"""
 PANEL_SKIP = re.compile(r"^\W*(close|clear|reset|apply|done|cancel|ok|show \d+|view \d+|x|×)(\W.*)?$", re.I)
 
 
@@ -543,7 +545,63 @@ def _busy(page):
         return False
 
 
+NOT_JUDGED = "not judged"          # a step Atlas could not decide: the test is then neither passed nor a bug
 NOT_A_FORM_TEXT = "the button did not open a form (no boxes to fill in), so there is nothing to send empty: this check does not apply here"
+
+
+def _crash_words(page):
+    """(how often each crash message stands on the page, the page's text). "Something went wrong? Contact us" asks a question, it is no crash."""
+    try:
+        body = page.inner_text("body")
+    except Exception:                                                  # noqa: BLE001
+        return Counter(), ""
+    return Counter(m.group(0).lower() for m in CRASH_TEXT.finditer(body) if not body[m.end():].lstrip(" \t").startswith("?")), body
+
+
+def _is_blank(page, body):
+    """Nothing to read and nothing to use: a short page is not a blank one."""
+    if body.strip():
+        return False
+    try:
+        return not page.locator("input:visible,textarea:visible,select:visible,button:visible,a[href]:visible,img:visible,svg:visible,canvas:visible,video:visible,iframe:visible").count()
+    except Exception:                                                  # noqa: BLE001
+        return True
+
+
+# Where a field may be checked only when something is sent: inside a form or dialog, or on a page with a button that saves or sends.
+LATER_JS = """e => !!e.closest('form,[role=dialog],[role=alertdialog],dialog,[aria-modal=true]') || [...document.querySelectorAll('button,[role=button],input[type=submit]')]
+  .some(b => b.getClientRects().length && /save|submit|send|apply|create|add|continue|next|sign\\s?up|register|subscribe|update|confirm/i.test(b.innerText || b.value || ''))"""
+
+
+def _refusal(page, loc, how, tgt, hooks):
+    """A field that was to refuse its value, with no invalid mark on it: (status, detail). Only a value that was kept, with no message, and with its
+    chance to be checked, was accepted."""
+    typed = (hooks.get("typed") or {}).get(str(tgt))
+    try:
+        got, kind, low, high = loc.evaluate("e => [e.value, e.type || '', e.min || '', e.max || '']")
+    except Exception:                                                  # noqa: BLE001
+        got, kind, low, high = None, "", "", ""
+    if typed is not None and isinstance(got, str) and got != typed:          # the field corrected what was typed
+        if kind == "number":
+            try:
+                if got == "" or (not low or float(got) >= float(low)) and (not high or float(got) <= float(high)):
+                    return "passed", f"the field does not keep this value (it now holds “{got}”)"
+            except ValueError:
+                pass
+        elif typed == "":
+            return "passed", "the field does not stay empty"
+        else:
+            return "skipped", f"{NOT_JUDGED}: the field changed what was typed (it now holds “{got[:40]}”), so it is not known if it accepts the value"
+    shown = visible_error(page)
+    if shown and shown != hooks.get("error_before"):
+        return "passed", f"the page shows a message: “{shown}”"
+    try:
+        later = not hooks.get("sent") and loc.evaluate(LATER_JS)
+    except Exception:                                                  # noqa: BLE001
+        later = False
+    if later:
+        return "skipped", f"{NOT_JUDGED}: this field may be checked only when the form is sent, and this test does not send it"
+    return "failed", f"{how} accepted this value without complaint"
 
 
 def do_step(page, base, st, wait_ms=8000, hooks=None):
@@ -553,7 +611,10 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         return "skipped", "this check had no text to look for (the AI left it empty), so I did not run it"
     if do in ("click", "expect_visible") and not tgt:
         tgt = val                                  # the AI sometimes puts the label in "value"
+    hooks = {} if hooks is None else hooks
     if do == "goto":
+        hooks.pop("crash_before", None)
+        hooks["typed"] = {}
         path = str(val or "/")
         go(page, path if path.startswith("http") else base.rstrip("/") + (path if path.startswith("/") else "/" + path), wait_until="domcontentloaded")
         try:
@@ -581,6 +642,8 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         if not loc:
             return "failed", f"could not find {how}"
         who = ""
+        if (hooks or {}).get("guard") and not hooks.get("allow_signout") and signs_out(loc, label):
+            return "skipped", _signout_note(f"'{tgt}'")
         if GATE.search(label):
             ans = (hooks or {}).get("gate", lambda _l: "skip")(label)
             if ans == "skip":
@@ -610,6 +673,9 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         except Exception:                                              # noqa: BLE001
             pass
         was = page.url
+        hooks["sent"] = True
+        if (hooks or {}).get("guard"):
+            hooks["guard"].followed(loc)
         try:
             loc.click(timeout=6000)
         except Exception:                                              # noqa: BLE001  a slow page: the click worked and the next page was still coming when the time was up
@@ -636,15 +702,17 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
             return "failed", f"could not find {how}"
+        if "crash_before" not in hooks:                              # what stood there before anything was typed is not caused by typing
+            hooks["crash_before"] = _crash_words(page)[0]
+        hooks["error_before"], hooks["sent"] = visible_error(page), False
         try:
-            return "passed", fill_smart(page, loc, str(val or ""), how)
+            done = fill_smart(page, loc, str(val or ""), how)
+            hooks.setdefault("typed", {})[str(tgt)] = str(val or "")
+            return "passed", done
         except Exception:                                              # noqa: BLE001
-            try:
-                crash = CRASH_TEXT.search(page.inner_text("body"))
-            except Exception:                                          # noqa: BLE001
-                crash = None
+            crash = list(_crash_words(page)[0] - hooks["crash_before"])
             if crash:                                                  # the page broke while the value was typed: that is the finding, not a test fault
-                return "failed", f"the page broke while this value was typed into {how}: “{crash.group(0)}”"
+                return "failed", f"the page broke while this value was typed into {how}: “{crash[0]}”"
             raise
     if do == "upload":
         if not (hooks or {}).get("allow_write"):
@@ -659,6 +727,8 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         page.wait_for_timeout(1500)
         return "passed", f"added a file to '{tgt}'"
     if do == "press":
+        if str(val or "Enter").lower().endswith("enter"):
+            hooks["sent"] = True
         page.keyboard.press(str(val or "Enter"))
         page.wait_for_timeout(700)
         return "passed", f"pressed {val}"
@@ -721,6 +791,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         except Exception:                                              # noqa: BLE001
             pass
         pick.click(timeout=6000)
+        hooks["sent"] = True
         page.wait_for_timeout(1200)
         return "passed", f"pressed '{label}' on the empty form"
     if do == "expect_refused":
@@ -744,15 +815,14 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             return "passed", "the form is still open and nothing was saved"
         return "failed", "the empty form was accepted: no field was marked invalid, no message appeared and the form closed"
     if do == "expect_healthy":
-        body = ""
-        try:
-            body = page.inner_text("body")
-        except Exception:                                              # noqa: BLE001
-            pass
-        crash = CRASH_TEXT.search(body)
-        if crash:
-            return "failed", f"the page shows a crash message after this input: “{crash.group(0)}”"
-        return ("passed", "the page still works after this input") if len(body.strip()) > 20 else ("failed", "the page went blank after this input")
+        said, body = _crash_words(page)
+        before = hooks.get("crash_before")
+        new = list(said - (before or Counter()))
+        if new:
+            return "failed", f"the page shows a crash message after this input: “{new[0]}”"
+        if said:
+            return "skipped", f"{NOT_JUDGED}: the page showed “{next(iter(said))}” already before anything was typed, so it is not known what the input did"
+        return ("failed", "the page went blank after this input") if _is_blank(page, body) else ("passed", "the page still works after this input")
     if do == "expect_invalid":
         loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
@@ -762,7 +832,7 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
             why = loc.evaluate("e => e.validationMessage || ''")
         except Exception as exc:                                       # noqa: BLE001
             return "failed", f"could not read the field: {str(exc).splitlines()[0][:80]}"
-        return ("passed", f"the field refuses it ({why or 'marked invalid'})") if bad else ("failed", f"{how} accepted this value without complaint")
+        return ("passed", f"the field refuses it ({why or 'marked invalid'})") if bad else _refusal(page, loc, how, tgt, hooks)
     if do == "expect_valid":
         loc, how = _find(page, tgt, hooks, field=True)
         if not loc:
@@ -770,14 +840,26 @@ def do_step(page, base, st, wait_ms=8000, hooks=None):
         try:
             bad = loc.evaluate("e => !!e.validity && !e.validity.valid || e.getAttribute('aria-invalid') === 'true'")
             why = loc.evaluate("e => e.validationMessage || ''")
-            kept = loc.evaluate("e => (e.value || '').length")
+            got, kind, odd = loc.evaluate("e => [e.value || '', e.type || '', !!e.validity && (e.validity.patternMismatch || e.validity.stepMismatch)]")
         except Exception as exc:                                       # noqa: BLE001
             return "failed", f"could not read the field: {str(exc).splitlines()[0][:80]}"
-        want = len(val or "")
+        want = str(val or "")
+        filler = len(want) > 0 and want == "x" * len(want)             # made-up text of a given length
+        if bad and (odd or filler and len(got) >= len(want)):
+            return "skipped", f"{NOT_JUDGED}: the field marks this made-up value as invalid ({why or 'its form'}); it may want another kind of value, so the limit is not shown to be the reason"
         if bad:
             return "failed", f"{how} refused a value that is exactly at the allowed limit ({why or 'marked invalid'})"
-        if want and kept < want:
-            return "failed", f"{how} cut the value short: it kept {kept} of {want} characters, although this length is allowed"
+        if want and got != want:
+            if kind == "number":
+                try:
+                    if float(got) == float(want):
+                        return "passed", "the value at the limit is accepted"
+                except ValueError:
+                    pass
+                return "failed", f"{how} did not keep the value at the limit: typed {want}, it holds “{got}”"
+            if got and want.startswith(got):
+                return "failed", f"{how} cut the value short: it kept {len(got)} of {len(want)} characters, although this length is allowed"
+            return "skipped", f"{NOT_JUDGED}: the field kept only some of the characters typed, so it is not known if this length is allowed"
         return "passed", "the value at the limit is accepted"
     if do == "expect_no_text":
         if seen_text(page, val).count():
@@ -804,6 +886,26 @@ OPENS = re.compile(r"^\+?\s*(new|add|create|upload|import|attach)\b", re.I)
 READ_ONLY = "(read-only)"
 
 
+SIGN_OUT_NAME = re.compile(r"^\W*(?:log[ -]?(?:out|off)|sign[ -]?out)\b", re.I)
+CONTROL_JS = """e => { const c = e.closest('a,button,input,summary,[role=button],[role=menuitem],[role=link]') || e; const a = c.closest('a[href]');
+  return {names: [c.getAttribute('aria-label'), c.getAttribute('title'), c.value, c.innerText], href: a ? a.href : ''}; }"""
+
+
+def signs_out(loc, label):
+    """Would pressing this end the session? Told by the name the test uses, the name the control has, and where its link goes."""
+    if SIGN_OUT_NAME.search(label):
+        return True
+    try:
+        c = loc.evaluate(CONTROL_JS)
+    except Exception:                                                  # noqa: BLE001
+        return False
+    return any(SIGN_OUT_NAME.search(str(n)) for n in c["names"] if n) or readguard.sign_out_address(c["href"])
+
+
+def _signout_note(what):
+    return f"{what} signs the test user out, and that needs your permission (Settings > Permissions > Sign-out check), so it was not done {READ_ONLY}"
+
+
 def open_only(page, loc, tgt, label, how):
     """Read-only mode and a button like "New tender": it usually only opens a form, which is safe to look at. It is pressed while the browser stops every request that could save
     something. A button inside a form, or one that tries to save at once, stays not done."""
@@ -821,23 +923,59 @@ def open_only(page, loc, tgt, label, how):
             return route.fallback()
         stopped.append(route.request.url)
         return route.abort()
-    page.route("**/*", only_reads)
+    page.context.route("**/*", only_reads)                             # a popup counts too
     try:
         loc.click(timeout=6000)
         page.wait_for_timeout(1200)
     finally:
-        page.unroute("**/*", only_reads)
+        page.context.unroute("**/*", only_reads)
     if stopped:
         return "skipped", f"'{tgt}' saves something at once, so the browser stopped it {READ_ONLY}"
     return "passed", f"clicked {how} (only to open it)"
 
 
+def _held_note(requests):
+    return f"Atlas stopped a request that could save something ({', '.join(dict.fromkeys(requests))[:160]}), so this is not judged {READ_ONLY}"
+
+
 def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
-    """Run the steps until one fails. Returns a result dict with the evidence a bug report needs; the browser page stays open for the caller."""
-    bad, net, console, allcalls = [], [], [], []
+    """Run the steps until one fails. Returns a result dict with the evidence a bug report needs.
+
+    A project that may not create test records runs behind the read-only guard (readguard.py): a request that could save something never
+    reaches the site, and a test with such a request is not judged (`held`). Its page is left when the steps are done; `last` keeps what it showed."""
+    hooks = {} if hooks is None else hooks
+    if hooks.get("allow_write") or getattr(page, "context", None) is None:          # (no context: not a browser page, so there is nothing to guard)
+        readguard.may_write(page)
+        return _run_steps(page, base, steps, progress, shot, hooks, None)
+    guard = readguard.guard_of(page.context)
+    guard.base, guard.page, guard.held, guard.dropped = base, page, [], []
+    guard.outs, guard.no_signout = [], not hooks.get("allow_signout")
+    before = list(page.context.pages)
+    hooks["guard"] = guard
+    try:
+        with guard:
+            try:
+                return _run_steps(page, base, steps, progress, shot, hooks, guard)
+            finally:
+                guard.settle()
+                guard.leave(page)                                      # still closed: what is saved on the way out is stopped
+                for p in [p for p in page.context.pages if p not in before]:
+                    try:
+                        p.close()
+                    except Exception:                                  # noqa: BLE001
+                        pass
+    finally:
+        hooks.pop("guard", None)
+        guard.page, guard.no_signout = None, False
+
+
+def _run_steps(page, base, steps, progress, shot, hooks, guard):
+    bad, net, console, allcalls, dead_docs = [], [], [], [], set()          # dead_docs: pages that answered an error when opened
 
     def on_resp(r):
         try:
+            if r.status >= 400 and r.request.resource_type == "document" and r.frame == page.main_frame:
+                dead_docs.add(api_path(r.url, base).split("?")[0].rstrip("/"))
             if is_site_api(r.url, base) and r.request.resource_type in ("fetch", "xhr"):
                 allcalls.append({"m": r.request.method, "p": api_path(r.url, base)[:120], "s": r.status})
                 if r.status >= 500:
@@ -868,7 +1006,6 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
     page.on("pageerror", on_pageerror)
     page.on("requestfailed", on_reqfail)
     out, ok, evidence, healed, frames, last_jpeg = [], True, {}, [], [], None
-    hooks = {} if hooks is None else hooks
     stopped = False
     for i, st in enumerate(steps):
         if hooks.get("should_stop") and hooks["should_stop"]():                     # the tester pressed Stop: do not run the remaining steps
@@ -882,12 +1019,30 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             at = place_of(page.url) if i else ""                                  # the page this step acts on (the coverage list counts per page)
         except Exception:                                                     # noqa: BLE001
             at = ""
+        n_held, n_outs = (len(guard.held), len(guard.outs)) if guard else (0, 0)
+        if guard and st.get("do") == "goto":
+            guard.leave(page)
+            guard.from_load = True
         try:
             status, detail = do_step(page, base, st, hooks=hooks)
+            if guard:
+                guard.settle(page)
+                if i == 0:
+                    guard.collect(page)
+                    guard.dropped.clear()                             # what an earlier test left behind is not part of this one
         except NeedsTester:
             raise                                                             # a helper browser hands the whole test back to the main browser
         except Exception as exc:                                              # noqa: BLE001
             status, detail = "failed", str(exc).split("\n")[0][:200]
+        if guard:
+            guard.settle()
+            if len(guard.outs) > n_outs:                                # its page would have signed us out: not asked for
+                status, detail = "skipped", _signout_note(f"the address {guard.outs[n_outs].split(' ', 1)[1]}")
+            elif len(guard.held) > n_held:
+                status, detail = "skipped", _held_note(guard.held[n_held:])
+            elif status == "failed" and guard.collect(page):               # a page was left and its save was stopped: what is missing now may be what it saved
+                guard.held.append(guard.dropped[0])
+                status, detail = "skipped", _held_note(guard.dropped[:1])
         if status in ("failed", "passed") and any(NOT_A_FORM_TEXT in x["detail"] for x in out):     # there was no form: what comes after says nothing about the product
             status, detail = "skipped", "not judged: there was no form to send"
         if status == "failed" and any(READ_ONLY in x["detail"] for x in out):         # it needed what a skipped step would have done: that says nothing about the product
@@ -920,9 +1075,23 @@ def run_flow(page, base, steps, progress=None, shot=None, hooks=None):
             page.remove_listener(ev, fn)
         except Exception:
             pass
+    last = None
+    if guard:
+        try:
+            last = {"url": page.url, "text": page.inner_text("body")[:3000]}
+        except Exception:                                              # noqa: BLE001
+            last = {"url": page.url, "text": ""}
+        n_held = len(guard.held)
+        guard.leave(page)                                              # what is saved on the way out (on blur, on unload) is stopped here
+        if len(guard.held) > n_held and out and out[-1]["status"] == "passed":
+            out[-1].update(status="skipped", detail=_held_note(guard.held[n_held:]))
     if ok and last_jpeg and "screenshot" not in evidence:
         evidence = {"screenshot": last_jpeg, "url": page.url}                   # the proof of a pass: how the page looked at the end
     evidence.update(console=console[:8], network=net[:10])
+    here = api_path(evidence.get("url") or "", base).split("?")[0].rstrip("/")
+    if here in dead_docs:
+        evidence["dead"] = here
     if not ok and "screenshot" not in evidence:
         evidence["screenshot"] = None
-    return {"ok": ok and not bad, "stopped": stopped, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-30:]}
+    return {"ok": ok and not bad, "stopped": stopped, "steps_ok": ok, "steps": out, "api_errors": bad[:6], "evidence": evidence, "healed": healed, "frames": frames[-30:],
+            "held": list(guard.held) + list(guard.outs) if guard else [], "last": last}

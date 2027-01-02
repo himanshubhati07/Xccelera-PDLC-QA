@@ -6,6 +6,7 @@ import json
 import re
 import threading
 import time
+import checked
 import covlist
 import explorer_ext, studio_ext
 import brain
@@ -13,8 +14,13 @@ import discover
 import docs as docs_mod
 
 import understand as understand_mod
+import activity
 import chatactions
+import chatagent
+import planner
 import studio as S
+
+JOB_FORMS = ("answer", "secret", "target", "role_login_run")        # the forms that answer a waiting job: only these can be a late or second click
 
 def _match_items(cid, text):
     """Suite item ids that the words in `text` point at (title, area, scenario words)."""
@@ -101,7 +107,7 @@ def _route(cid, text):
     S.say(cid, r.get("reply") or "Tell me what to test, or press a button.")
 
 
-def control(cid, what):
+def control(cid, what, msg=None):
     """pause / resume / stop / skip_next / skip_current from a button or from free text. Returns True when there was a run to control."""
     s, ctl = S.state(cid), S.CTL.get(cid)
     if not (S.live(cid) and ctl):
@@ -115,17 +121,20 @@ def control(cid, what):
         ctl["pause"] = False
         ctl["go"].set()
         if run.get("state") == "paused":
-            S.CMDS[cid].put({"cmd": "continue"})
+            S.answer(cid, {"cmd": "continue"}, msg)
     elif what == "stop":
         ctl["stop"], ctl["pause"] = True, False
         ctl["go"].set()
+        drop_queue(cid)
+        if hasattr(S.API, "job_stop") and run.get("state") == "running" and cid not in S.WAITING:
+            S.API.job_stop(cid)                                       # the test in progress is dropped at its next step, not waited out
         if run.get("state") == "paused" or cid in S.WAITING:                # waiting at a problem or at a question: Stop must end the wait
-            S.CMDS[cid].put({"cmd": "stop"})
+            S.answer(cid, {"cmd": "stop"})
         else:
-            S.say(cid, "Stopping after the test in progress. The report is saved.", "text")
+            S.say(cid, "Stopping now. The test in progress is dropped; the results so far are saved.", "text")
     elif what in ("skip_next", "skip_current"):
         if run.get("state") == "paused":                              # waiting at a problem: skipping means "go on"
-            S.CMDS[cid].put({"cmd": "skip"})
+            S.answer(cid, {"cmd": "skip"}, msg)
             return True
         idx = run.get("idx", 0) + (1 if run.get("state") == "running" else 0)    # running: the next test; paused by the user: the one it waits before
         if run.get("state") == "paused_by_user":
@@ -179,17 +188,48 @@ def retry_now(cid):
     """'retry' typed while a run waits at a problem: run that test again (same as the button)."""
     if S.live(cid) and S.state(cid)["run"].get("state") == "paused" and cid in S.CMDS:
         S.say(cid, "Running it again.", "text")
-        S.CMDS[cid].put({"cmd": "retry"})
+        S.answer(cid, {"cmd": "retry"})
         return True
     S.say(cid, "Nothing is waiting to be run again. Retry works when the run has stopped at a problem.", "text")
     return False
+
+
+QUEUED = {}                  # project id -> [(kind, fn, label)] asked for while something else was running: done right after it, never refused
+
+def queued(cid):
+    return [label for _k, _f, label in QUEUED.get(cid) or []]
+
+
+def drop_queue(cid):
+    """Stop means stop: what was waiting to start is dropped too, and said so."""
+    gone = QUEUED.pop(cid, None)
+    if gone:
+        S.say(cid, "I also dropped what was waiting to start: " + "; ".join(x[2] for x in gone) + ".", "text")
+
+
+def _run_queued(cid):
+    def wait():
+        for _ in range(3000):                                  # the job that just ended still counts as running for a moment
+            j = activity.job(cid)
+            if not (j and j.get("state") == "running"):
+                break
+            time.sleep(0.2)
+        todo = QUEUED.get(cid)
+        if todo and cid not in S.GONE:
+            kind, fn, label = todo.pop(0)
+            S.say(cid, f"Now starting what you asked next: {label}.", "text")
+            _start(cid, kind, fn, label, echo=False)
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def stop_work(cid):
     """Stop a job that is not a test run (building, updating, exploring). True when there was one to stop."""
     if S.live(cid) and S.CTL.get(cid):
         return False
-    if S.API.job_stop(cid):
+    drop_queue(cid)
+    if hasattr(S.API, "job_stop") and S.API.job_stop(cid):
+        if cid in S.WAITING and cid in S.CMDS:                          # a job that waits for an answer wakes up and ends
+            S.answer(cid, {"cmd": "stop"})
         S.audit(cid, "job_stop", "", "tester")
         S.say(cid, "Stopping. I will stop at the next step, so it can take a few seconds.", "text")
         return True
@@ -199,7 +239,7 @@ def stop_work(cid):
 def talk_live(cid, text):
     """Handle a sentence that is about the run that is happening right now. True if it was handled."""
     if not (S.live(cid) and S.CTL.get(cid)):
-        return bool(re.search(r"\b(stop|cancel|abort|band karo|bas karo)\b", text, re.I)) and S.stop_work(cid)
+        return bool(S.STOP_RX.match(text)) and S.stop_work(cid)
     for rx, fn in S.LIVE_TALK:
         if rx.search(text):
             fn(cid)
@@ -319,25 +359,34 @@ def status_now(cid):
     s = S.state(cid)
     run, op = s.get("run") or {}, s.get("op")
     st = run.get("state")
+    kinds = {i["id"]: i.get("type") for i in s["suite"]}
+    now = activity.activity(cid)
     if st not in ("running", "paused", "paused_by_user"):
+        if now["state"] not in ("idle", "thinking"):
+            return activity.sentence(cid)                                 # building, exploring, waiting for an answer, stopping: never "nothing is running"
         last = (run.get("results") or [])[-1:] or []
-        return "Nothing is running right now." + (f" The last test I ran was “{last[0]['title']}”: {last[0]['status']}." if last else "") + " Say what you want me to do, or press a button below."
+        return "Nothing is running right now." + (f" The last test I ran was “{last[0]['title']}”: {checked.label(checked.judged(last[0], kinds.get(last[0].get('item')))['status'])}." if last else "") + " Say what you want me to do, or press a button below."
     ids = (S.CTL.get(cid) or {}).get("ids") or []
     idx, total = run.get("idx", 0), run.get("total", 0)
     title = next((i["title"] for i in s["suite"] if idx < len(ids) and i["id"] == ids[idx]), "")
-    done = run.get("results") or []
+    done = checked.judged_run(run, kinds)["results"]
     ok = sum(1 for x in done if x["status"] == "passed")
     bad = sum(1 for x in done if x["status"] == "failed")
+    hollow = sum(1 for x in done if x["status"] == "unproven")
     el = time.time() - (run.get("started") or time.time())
     out = [f"A run is going: test {min(idx + 1, total)} of {total}" + (f", “{title}”" if title else "") + f". It has been running for {int(el // 60)} min {int(el % 60)} s."]
     if op and op.get("ended") is None and op.get("detail"):
         out.append("Right now: " + op["detail"] + ".")
+    if now["state"] == "stopping":
+        out.append("Stop was pressed: I am finishing the current step.")
+    elif now["state"] == "waiting" and st == "running":
+        out.append("It is waiting for your answer: " + ((now["question"] or {}).get("title") or "see the card above")[:200] + " You can type the answer here, or say skip or stop.")
     if st == "paused":
         out.append("It is waiting for YOU in the chat: a test found a problem and needs a decision (Continue, Run again, Skip or Stop).")
     elif st == "paused_by_user":
         out.append("You paused it. Say “resume” to carry on.")
     if done:
-        out.append(f"So far: {ok} passed, {bad} failed, {len(done) - ok - bad} skipped or other. Last finished: “{done[-1]['title']}” ({done[-1]['status']}).")
+        out.append(f"So far: {ok} passed, {bad} failed, " + (f"{hollow} not proven, " if hollow else "") + f"{len(done) - ok - bad - hollow} skipped or other. Last finished: “{done[-1]['title']}” ({checked.label(done[-1]['status'])}).")
     if idx > 0 and el > 60:
         out.append(f"At this speed about {int(el / max(idx, 1) * max(total - idx - 1, 0) // 60)} more minutes are needed.")
     return " ".join(out)
@@ -347,7 +396,7 @@ def _run_summary(cid):
     """The last run in full: its name, every count, and which tests (with the reason) did not simply pass. The Result card counts “skipped or test problems” together."""
     s = S.state(cid)
     run = s["run"] if s["run"].get("results") else ((S._runs_old_to_new(cid) or [{}])[-1])
-    res = run.get("results") or []
+    res = checked.judged_run(run, {i["id"]: i.get("type") for i in s["suite"]})["results"]
     if not res:
         return "THE LAST RUN: none yet."
     by = {}
@@ -359,7 +408,7 @@ def _run_summary(cid):
     if other:
         head += f". The Result card shown to the tester called {other} of them “skipped or test problems” (skipped + test problems together)."
     lines = [head]
-    for k in ("failed", "test_problem", "skipped", "needs_review", "unstable", "waiting"):
+    for k in ("failed", "test_problem", "skipped", "unproven", "needs_review", "unstable", "waiting"):
         for r in by.get(k, [])[:14]:
             lines.append(f"- {r.get('item') or r.get('id', '?')} [{S.STATUS_WORDS.get(k, k)}] {r.get('title', '')[:70]}: {(r.get('summary') or '')[:160]}")
     return "\n".join(lines)
@@ -410,22 +459,15 @@ def _chat_context(cid):
     return ("\n".join(parts) + "\nIf the answer is in the context above, answer it directly and say which test step or document line it comes from. Do not say you lack information that is above.\n") if parts else ""
 
 
-def _route_scoped(cid, text):
-    """Answer a typed message. The AI needs a few seconds, so say so while it works (otherwise the screen looks dead)."""
-    show = not S.live(cid) and not (S.state(cid).get("op") and not S.state(cid)["op"].get("ended"))
-    if show:
-        S.op_start(cid, "Reading your message", detail="Thinking about what you wrote (the AI usually answers in 5 to 20 seconds)")
-    try:
-        with brain.project(cid):
-            S._route(cid, text)
-    finally:
-        if show:
-            S.op_end(cid, True)
-
-
 def _start(cid, kind, fn, label, echo=True):
     if echo:
         S.say(cid, label, "text", who="user")
+    j = activity.job(cid)
+    if j and j.get("state") == "running":
+        if label not in queued(cid):
+            QUEUED.setdefault(cid, []).append((kind, fn, label))
+        S.say(cid, f"I am still busy with something else. “{label}” starts right after it. Say “stop” to drop both.", "text")
+        return
     def guarded(progress):
         host = discover.host_of((S.API.conn(cid) or {}).get("url", "")) if S.API.conn(cid) else ""
         if host:
@@ -435,6 +477,8 @@ def _start(cid, kind, fn, label, echo=True):
             with brain.project(cid):
                 out = fn(progress)
             S.op_end(cid, True)
+            if QUEUED.get(cid):
+                _run_queued(cid)
             return out
         except S.JobStopped:
             S.op_end(cid, False, "Stopped by you")
@@ -458,6 +502,8 @@ def _start(cid, kind, fn, label, echo=True):
                 S.say(cid, "Something stopped the work.", "card", title="I could not finish", lines=[msg],
                     buttons=[S.btn("Try again", "run" if st["suite"] else "build", "pri")])
             S.save(cid)
+            if QUEUED.get(cid):
+                _run_queued(cid)
             raise
     _, err = S.API.start_job(cid, "studio", guarded)
     if err:
@@ -469,12 +515,21 @@ def handle(cid, ev, quiet=False):
         return S.handle_home(ev)
     s = S.state(cid)
     t = ev.get("type")
+    if (t == "need_file" or (t == "form" and ev.get("name") in JOB_FORMS)) and S.live(cid) and S.stale_click(cid, ev.get("msg")):
+        return {"id": cid}                                  # sent twice, or an older form: it must not answer (or close) the one that is open now
     if t == "hello":
         if not s["msgs"]:
             S.say(cid, f"Project “{S.API.conn(cid)['name']}” is selected. I can test it end to end, test one part, or check what is new.", "text",
                 buttons=[S.btn("Start testing everything", "run", "pri"), S.btn("Is anything new on the site?", "check_changes")] if s["suite"] else [S.btn("Build my test suite", "build", "pri")])
         return {"id": cid}
     if t == "form":
+        if ev.get("name") in JOB_FORMS and not S.live(cid):              # the work that asked has ended (restart, stop, error): say so, never swallow the answer
+            for m in s["msgs"]:
+                if m.get("kind") == "form" and m.get("name") == ev.get("name"):
+                    m.update(kind="text", text="(this question is over: the work it belonged to has ended)", fields=[], buttons=[])
+            S.save(cid)
+            S.say(cid, "That question is over: the work it belonged to has ended, so nothing was waiting for it. Nothing is stuck. Tell me what to do next.", "text")
+            return {"id": cid}
         if ev.get("name") == "access":
             S.submit_access(cid, ev.get("values") or {})
         elif ev.get("name") == "role_login":
@@ -486,7 +541,9 @@ def handle(cid, ev, quiet=False):
                     if m["kind"] == "form" and m.get("name") == "role_login_run":
                         m.update(kind="text", text=f"(login for “{vals.get('role', '')}”: given, the password is not kept in the chat)", fields=[], buttons=[])
             S.save(cid)
-            S.CMDS[cid].put({"cmd": "role_login", "values": vals})
+            S.answer(cid, {"cmd": "role_login", "values": vals}, ev.get("msg"))
+        elif ev.get("name") in ("plan_scope", "plan_run"):
+            planner.submit(cid, ev.get("name"), ev.get("values") or {}, ev.get("msg"))
         elif ev.get("name") == "teach_names":
             teach_names(cid, ev.get("values") or {})
         elif ev.get("name") == "explore":
@@ -499,7 +556,7 @@ def handle(cid, ev, quiet=False):
                     if m["kind"] == "form" and m.get("name") == "answer":
                         m.update(kind="text", text=f"(you answered: {v or 'nothing'}{' after pressing ' + first if first else ''})", fields=[], buttons=[])
             S.save(cid)
-            S.CMDS[cid].put({"cmd": "answer", "value": v, "opener": first})
+            S.answer(cid, {"cmd": "answer", "value": v, "opener": first}, ev.get("msg"))
         elif ev.get("name") == "secret" and S.live(cid):
             vals = ev.get("values") or {}
             with S.LOCK:
@@ -507,24 +564,27 @@ def handle(cid, ev, quiet=False):
                     if m["kind"] == "form" and m.get("name") == "secret":
                         m.update(kind="text", text="(secret form: done, the value is not kept in the chat)", fields=[], buttons=[])
             S.save(cid)
-            S.CMDS[cid].put({"cmd": "secret", "value": vals.get("value", ""), "save": vals.get("save") in (True, "true", "on", 1)})
+            S.answer(cid, {"cmd": "secret", "value": vals.get("value", ""), "save": vals.get("save") in (True, "true", "on", 1)}, ev.get("msg"))
         elif ev.get("name") == "target" and S.live(cid):
             v = (ev.get("values") or {}).get("target", "").strip()
             S.say(cid, v, "text", who="user")
-            S.CMDS[cid].put({"cmd": "target", "value": v})
+            S.answer(cid, {"cmd": "target", "value": v}, ev.get("msg"))
         return {"id": cid}
     if t == "docs":
         if s.get("waiting_file") and S.live(cid):                        # a file dropped while Atlas waits for one is the answer, not a new document
             paths = [str(S.API.cdir(cid) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", f)) for f in (ev.get("files") or [])]
             S.say(cid, ", ".join(ev.get("files") or []), "text", who="user")
-            S.CMDS[cid].put({"cmd": "file", "path": paths[0] if paths else "", "paths": paths})
+            S.answer(cid, {"cmd": "file", "path": paths[0] if paths else "", "paths": paths})
             return {"id": cid}
         S.add_docs(cid, ev.get("files") or [], ev.get("kind") or "user_guide")
+        return {"id": cid}
+    if t == "need_file" and not S.live(cid):
+        S.say(cid, "I have the file, but the test that asked for it has ended. Run it again and I will use the file.", "text")
         return {"id": cid}
     if t == "need_file" and S.live(cid):
         S.say(cid, ", ".join(ev.get("files") or []), "text", who="user")
         paths = [str(S.API.cdir(cid) / "uploads" / re.sub(r"[^A-Za-z0-9._-]", "_", f)) for f in (ev.get("files") or [])]
-        S.CMDS[cid].put({"cmd": "file", "path": paths[0] if paths else "", "paths": paths})
+        S.answer(cid, {"cmd": "file", "path": paths[0] if paths else "", "paths": paths}, ev.get("msg"))
         return {"id": cid}
     if t == "action":
         return chatactions.do(cid, s, ev, quiet)
@@ -532,7 +592,11 @@ def handle(cid, ev, quiet=False):
         text = (ev.get("text") or "").strip()
         if not text:
             return {"id": cid}
+        if not quiet and chatagent.take_secrets(cid, text, quiet):         # a password or code typed in the box: taken here, never shown or sent to the AI
+            return {"id": cid}
         found = logins_in_text(text)
+        if found and chatagent.sign_in_with(cid, text, found, quiet):    # the project had no login: this is the one to sign in with
+            return {"id": cid}
         if found:                                                        # never keep a password in the chat: save the logins, show a line without them
             line = take_logins(cid, found)
             if not quiet:
@@ -540,26 +604,23 @@ def handle(cid, ev, quiet=False):
             S.say(cid, "Saved in the Credentials tab. I use them for the role and access checks." + (" The run goes on with the first one." if "used by the run now" in line else ""), "text")
             return {"id": cid}
         if not quiet:
-            S.say(cid, text, "text", who="user")
-        if answer_waiting(cid, text):
-            return {"id": cid}
+            S.say(cid, chatagent.mask(text), "text", who="user")
         if s.get("waiting_file") and S.live(cid) and cid in S.CMDS and not S.talk_live(cid, text):        # a typed answer while Atlas waits for a file
-            if re.search(r"wrong|galat|again|dobara|provide|upload|myself|khud|change|different|another|instead|not (this|that)", text, re.I):
-                S.CMDS[cid].put({"cmd": "again", "text": text})
+            if chatagent.GEN_RX.match(text):
+                chatagent.generate(cid)
+            elif S.SKIP_RX.match(text):
+                S.answer(cid, {"cmd": "skip"})
+                S.say(cid, "Skipped.", "text")
+            elif re.search(r"wrong|galat|again|dobara|provide|upload|myself|khud|change|different|another|instead|not (this|that)", text, re.I):
+                S.answer(cid, {"cmd": "again", "text": text})
                 S.say(cid, f"Sorry. Let us do “{s['waiting_file']['label']}” again, with nothing chosen for you.", "text")
+            elif brain.available() and ("?" in text or len(text.split()) > 3):
+                chatagent.later(cid, chatagent.mask(text))
             else:
-                S.say(cid, f"I am waiting for your file for “{s['waiting_file']['label']}”. Use the upload button above, drop the file here, or press Back / Skip.", "text")
+                S.say(cid, f"I am waiting for your file for “{s['waiting_file']['label']}”. Use the upload button above or drop the file here. Or say “skip”, or “make it yourself”.", "text")
             return {"id": cid}
-        if S.talk_live(cid, text) and not (s["run"].get("state") == "paused" and S.YES.match(text)):
-            return {"id": cid}
-        if s["run"].get("state") == "paused" and cid in S.CMDS and S.YES.match(text):
-            S.CMDS[cid].put({"cmd": "continue"})
-        elif s["run"].get("state") == "paused" and cid in S.CMDS and S.NO.match(text):
-            S.CMDS[cid].put({"cmd": "stop"})
-        elif S.live(cid):
-            threading.Thread(target=S._route_scoped, args=(cid, text), daemon=True).start()
-        else:
-            threading.Thread(target=S._route_scoped, args=(cid, text), daemon=True).start()
+        if not chatagent.fast(cid, text):
+            chatagent.later(cid, chatagent.mask(text))                   # nothing said to be a password or code leaves this computer
     return {"id": cid}
 
 
@@ -580,12 +641,13 @@ def handle_home(ev):
     return {"id": S.HOME}
 
 
-def view(cid, since=0):
+def view(cid, since=0, held=()):
     if cid == S.HOME:
         S.greet_home()
     elif not S.state(cid)["msgs"]:
         S.handle(cid, {"type": "hello"})
     s = S.state(cid)
-    return {"msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total", "started")}, "suite": len(s["suite"]), "resume": bool(s.get("pending_resume")) or any(r.get("status") == "waiting" for r in (s["run"].get("results") or [])),
+    closed = [s["msgs"][n] for n in held if 0 <= n < min(since, len(s["msgs"])) and not (s["msgs"][n].get("fields") or s["msgs"][n].get("buttons"))]
+    return {"activity": activity.activity(cid), "closed": closed, "msgs": s["msgs"][since:], "total": len(s["msgs"]), "run": {k: s["run"].get(k) for k in ("state", "idx", "total", "started")}, "suite": len(s["suite"]), "resume": bool(s.get("pending_resume")) or any(r.get("status") == "waiting" for r in (s["run"].get("results") or [])),
             "resume_run": len((S.stopped_run(cid) or (None, []))[1]) if cid != S.HOME and s["run"].get("state") not in ("running", "paused", "paused_by_user") else 0,
             "ai": {"available": brain.available(), **(brain.USAGE if cid == S.HOME else S.ai_usage(cid))}, "op": s.get("op"), "now": time.time()}

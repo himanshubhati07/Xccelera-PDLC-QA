@@ -4,12 +4,13 @@ Moved out of studio.py. Shared state, constants and helpers are reached through 
 so tests that replace studio.<name> still reach this code."""
 import re
 import time
+import checked
 import covlist
 import testgen
 import manual as manual_mod
 import urllib.parse
 import testdatagen
-import store
+from insights import found_in
 import store
 import flowrun
 
@@ -30,26 +31,32 @@ def quality_score(pass_rate, coverage, open_bugs):
 
 def quality(cid):
     runs, suite, bugs, gap = S._runs_old_to_new(cid), S.state(cid)["suite"], S.bugs_of(cid), S.gap_report_of(cid)
-    status = S.last_status(cid)
-    ids = {i["id"] for i in suite}
-    latest = {k: v for k, v in status.items() if k in ids}
+    status = S.last_status(cid, cases=True)
+    kinds = {i["id"]: i.get("type") for i in suite}
+    ids = set(kinds)
+    latest = {k: v for k, v in status.items() if k in ids}                 # last_status reads each one with checked.judged()
     done = [v for v in latest.values() if v["status"] in ("passed", "failed")]
     pass_rate = (sum(1 for v in done if v["status"] == "passed") / len(done)) if done else None
+    judged = {k for k, v in latest.items() if v["status"] in ("passed", "failed")}          # skipped, blocked and unclear results cover nothing
     if gap and gap.get("features"):
-        coverage = gap["counts"]["tested"] / len(gap["features"])
-        cov_note = f"{gap['counts']['tested']} of {len(gap['features'])} documented features are tested"
+        tested = sum(1 for f in gap["features"] if f.get("status") == "tested" and judged & set(f.get("covered_by") or []))
+        coverage = tested / len(gap["features"])
+        cov_note = f"{tested} of {len(gap['features'])} documented features are tested"
     else:
-        coverage = (len(latest) / len(ids)) if ids else None
-        cov_note = f"{len(latest)} of {len(ids)} test items have been run (run “Documents versus the application” for a better number)"
+        coverage = (len(judged) / len(ids)) if ids else None
+        cov_note = f"{len(judged)} of {len(ids)} test items have passed or failed (run “Documents versus the application” for a better number)"
     open_bugs = [b for b in bugs if S.bug_open(b) and b.get("confidence") != "unverified"]          # an unconfirmed finding is a question, not a defect
     trend = []
-    for r in runs[-10:]:
-        ex = [x for x in r.get("results", []) if x["status"] in ("passed", "failed")]
+    read = [checked.judged_run(r, kinds) for r in runs]
+    for r in read[-10:]:
+        ex = [x for x in r["results"] if x["status"] in ("passed", "failed")]
+        hollow = sum(1 for x in r["results"] if x["status"] == "unproven")
         trend.append({"at": r.get("started"), "passed": sum(1 for x in ex if x["status"] == "passed"), "failed": sum(1 for x in ex if x["status"] == "failed"), "env": r.get("env", ""),
+                      "unproven": hollow, "other": len(r["results"]) - len(ex) - hollow,
                       "rate": round(100 * sum(1 for x in ex if x["status"] == "passed") / len(ex)) if ex else None})
     flips = {}
-    for r in runs:
-        for x in r.get("results", []):
+    for r in read:
+        for x in r["results"]:
             if x["status"] in ("passed", "failed"):
                 flips.setdefault(x["item"], []).append(x["status"])
     unstable = [{"item": k, "title": next((i["title"] for i in suite if i["id"] == k), k), "changes": sum(1 for a, b in zip(v, v[1:]) if a != b)} for k, v in flips.items() if sum(1 for a, b in zip(v, v[1:]) if a != b) >= 2]
@@ -66,10 +73,12 @@ def quality(cid):
             m["other"] += 1
     modules = sorted(({**m, "rate": round(100 * m["passed"] / (m["passed"] + m["failed"])) if m["passed"] + m["failed"] else None} for m in mods.values()), key=lambda m: (m["rate"] is None, m["rate"] or 0))
     return {"modules": modules, "blocked": sum(1 for v in latest.values() if v["status"] == "blocked"), "unverified": sum(1 for v in latest.values() if v["status"] == "unverified"),
+            "not_judged": {st: n for st in sorted({v["status"] for v in latest.values()} - {"passed", "failed"}) if (n := sum(1 for v in latest.values() if v["status"] == st))},
             "automated": len(ids), "score": S.quality_score(pass_rate, coverage, open_bugs), "pass_rate": None if pass_rate is None else round(pass_rate * 100), "coverage": None if coverage is None else round(coverage * 100), "coverage_note": cov_note,
             "open_bugs": len(open_bugs), "fixed_bugs": sum(1 for b in bugs if b["status"] in S.DONE_STATES), "to_retest": sum(1 for b in bugs if b["status"] in ("fixed", "retest")), "severity": sev, "trend": trend, "unstable": unstable[:6], "items": len(suite), "cases": len(S.structured(cid)),
             "never_run": sum(1 for i in ids if i not in latest), "ai": S.ai_usage(cid), "last_run": runs[-1].get("started") if runs else None,
-            "how": "Score = 50% of what ran passes + 30% coverage of the documented features + 20% minus open bugs (Critical 25, High 10, Medium 4, Low 1 points each)."}
+            "how": "Score = 50% of what ran passes + 30% " + ("coverage of the documented features" if gap and gap.get("features") else "share of the test items that have passed or failed")
+                   + " + 20% minus open bugs (Critical 25, High 10, Medium 4, Low 1 points each)."}
 
 
 def mail_draft(cid):
@@ -78,13 +87,16 @@ def mail_draft(cid):
     c, runs = S.API.conn(cid), S._runs_old_to_new(cid)
     run = runs[-1] if runs else None
     bugs = sorted((b for b in S.bugs_view(cid) if S.bug_open(b)), key=lambda b: (S.SEV_WEIGHT.get(b["severity"], 9) * -1, b["id"]))
-    res = (run or {}).get("results", [])
-    n = {k: sum(1 for x in res if x["status"] == k) for k in ("passed", "failed", "waiting", "skipped", "blocked", "unverified")}
+    kinds = {i["id"]: i.get("type") for i in S.state(cid)["suite"]}
+    res = checked.judged_run(run, kinds)["results"]
+    n = {k: sum(1 for x in res if x["status"] == k) for k in ("passed", "failed", "waiting", "unproven")}
     when = time.strftime("%d %b %Y, %H:%M", time.localtime((run or {}).get("started") or time.time()))
-    subject = f"[QA] {len(bugs)} open problem(s) on {c['name']} - {when}" if bugs else f"[QA] No open problems on {c['name']} - {when}"
+    subject = f"[QA] {len(bugs)} open problem(s) on {c['name']} - {when}" if bugs else f"[QA] No open problems on {c['name']} - {when}" if n["passed"] + n["failed"] else f"[QA] Nothing was tested on {c['name']} - {when}"
     L = ["Hi team,", "", f"We ran automated tests on {c['name']} ({c.get('url', '')}) on {when}."]
     if res:
-        L.append(f"Result: {n['passed']} passed, {n['failed']} failed, {n['skipped'] + n['blocked'] + n['unverified']} not finished or skipped, {n['waiting']} waiting for a person (out of {len(res)} checks).")
+        other = len(res) - n["passed"] - n["failed"] - n["waiting"] - n["unproven"]          # every other state, so that the numbers add up
+        hollow = f"{n['unproven']} not proven (nothing shows what was checked), " if n["unproven"] else ""
+        L.append(f"Result: {n['passed']} passed, {n['failed']} failed, {hollow}{other} not finished or skipped, {n['waiting']} waiting for a person (out of {len(res)} checks).")
     L.append("")
     if bugs:
         L.append(f"Open problems ({len(bugs)}), worst first:")
@@ -111,26 +123,27 @@ def report_html(cid, run_id=None):
     runs = S._runs_old_to_new(cid)
     run = next((r for r in runs if r.get("id") == run_id), None) if run_id else (runs[-1] if runs else None)
     allb = S.bugs_of(cid)
-    found_here = [b for b in allb if run and (b.get("runs") or [""])[0] == run.get("id")]
+    found_here = [b for b in allb if run and found_in(b) == run.get("id") and b.get("status") != "invalid"]          # "not a bug" is not handed on as one
     bugs = found_here + [b for b in allb if S.bug_open(b) and b not in found_here]            # what this run found, then everything else still open
     ev = S._evidence_dir(cid)
 
     def img(fn):
         f = ev / str(fn or "")
         return f'<img src="data:image/jpeg;base64,{base64.b64encode(f.read_bytes()).decode()}" style="max-width:520px;border:1px solid #cbd5e1;border-radius:6px">' if fn and f.is_file() and f.parent == ev else ""
-    col = {"passed": "#16a34a", "failed": "#dc2626", "waiting": "#d97706", "skipped": "#64748b", "blocked": "#475569", "unverified": "#d97706"}
+    col = {"passed": "#16a34a", "failed": "#dc2626", "waiting": "#d97706", "skipped": "#64748b", "blocked": "#475569", "unverified": "#d97706", "needs_review": "#d97706", "unstable": "#d97706", "unproven": "#d97706", "test_problem": "#64748b"}
     rows = ""
-    for x in (run or {}).get("results", []):
+    for x in checked.judged_run(run, {i["id"]: i.get("type") for i in S.state(cid)["suite"]})["results"]:
         pr = x.get("proof") or {}
-        rows += (f'<tr><td>{H.escape(x.get("title", ""))}</td><td style="color:{col.get(x["status"], "#000")};font-weight:600">{H.escape(x["status"])}</td><td>{H.escape(x.get("summary", ""))}'
+        rows += (f'<tr><td>{H.escape(x.get("title", ""))}</td><td style="color:{col.get(x["status"], "#000")};font-weight:600">{H.escape(checked.label(x["status"]) if x["status"] == "unproven" else x["status"])}</td><td>{H.escape(x.get("summary", ""))}'
                  + (f'<br>{img(pr.get("screenshot"))}' if pr.get("screenshot") else "") + "</td></tr>")
     brows = "".join(f'<div style="border:1px solid #fecaca;background:#fef2f2;border-radius:8px;padding:10px;margin:8px 0"><b>{H.escape(b["id"])} · {H.escape(b["severity"])}</b> {H.escape(b["title"])}<br>'
                     f'<small>Module: {H.escape(str(b.get("module", "")))} · Owner: {H.escape(str(b.get("owner", "")))}</small><ol>' + "".join(f"<li>{H.escape(str(st))}</li>" for st in b.get("steps", [])) + "</ol>"
                     f'<div><b>Expected:</b> {H.escape(str(b.get("expected", "")))}<br><b>Actual:</b> {H.escape(str(b.get("actual", "")))}</div></div>' for b in bugs)
-    mods = "".join(f'<tr><td>{H.escape(m["name"])}</td><td>{"-" if m["rate"] is None else str(m["rate"]) + "%"}</td><td>{m["passed"]}</td><td>{m["failed"]}</td><td>{m["not_run"]}</td></tr>' for m in q["modules"])
+    mods = "".join(f'<tr><td>{H.escape(m["name"])}</td><td>{"-" if m["rate"] is None else str(m["rate"]) + "%"}</td><td>{m["passed"]}</td><td>{m["failed"]}</td><td>{m["other"]}</td><td>{m["not_run"]}</td></tr>' for m in q["modules"])
+    unjudged = "".join(f'<span class="k">{H.escape(checked.label(st).capitalize())} <b>{n}</b></span>' for st, n in q["not_judged"].items() if st not in ("blocked", "unverified"))
     rr, man, rt = S.release_readiness(cid), manual_mod.summary(S.structured(cid, with_api=False)), S.rtm(cid)
-    colr = {"pass": "#16a34a", "fail": "#dc2626", "warn": "#d97706"}
-    rr_rows = "".join(f'<tr><td>{H.escape(c["name"])}</td><td style="color:{colr[c["status"]]};font-weight:600">{c["status"]}</td><td>{H.escape(c["detail"])}</td></tr>' for c in rr["checks"])
+    colr = {"pass": "#16a34a", "fail": "#dc2626", "warn": "#d97706", "na": "#6b7280"}
+    rr_rows = "".join(f'<tr><td>{H.escape(c["name"])}</td><td style="color:{colr[c["status"]]};font-weight:600">{"not checked" if c["status"] == "na" else c["status"]}</td><td>{H.escape(c["detail"])}</td></tr>' for c in rr["checks"])
     rt_rows = "<table><tr><th>Requirement</th><th>Test cases</th><th>Coverage</th></tr>" + "".join(f'<tr><td>{H.escape(x["id"])} {H.escape(x["text"][:120])}</td><td>{H.escape(", ".join(c["id"] for c in x["cases"]) or "none")}</td><td>{H.escape(x["state"].replace("_", " "))}</td></tr>' for x in rt["rows"][:60]) + "</table>" if rt["rows"] else ""
     ai_rows = "".join(f'<p><b>{H.escape(a["kind"])}</b> {time.strftime("%Y-%m-%d %H:%M", time.localtime(a["at"]))} ({H.escape(a["env"])}): {a["pass"]} pass · {a["fail"]} fail · {a["unsure"]} need a person</p>' for a in S.ai_runs(cid)[:4] if a["kind"] != "workflow") or "<p>No AI test run yet.</p>"
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime((run or {}).get("started") or time.time()))
@@ -139,8 +152,8 @@ body{{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;pad
 th{{background:#f1f5f9}}.k{{display:inline-block;margin:4px 10px 4px 0;padding:8px 14px;background:#f1f5f9;border-radius:8px}}</style></head><body>
 <h1>QA report: {H.escape(c['name'])}</h1><p>{H.escape((run or {}).get('name') or '')}{(' · ' + H.escape(str(run.get('note')))) if run and run.get('note') else ''}</p><p>{H.escape(c['url'])} · run on {when}{(' · environment ' + H.escape(str(run.get('env', '')))) if run and run.get('env') else ''}</p>
 <div><span class="k">Quality score <b>{'-' if q['score'] is None else q['score']}</b></span><span class="k">Passing <b>{'-' if q['pass_rate'] is None else str(q['pass_rate']) + '%'}</b></span>
-<span class="k">Open bugs <b>{q['open_bugs']}</b></span><span class="k">Blocked <b>{q['blocked']}</b></span><span class="k">Unverified <b>{q['unverified']}</b></span></div>
-<h2>Pass rate by module</h2><table><tr><th>Module</th><th>Pass rate</th><th>Passed</th><th>Failed</th><th>Not run</th></tr>{mods}</table>
+<span class="k">Open bugs <b>{q['open_bugs']}</b></span><span class="k">Blocked <b>{q['blocked']}</b></span><span class="k">Unverified <b>{q['unverified']}</b></span>{unjudged}<span class="k">Never run <b>{q['never_run']}</b></span></div>
+<h2>Pass rate by module</h2><table><tr><th>Module</th><th>Pass rate</th><th>Passed</th><th>Failed</th><th>Not judged</th><th>Not run</th></tr>{mods}</table>
 <h2>Release readiness: {H.escape(rr['verdict'].replace('_', ' ').upper())}</h2><table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>{rr_rows}</table>
 <h2>Manual testing</h2><p>{man['pass']} passed · {man['fail']} failed · {man['blocked']} blocked · {man['na']} not applicable · {man['not_run']} not run by hand · {man['approved']} of {man['total']} cases approved</p>
 <h2>Requirements</h2><p>{rt['summary']['covered']} of {rt['summary']['total']} covered · {rt['summary']['pass']} passing · {rt['summary']['fail']} failing · {rt['summary']['untested']} not tested</p>{rt_rows}
@@ -232,11 +245,12 @@ def record_created(cid, item, res, run_id):
 def td_csv(cid):
     import csv
     import io
+    import xlsxkit
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["When", "Kind", "Name", "Note", "Test item", "Run"])
     for c in S.td_of(cid)["created"]:
-        w.writerow([time.strftime("%Y-%m-%d %H:%M", time.localtime(c["at"])), c["kind"], c["name"], c["note"], c.get("item", ""), c.get("run", "")])
+        w.writerow(xlsxkit.csv_row([time.strftime("%Y-%m-%d %H:%M", time.localtime(c["at"])), c["kind"], c["name"], c["note"], c.get("item", ""), c.get("run", "")]))
     return "﻿" + out.getvalue()
 
 
@@ -281,13 +295,11 @@ def env_change(cid, action, name="", url=""):
             raise ValueError("no such environment")
         c["envs"], c["url"], c["env"] = envs, e["url"], e["name"]
         S.API.save_conn(c)
-        s = S.state(cid)
-        s["allow_write"], s["approved_agents"] = None, False                 # every environment asks again
-        S.save(cid)
+        S.reset_permissions(cid, f"environment {e['name']}")                  # every environment asks again
         S.audit(cid, "environment_switched", f"{e['name']}: {e['url']}", "tester")
         S.say(cid, f"Now testing {e['name']} ({e['url']}).", "card", title="Environment changed",
             lines=([f"CARE: this does not look like a test or staging site. I will ask again before creating any test records."] if S.looks_live(e["url"], S.API.conn(cid)) else [])
-            + ["The test suite stays the same. If the two sites differ, press “Is anything new on the site?”.", "Approvals for test records and agent tests are asked again for this environment."],
+            + ["The test suite stays the same. If the two sites differ, press “Is anything new on the site?”.", "Every permission (test records, agent tests, login security, sign-up, load, sign-out) is asked again for this environment."],
             buttons=[S.btn("Is anything new on the site?", "check_changes"), S.btn("Start testing everything", "run", "pri")])
     elif action == "remove":
         cur = next((e["name"] for e in envs if e["url"] == c.get("url")), "")
@@ -300,14 +312,14 @@ def env_change(cid, action, name="", url=""):
 
 
 def compare_runs(old, new):
-    ns = {r["item"]: r for r in new}
+    ns = {r["item"]: checked.judged(r) for r in new}
     out = []
-    for o in old:
+    for o in (checked.judged(r) for r in old):
         n = ns.get(o["item"])
         if not n:
             continue
         bad = ("failed", "test_problem")
-        change = ("fixed" if o["status"] in bad and n["status"] == "passed" else "new_failure" if o["status"] == "passed" and n["status"] == "failed"
+        change = ("not_comparable" if o["status"] != n["status"] and "unproven" in (o["status"], n["status"]) else "fixed" if o["status"] in bad and n["status"] == "passed" else "new_failure" if o["status"] == "passed" and n["status"] == "failed"
                   else "still_failing" if o["status"] in bad and n["status"] in bad else "same")
         out.append({"item": o["item"], "title": o.get("title", ""), "was": o["status"], "now": n["status"], "change": change})
     return out
@@ -328,11 +340,12 @@ def replay(cid, progress, run_id):
     new = store.run(S.API.cdir(cid), out["run"]) if out.get("run") else None
     if not new:
         return out
-    cmp_ = S.compare_runs(old.get("results", []), new.get("results", []))
-    lab = {"fixed": "Fixed", "new_failure": "Newly failing", "still_failing": "Still failing", "same": "Same"}
+    kinds = {i["id"]: i.get("type") for i in S.state(cid)["suite"]}
+    cmp_ = S.compare_runs(checked.judged_run(old, kinds)["results"], checked.judged_run(new, kinds)["results"])
+    lab = {"fixed": "Fixed", "new_failure": "Newly failing", "still_failing": "Still failing", "not_comparable": "Cannot be compared, one result is not proven", "same": "Same"}
     n = {k: sum(1 for x in cmp_ if x["change"] == k) for k in lab}
-    S.say(cid, "Here is the replay compared with the earlier run.", "card", title=f"Replay: {n['fixed']} fixed, {n['new_failure']} newly failing, {n['still_failing']} still failing",
-        lines=[f"{lab[x['change']]}: {x['title']} ({x['was']} → {x['now']})" for x in cmp_ if x["change"] != "same"][:14] or ["Every test gave the same result as before."])
+    S.say(cid, "Here is the replay compared with the earlier run.", "card", title=f"Replay: {n['fixed']} fixed, {n['new_failure']} newly failing, {n['still_failing']} still failing" + (f", {n['not_comparable']} not comparable" if n["not_comparable"] else ""),
+        lines=[f"{lab[x['change']]}: {x['title']} ({checked.label(x['was']) if x['was'] == 'unproven' else x['was']} → {checked.label(x['now']) if x['now'] == 'unproven' else x['now']})" for x in cmp_ if x["change"] != "same"][:14] or ["Every test gave the same result as before."])
     return out
 
 

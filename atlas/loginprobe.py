@@ -18,7 +18,7 @@ LOGIN_PATH = ("login", "signin", "sign-in", "sign_in", "log-in", "auth", "sso", 
 
 FACTS_JS = """() => {
   const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const clean = t => (t || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
+  const clean = t => (t || '').trim().replace(/\\s+/g, ' ').slice(0, 60).replace(/[\\uD800-\\uDBFF]$/, '');
   const pw = [...document.querySelectorAll('input[type=password]')].filter(vis).length;
   const labels = [...document.querySelectorAll('a,button,[role=button],[role=link]')].filter(vis).map(e => clean(e.innerText || e.getAttribute('aria-label') || e.title)).filter(Boolean).slice(0, 300);
   const text = (document.body && document.body.innerText || '').trim();

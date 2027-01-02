@@ -85,16 +85,16 @@
         <p class="lead">Atlas picked these results of the run at random. Open the site, look, and say whether Atlas was right. Your answers make the number above honest.</p>
         <label>Run <select id="trustrun">${t.runs.map(r => `<option value="${esc(r.id)}" ${r.id === run.id ? "selected" : ""}>${esc(rn(r))} · ${esc(day(r.at))} · ${r.checked} of ${r.sample.length} checked</option>`).join("")}</select></label>
         ${run.sample.map(x => `<div class="rev"><div class="what"><code>${esc(x.item)}</code> ${esc(x.title)} <span class="stp ${esc(x.status)}">Atlas said: ${esc(STW[x.status] || x.status)}</span><small>${esc(x.summary)}</small>${x.note ? `<small>Note: ${esc(x.note)}</small>` : ""}</div>
-          <div class="btns"><button class="btn ${x.verdict === "right" ? "on" : ""}" data-rev="right" data-run="${esc(run.id)}" data-item="${esc(x.item)}">Atlas was right</button>
-          <button class="btn ${x.verdict === "wrong" ? "on" : ""}" data-rev="wrong" data-run="${esc(run.id)}" data-item="${esc(x.item)}">Atlas was wrong</button>
-          ${x.verdict ? `<button class="btn" data-rev="" data-run="${esc(run.id)}" data-item="${esc(x.item)}" title="Take the answer back">Undo</button>` : ""}</div></div>`).join("") || '<p class="muted">This run has no passed or failed results to check.</p>'}` : '<p class="muted">No runs yet.</p>'}
+          <div class="btns"><button class="btn ${x.verdict === "right" ? "on" : ""}" data-rev="right" data-revrun="${esc(run.id)}" data-item="${esc(x.item)}">Atlas was right</button>
+          <button class="btn ${x.verdict === "wrong" ? "on" : ""}" data-rev="wrong" data-revrun="${esc(run.id)}" data-item="${esc(x.item)}">Atlas was wrong</button>
+          ${x.verdict ? `<button class="btn" data-rev="" data-revrun="${esc(run.id)}" data-item="${esc(x.item)}" title="Take the answer back">Undo</button>` : ""}</div></div>`).join("") || '<p class="muted">This run has no passed or failed results to check.</p>'}` : '<p class="muted">No runs yet.</p>'}
     </div>`;
   }
 
   const dot = s => `<i title="${esc(s)}" style="background:${s === "passed" ? "#16a34a" : "#dc2626"}"></i>`;
 
   function draw(box, d) {
-    const runs = d.runs, last = [...runs].reverse().find(r => r.pass_rate !== null && r.total >= 5) || runs[runs.length - 1];
+    const runs = d.runs, last = [...runs].reverse().find(r => r.total >= 5) || runs[runs.length - 1];
     const ch = d.changes;
     box.innerHTML = `
       <div class="kcard"><h3>What this means</h3><ul class="ihead" style="margin:4px 0 0;padding-left:20px">${d.headline.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
@@ -110,8 +110,8 @@
         <div class="kcard"><h3>Pass rate of each run <span class="n">${runs.length}</span></h3>
           <p class="lead">Of the tests a run could judge, how many passed. Lighter bars are small runs (fewer than 5 tests): they say little about the whole product.</p>
           ${runs.length ? passChart(runs) : '<p class="muted">No runs yet.</p>'}
-          ${runs.length ? `<details class="tbl"><summary>Numbers as a table</summary><table><tr><th>Run</th><th>Date</th><th>Tests</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Pass rate</th></tr>
-            ${[...runs].reverse().map(r => `<tr><td>${esc(r.name || r.id)}</td><td>${esc(day(r.at))}</td><td>${r.total}</td><td>${r.passed}</td><td>${r.failed}</td><td>${r.skipped}</td><td>${r.pass_rate ?? "–"}${r.pass_rate !== null ? "%" : ""}</td></tr>`).join("")}</table></details>` : ""}</div>
+          ${runs.length ? `<details class="tbl"><summary>Numbers as a table</summary><table><tr><th>Run</th><th>Date</th><th>Tests</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Not proven</th><th>Other</th><th>Pass rate</th></tr>
+            ${[...runs].reverse().map(r => `<tr><td>${esc(r.name || r.id)}</td><td>${esc(day(r.at))}</td><td>${r.total}</td><td>${r.passed}</td><td>${r.failed}</td><td>${r.skipped}</td><td>${r.unproven || 0}</td><td>${r.other || 0}</td><td>${r.pass_rate ?? "–"}${r.pass_rate !== null ? "%" : ""}</td></tr>`).join("")}</table></details>` : ""}</div>
         <div class="kcard"><h3>Bugs found and fixed per week</h3>
           <p class="lead">${esc(Object.entries(d.bugs.by_severity).map(([k, v]) => `${v} ${k}`).join(", ") || "No open bugs")} open now.</p>
           ${bugChart(d.bugs.weeks)}
@@ -135,7 +135,7 @@
       c.onmousemove = e => { const h = e.target.closest(".hit"); if (!h) return tipOff(c); const r = c.getBoundingClientRect(), b = h.getBoundingClientRect(); tipOn(c, html(+h.dataset.i), b.left - r.left + b.width / 2, b.top - r.top + 10); };
       c.onmouseleave = () => tipOff(c);
     };
-    hover('[data-chart="pass"]', i => { const r = runs[i]; return `<b>${esc(r.name || r.id)}</b><br>${esc(day(r.at))} · ${r.total} test${r.total === 1 ? "" : "s"}${r.total < 5 ? " (a small run)" : ""}<br>${r.passed} passed · ${r.failed} failed · ${r.skipped} skipped<br>Pass rate: <b>${r.pass_rate ?? "–"}${r.pass_rate !== null ? "%" : ""}</b>`; });
+    hover('[data-chart="pass"]', i => { const r = runs[i]; return `<b>${esc(r.name || r.id)}</b><br>${esc(day(r.at))} · ${r.total} test${r.total === 1 ? "" : "s"}${r.total < 5 ? " (a small run)" : ""}<br>${r.passed} passed · ${r.failed} failed · ${r.skipped} skipped${r.unproven ? " · " + r.unproven + " not proven" : ""}${r.other ? " · " + r.other + " other" : ""}<br>Pass rate: <b>${r.pass_rate ?? "–"}${r.pass_rate !== null ? "%" : ""}</b>`; });
     const tr = box.querySelector("#trustrun");
     if (tr) tr.onchange = () => { box.dataset.trustrun = tr.value; draw(box, d); };
     box.querySelectorAll("[data-rev]").forEach(bt => bt.onclick = async () => {
@@ -143,8 +143,8 @@
       if (bt.dataset.rev === "wrong") note = prompt("What did Atlas get wrong? (optional)", "") || "";
       bt.disabled = true;
       try {
-        await api("/api/studio/review", {id: PID, run: bt.dataset.run, item: bt.dataset.item, verdict: bt.dataset.rev, note});
-        box.dataset.trustrun = bt.dataset.run;
+        await api("/api/studio/review", {id: PID, run: bt.dataset.revrun, item: bt.dataset.item, verdict: bt.dataset.rev, note});
+        box.dataset.trustrun = bt.dataset.revrun;
         await window.insights();
       } catch (e) { bt.disabled = false; alert("Could not save: " + e.message); }
     });

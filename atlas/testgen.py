@@ -18,10 +18,11 @@ import re
 import string
 import time
 
-from core import Http, bare_path, full_url, host_of, keep_ids, norm_path, redact
+from core import NOT_TAKEN, Http, bare_path, full_url, host_of, keep_ids, norm_path, redact, secretish
 
 LEAK = re.compile(r"(Traceback \(most recent|at [\w.$]+\([\w./-]+:\d+\)|\bNullPointerException\b|psycopg2|sqlalchemy|SQLSTATE|"
-                  r"\"password\"\s*:\s*\"[^\"]+\"|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})")
+                  r"eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})")
+PASSWORD_FIELD = re.compile(r'\"password\"\s*:\s*\"(?P<value>(?:[^\"\\]|\\.)+)\"')
 AUTHFLOW = re.compile(r"/(auth|oauth|sso|login|logout|signin|signup|register|session|csrf|demo-users)(/|$)", re.I)     # the login page itself calls these before anyone is signed in
 AUTHFLOW_PROTECTED = re.compile(r"/auth/(me|profile|account)/?$", re.I)
 PUBLIC = re.compile(r"/(health|healthz|readyz|livez|ready|live|ping|version|openapi\.json)/?$", re.I)     # public by design: not an auth bug
@@ -270,6 +271,21 @@ def _steps(kind, path):
     return s.get(kind, ["Sign in.", f"Send GET {path}.", "Look at the status code, the time and the reply."])
 
 
+def leak_in(text):
+    """(what was given away or "", a "password" value that is only a plain word or ""). A translation such as "password": "Password" is neither."""
+    m = LEAK.search(text or "")
+    if m:
+        return m.group(0), ""
+    unsure = ""
+    for m in PASSWORD_FIELD.finditer(text or ""):
+        judged = secretish(m.group("value"), "password")
+        if judged == "secret":
+            return m.group(0), ""
+        if judged == "unsure":
+            unsure = m.group("value")
+    return "", unsure
+
+
 # ------------------------------------------------------------------ runner
 def run_cases(base, login_spec, email, password, cases, shapes=None, progress=lambda m: None, session=None):
     """Run the cases. One API login is reused for the whole run (no login loop, no lockout).
@@ -314,7 +330,9 @@ def run_cases(base, login_spec, email, password, cases, shapes=None, progress=la
             results.append({**_slim(c), "status": "skipped", "reason": f"not judged: {host_of(full_url(base, c['path']))} did not accept the session (HTTP {shut})"})
             continue
         progress(f"{i + 1}/{len(cases)} {c['id']}")
-        results.append({**_slim(c), **_fair(c, _check(c, anon, auth, cache, shapes or {}))})
+        moves = anon.moves + auth.moves
+        r = _check(c, anon, auth, cache, shapes or {})
+        results.append({**_slim(c), **({**r, "status": "skipped", "reason": NOT_TAKEN} if anon.moves + auth.moves > moves else _fair(c, r))})       # also a "passed": another website answered
         if hasattr(progress, "emit"):
             r = results[-1]
             progress.emit({"kind": "test", "id": c["id"], "check": c["check"], "endpoint": c["endpoint"], "status": r["status"],
@@ -331,7 +349,7 @@ def _fair(c, r):
     if r["status"] != "failed":
         return r
     http, why = r.get("http"), ""
-    if http == 429 or (http in (403, 503) and BOT_WALL.search(r.get("snippet") or "")):
+    if r.get("limited") or http == 429 or (http in (403, 503) and BOT_WALL.search(r.get("snippet") or "")):
         why = f"HTTP {http}: the site limits or blocks automated requests, which says nothing about the feature"
     elif c["check"] == "JSON" and not c.get("json_known") and "not JSON (content type" in r.get("detail", "") and "json" not in r["detail"].split("content type", 1)[1].lower():
         why = "it answers something else than JSON (a file, a feed or a page), and nothing says that it should be JSON"
@@ -369,6 +387,8 @@ def _slim(c):
 def _get(h, path, cache, key):
     if key not in cache:
         cache[key] = h.call("GET", path)
+    elif cache[key].get("moved"):
+        h.moves += 1                                             # counted again for every check that reads this kept reply
     return cache[key]
 
 
@@ -404,11 +424,11 @@ def _check(c, anon, auth, cache, shapes):
         fake = unknown_id_path(path)
         r = auth.call("GET", fake)
         data = 200 <= r["status"] < 300 and _filled(r["json"]) and _alike(r["json"], _get(auth, path, cache, ("ok", path))["json"])
-        leak = LEAK.search(r["text"] or "") if r["status"] >= 400 else None
+        leak = leak_in(r["text"])[0] if r["status"] >= 400 else ""
         ok = 400 <= r["status"] < 500 and not leak
         why = (f"HTTP {r['status']} (a crash) for an id that does not exist" if r["status"] >= 500 else
                "answered 200 with data for an id that does not exist" if data else
-               f"the error shows internal details ('{redact(leak.group(0), 30)}')" if leak else
+               f"the error shows internal details ('{redact(leak, 30)}')" if leak else
                f"HTTP {r['status']} for an id that does not exist" if not ok else f"HTTP {r['status']}: a clean error")
         return {**_res(r, ok or (200 <= r["status"] < 300 and not data), why), "path": fake}
     if kind == "LOAD":
@@ -419,8 +439,11 @@ def _check(c, anon, auth, cache, shapes):
             return {**_res(rs[0], True, ""), "status": "skipped", "reason": "a live feed or a very big reply: its time says nothing"}
         ms = sorted(x["ms"] for x in rs)
         p95 = ms[min(len(ms) - 1, int(len(ms) * 0.95))]
-        crashed = [x for x in rs if x["status"] >= 500 or x["status"] == 0]
-        worst = max(rs, key=lambda x: x["ms"])
+        crashed = [x for x in rs if (x["status"] >= 500 or x["status"] == 0) and not _limited(x)]
+        limited = [x for x in rs if _limited(x)]
+        if limited and not crashed:
+            return {**_res(limited[0], True, ""), "status": "skipped", "reason": f"not judged: the site limits how fast it may be asked ({len(limited)} of {LOAD_CALLS} calls answered HTTP {limited[0]['status']})"}
+        worst = max(crashed or rs, key=lambda x: x["ms"])          # the reply shown in the bug is one that failed
         ok = not crashed and p95 <= LOAD_SLOW_MS
         return _res(worst, ok, f"{len(crashed)} of {LOAD_CALLS} calls failed (HTTP {crashed[0]['status']})" if crashed else f"the slowest calls took {p95} ms (limit {LOAD_SLOW_MS} ms)" if not ok else f"all {LOAD_CALLS} calls answered, 95% within {p95} ms")
     if kind == "BADQ":
@@ -434,6 +457,8 @@ def _check(c, anon, auth, cache, shapes):
         return _res(r, 200 <= r["status"] < 300, f"HTTP {r['status']}")
     if r["status"] == 0 or r["status"] >= 400:
         return {**_res(r, False, f"cannot check - the call itself answered HTTP {r['status']}"), "status": "skipped"}
+    if kind in ("JSON", "SHAPE") and r["status"] == 204:
+        return {**_res(r, True, ""), "status": "skipped", "reason": "not judged: it answers 204 No Content (nothing to send just now), so there is no reply to read"}
     if kind == "JSON":
         if r.get("truncated"):
             return {**_res(r, True, "the reply is a live feed, or bigger than 25 MB: only its start was read, so it cannot be judged"), "status": "skipped"}
@@ -447,8 +472,10 @@ def _check(c, anon, auth, cache, shapes):
     if kind == "FAST":
         return _res(r, r["ms"] <= SLOW_MS, f"{r['ms']} ms")
     if kind == "LEAK":
-        m = LEAK.search(r["text"])
-        return _res(r, not m, "clean" if not m else f"found '{redact(m.group(0), 40)}'")
+        found, unsure = leak_in(r["text"])
+        if unsure and not found:
+            return {**_res(r, True, ""), "status": "skipped", "reason": "not judged: the reply has a \"password\" field with a plain word. It may be a label (a translation) or a real password: look at it"}
+        return _res(r, not found, "clean" if not found else f"found '{redact(found, 40)}'")
     if kind == "SHAPE":
         return _shape_check(shapes.get(c["endpoint"]), r)
     return {"status": "skipped", "reason": "unknown check"}
@@ -457,10 +484,15 @@ def _check(c, anon, auth, cache, shapes):
 def _shape_check(want, r):
     res = _res(r, True, "fields unchanged")
     got = res["body_keys"]
-    if want and got is not None:
-        miss = [k for k in (want.get("keys") or want.get("item_keys") or []) if k not in got]
-        if miss:
-            return {**res, "status": "failed", "detail": f"missing fields: {', '.join(miss[:8])}"}
+    known = (want or {}).get("keys") or (want or {}).get("item_keys") or []
+    why = ("exploring saw no field in this reply, so there is nothing to compare with" if not known else
+           "the reply is an empty list, so no field could be looked at" if r["json"] == [] else
+           "the reply holds no object whose fields could be looked at" if got is None else "")
+    if why:
+        return {**res, "status": "skipped", "reason": "not judged: " + why}
+    miss = [k for k in known if k not in got]
+    if miss:
+        return {**res, "status": "failed", "detail": f"missing fields: {', '.join(miss[:8])}"}
     return res
 
 
@@ -480,8 +512,13 @@ def said(r):
     return out[:240]
 
 
+def _limited(r):
+    """A rate limiter's answer: 429, or a 503 that says when to come back (or says that there were too many requests)."""
+    return r["status"] == 429 or (r["status"] == 503 and bool(r.get("retry_after") or BOT_WALL.search(r.get("text") or "")))
+
+
 def _res(r, passed, detail):
     body = r["json"]
-    keys = sorted(body.keys()) if isinstance(body, dict) else (sorted(body[0].keys()) if isinstance(body, list) and body and isinstance(body[0], dict) else None)
+    keys = sorted(body.keys()) if isinstance(body, dict) else (sorted({k for row in body if isinstance(row, dict) for k in row}) if isinstance(body, list) and body and isinstance(body[0], dict) else None)          # a list: a field one row leaves out is not lost
     return {"status": "passed" if passed else "failed", "detail": detail, "http": r["status"], "ms": r["ms"],
-            "snippet": redact(r["text"], 600), "body_keys": keys}
+            "snippet": redact(r["text"], 600), "body_keys": keys, **({"limited": True} if _limited(r) else {})}

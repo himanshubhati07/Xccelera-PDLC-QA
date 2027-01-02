@@ -24,25 +24,51 @@ TEXT_MAX = 12000
 KEEP = 60                                       # traces kept per project
 
 # USD per 1M tokens (input, output): public list prices, used only to ESTIMATE when the product reports tokens but no cost.
-# The first matching name wins, so more specific names come first.
+# A model is priced only under its own name (a date or "latest" after it is the same model): "gpt-5-pro" is not "gpt-5".
 PRICES = [
     ("gpt-4o-mini", 0.15, 0.60), ("gpt-4o", 2.50, 10.00), ("gpt-4.1-nano", 0.10, 0.40), ("gpt-4.1-mini", 0.40, 1.60), ("gpt-4.1", 2.00, 8.00),
     ("gpt-5-nano", 0.05, 0.40), ("gpt-5-mini", 0.25, 2.00), ("gpt-5", 1.25, 10.00), ("o4-mini", 1.10, 4.40), ("o3-mini", 1.10, 4.40), ("o3", 2.00, 8.00),
-    ("gpt-3.5", 0.50, 1.50), ("claude-3-5-haiku", 0.80, 4.00), ("claude-3-haiku", 0.25, 1.25), ("haiku", 1.00, 5.00), ("sonnet", 3.00, 15.00),
-    ("opus", 15.00, 75.00), ("gemini-1.5-flash", 0.075, 0.30), ("gemini-2.0-flash", 0.10, 0.40), ("gemini-2.5-flash", 0.30, 2.50), ("flash", 0.30, 2.50),
+    ("gpt-3.5", 0.50, 1.50), ("gemini-1.5-flash", 0.075, 0.30), ("gemini-2.0-flash", 0.10, 0.40), ("gemini-2.5-flash", 0.30, 2.50), ("flash", 0.30, 2.50),
     ("gemini-1.5-pro", 1.25, 5.00), ("gemini-2.5-pro", 1.25, 10.00), ("mistral-large", 2.00, 6.00), ("mistral-small", 0.20, 0.60),
     ("llama-3.1-8b", 0.05, 0.08), ("llama-3.1-70b", 0.60, 0.80), ("deepseek-chat", 0.27, 1.10), ("deepseek-reasoner", 0.55, 2.19),
 ]
+# Claude is priced per version (platform.claude.com pricing page, checked 31 Dec 2026; the retired 3.x models are not on it
+# and keep their last list price). A name without a version, or a version not listed here, has no price: never guessed.
+CLAUDE = {
+    "fable-5-2": (8.00, 40.00), "mythos-5-2": (8.00, 40.00), "fable-5-1": (10.00, 50.00), "mythos-5-1": (10.00, 50.00), "fable-5": (10.00, 50.00), "mythos-5": (10.00, 50.00),
+    "opus-5-6": (4.00, 20.00), "opus-5-5": (4.00, 20.00), "opus-5": (5.00, 25.00), "opus-4-8": (5.00, 25.00), "opus-4-7": (5.00, 25.00), "opus-4-6": (5.00, 25.00),
+    "opus-4-5": (5.00, 25.00), "opus-4-1": (15.00, 75.00), "opus-4": (15.00, 75.00),
+    "sonnet-5-6": (2.00, 10.00), "sonnet-5-5": (2.00, 10.00), "sonnet-5": (2.00, 10.00), "sonnet-4-6": (3.00, 15.00), "sonnet-4-5": (3.00, 15.00), "sonnet-4": (3.00, 15.00),
+    "sonnet-3-7": (3.00, 15.00), "sonnet-3-5": (3.00, 15.00),
+    "haiku-5-5": (0.10, 0.50), "haiku-4-5": (1.00, 5.00), "haiku-3-5": (0.80, 4.00), "haiku-3": (0.25, 1.25),
+}
+LONG_PROMPT = {"haiku-5-5": 100_000}             # above this many input tokens the price is higher; a step's total cannot say which calls were
+
+
+def _plain(model):
+    m = (model or "").lower().split("/")[-1]                                       # "openai/gpt-4o" is gpt-4o
+    m = re.sub(r"^(?:(?:[a-z]{2}|apac|global)\.)?(?:anthropic|meta|mistral|google)\.", "", m)
+    m = re.sub(r"(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2}|-\d{4}|-00\d|-latest|-instruct|-v\d+(?::\d+)?)+$", "", m)
+    return "gpt-3.5" if m == "gpt-3.5-turbo" else "flash" if m == "gemini-flash" else m
+
+
+def _claude(m):
+    """"claude-sonnet-4.5" and "claude-3-7-sonnet" as "sonnet-4-5" and "sonnet-3-7"; "" for another maker's model."""
+    if not m.startswith("claude-"):
+        return ""
+    m = m[7:].replace(".", "-")
+    m = re.sub(r"^(\d(?:-\d)?)-(haiku|sonnet|opus)$", r"\2-\1", m)
+    return re.sub(r"-0$", "", m)
 
 
 def price_of(model):
-    m = (model or "").lower()
-    return next(((i, o) for name, i, o in PRICES if name in m), None)
+    m = _plain(model)
+    return CLAUDE.get(_claude(m)) if m.startswith("claude-") else {name: (i, o) for name, i, o in PRICES}.get(m)
 
 
 def estimate(model, tin, tout):
     p = price_of(model)
-    if not p or not (tin or tout):
+    if not p or not (tin or tout) or (tin or 0) > LONG_PROMPT.get(_claude(_plain(model)), float("inf")):
         return None
     return round(((tin or 0) * p[0] + (tout or 0) * p[1]) / 1_000_000, 6)
 
@@ -80,6 +106,7 @@ def totals(tr):
     n = tr["nodes"]
     costs = [x["cost"] for x in n if x["cost"]["value"] is not None]
     src = {c["source"] for c in costs}
+    unknown = sum(1 for x in n if x["cost"]["source"] == "partial" or x["cost"]["value"] is None and (x["models"] or x["tokens"]["in"] or x["tokens"]["out"]))
     t0 = [x["started"] for x in n if x["started"]]
     return {"steps": len(n), "done": sum(x["status"] == "done" for x in n), "failed": sum(x["status"] == "failed" for x in n),
             "running": next((x["label"] for x in n if x["status"] == "running"), ""), "waiting_person": next((x["label"] for x in n if x["status"] == "gate"), ""),
@@ -87,7 +114,7 @@ def totals(tr):
             "tokens_in": sum(x["tokens"]["in"] or 0 for x in n), "tokens_out": sum(x["tokens"]["out"] or 0 for x in n),
             "llm_calls": sum(1 for x in n for c in x["calls"] if c.get("tokens") or c.get("models")), "calls": sum(len(x["calls"]) for x in n),
             "cost": round(sum(c["value"] for c in costs), 6) if costs else None,
-            "cost_source": "not reported" if not costs else ("reported" if src == {"reported"} else "estimated" if src == {"estimated"} else "partly estimated"),
+            "cost_source": "not reported" if not costs else f"partial: {unknown} step(s) with AI use have no cost" if unknown else ("reported" if src == {"reported"} else "estimated" if src == {"estimated"} else "partly estimated"),
             "models": sorted({m for x in n for m in x["models"]})}
 
 
@@ -128,7 +155,8 @@ def stage_node(res, nid=None):
     reported = next((v for k, v in (res.get("usage_delta") or {}).items() if re.search(r"cost|spend|usd|amount", k, re.I) and isinstance(v, (int, float)) and v > 0), None)
     n["cost"] = cost_of(reported, n["models"][0] if n["models"] else "", n["tokens"]["in"], n["tokens"]["out"])
     if n["cost"]["source"] != "reported" and any(c["cost"] for c in n["calls"]):
-        n["cost"] = {"value": round(sum(c["cost"] or 0 for c in n["calls"]), 6), "source": "estimated"}
+        unpriced = any(c["cost"] is None and (c["models"] or c["tokens"]) for c in n["calls"])          # then the sum is only part of the cost
+        n["cost"] = {"value": round(sum(c["cost"] or 0 for c in n["calls"]), 6), "source": "partial" if unpriced else "estimated"}
     n["findings"] = [{"title": f.get("title", ""), "detail": f.get("detail", ""), "priority": f.get("priority", "")} for f in res.get("findings") or []]
     n["note"] = res.get("note", "")
     gate = any("gate" in (f.get("symptom", "") + f.get("title", "")).lower() for f in res.get("findings") or [])

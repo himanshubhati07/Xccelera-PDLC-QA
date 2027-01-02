@@ -29,13 +29,14 @@ def row(c):
     cid = c["id"]
     s = S.state(cid)
     runs = S.store.runs(S.API.cdir(cid))
-    ins = insights.project(runs, S.bugs_of(cid), tuple(set(S.DONE_STATES) | {"invalid"}))
+    ins = insights.project(runs, S.bugs_of(cid), tuple(set(S.DONE_STATES) | {"invalid"}), kinds={i["id"]: i.get("type") for i in s["suite"]})
     judged = [r for r in ins["runs"] if r["pass_rate"] is not None]
     big = [r for r in judged if r["total"] >= 5] or judged                  # a run of one or two tests says little about the whole product
-    last = big[-1] if big else None
+    latest = [r for r in ins["runs"] if r["total"] >= 5] or ins["runs"]     # the latest run is shown as it is, also when it could judge nothing
+    last = latest[-1] if latest else None
     sev = ins["bugs"]["by_severity"]
     return {"id": cid, "name": c.get("name") or cid, "url": c.get("url", ""), "items": len(s["suite"]),
-            "last": {"at": last["at"], "name": last["name"], "pass_rate": last["pass_rate"], "passed": last["passed"], "failed": last["failed"], "total": last["total"]} if last else None,
+            "last": {"at": last["at"], "name": last["name"], "pass_rate": last["pass_rate"], "passed": last["passed"], "failed": last["failed"], "unproven": last["unproven"], "total": last["total"]} if last else None,
             "trend": [r["pass_rate"] for r in big[-6:]], "open_bugs": ins["bugs"]["open"], "high_bugs": sev.get("Critical", 0) + sev.get("High", 0),
             "flaky": len(ins["flaky"]), "new_failures": len(ins["changes"]["new_failures"]), "busy": _busy(cid)}
 

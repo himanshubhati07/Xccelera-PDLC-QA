@@ -13,6 +13,7 @@ import re
 import string
 import time
 
+import checked
 import discover
 import inbox
 from core import redact
@@ -117,7 +118,7 @@ FILL_JS = """(v) => {
     else if (/user ?name|login|handle/.test(hint)) { set(e, v.user); filled.push('user name'); }
     else if (/name/.test(hint)) { set(e, 'Atlas Test'); filled.push('name'); }
     else if (t === 'tel' || /phone|mobile/.test(hint)) { continue; }
-    else if (e.required) { set(e, 'Atlas test'); filled.push(hint.trim().slice(0, 30) || 'a required box'); }
+    else if (e.required) { set(e, 'Atlas test'); filled.push(hint.trim().slice(0, 30).replace(/[\\uD800-\\uDBFF]$/, '') || 'a required box'); }
   }
   return filled;
 }"""
@@ -182,30 +183,39 @@ def refusal_checks(br, base, progress=lambda m: None):
     try:
         path = open_signup(first, base)
         if not path:
+            checked.skip(tuple(CAUSES))
             return cards, proof, ["no sign-up page was found, so the sign-up checks were skipped"]
         two = first.locator('input[type="password"]:visible').count() >= 2
     finally:
         first.context.close()
     if two:
         cases.append(("u_mismatch", "two different passwords", lambda: (_fake_email(), strong_password(), strong_password())))
+    else:
+        checked.na("u_mismatch")
     for key, what, make in cases:
         pg = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
         try:
             progress(f"Sign-up with {what}")
             if not open_signup(pg, base):
+                checked.skip((key, "u_crash"))
                 notes.append(f"the sign-up page did not open again for “{what}”")
                 continue
             email, pw, pw2 = make()
             out, msg = _submit_and_read(pg, email, pw, pw2)
             if out == "crashed":
+                checked.skip(key)
                 cards.append(_card_for("u_crash", path, f"with {what}: {msg}"))
             elif out == "accepted":
+                checked.ok("u_crash")
                 cards.append(_card_for(key, path, f"with {what} the sign-up said: “{redact(msg, 120)}”"))
             elif out == "refused":
+                checked.ok((key, "u_crash"))
                 proof.append(f"sign-up refuses {what}" + (f": “{redact(msg, 90)}”" if msg else ""))
             else:
+                checked.skip((key, "u_crash"))
                 notes.append(f"with {what} the page showed no clear answer")
         except Exception as exc:                                                   # noqa: BLE001
+            checked.skip((key, "u_crash"))
             notes.append(f"the check with {what} stopped: {redact(str(exc).splitlines()[0], 100)}")
         finally:
             pg.context.close()
@@ -222,21 +232,27 @@ def real_signup(br, base, box, progress=lambda m: None, reader=None, wait=120):
     try:
         path = open_signup(pg, base)
         if not path:
+            checked.skip(("u_broken", "u_nomail", "u_nologin"))
             return cards, proof, ["no sign-up page was found"]
         progress(f"Creating a test account ({email})")
         since = time.time()
         out, msg = _submit_and_read(pg, email, pw)
         if out == "crashed":
+            checked.skip(("u_broken", "u_nomail", "u_nologin"))
             return [_card_for("u_crash", path, f"a correct sign-up: {msg}")], proof, notes
         if out in ("refused", "silent"):
+            checked.skip(("u_nomail", "u_nologin"))
             return [_card_for("u_broken", path, f"a correct sign-up ({email}, a strong password) " + (f"was refused: “{redact(msg, 120)}”" if out == "refused" else "got no answer"))], proof, notes
         proof.append(f"a correct sign-up is accepted ({email})")
+        checked.ok(("u_broken", "u_crash"))
         progress("Waiting for the confirmation e-mail in the test inbox")
         m = inbox.wait_for(address, password, since, "link", to=email, host=host, timeout=wait, reader=reader) or \
             inbox.wait_for(address, password, since, "code", to=email, host=host, timeout=5, reader=reader)
         if not m:
+            checked.skip("u_nologin")
             cards.append(_card_for("u_nomail", path, f"nothing arrived for {email} within {wait // 60} minutes"))
             return cards, proof, notes
+        checked.ok("u_nomail")
         proof.append(f"the confirmation e-mail arrived (“{redact(m['subject'], 70)}”)")
         if m.get("link"):
             pg.goto(m["link"], wait_until="domcontentloaded", timeout=30000)
@@ -249,6 +265,7 @@ def real_signup(br, base, box, progress=lambda m: None, reader=None, wait=120):
         login = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
         try:
             if discover.ui_login(login, base, email, pw):
+                checked.ok("u_nologin")
                 proof.append("the new account signs in")
             else:
                 cards.append(_card_for("u_nologin", path, f"{email} could not sign in after the confirmation"))
@@ -305,5 +322,6 @@ def run(br, base, box=None, progress=lambda m: None, reader=None):
         c, p, n = real_signup(br, base, box, progress, reader)
         cards, proof, notes = cards + c, proof + p, notes + n
     else:
+        checked.skip(("u_broken", "u_nomail", "u_nologin"))
         notes.append("the real sign-up (account, confirmation e-mail, first sign-in) needs a test inbox: add one in the Credentials tab (kind: test inbox)")
     return cards, proof, notes

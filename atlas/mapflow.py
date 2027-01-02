@@ -120,11 +120,12 @@ def test_map(cid):
         return None
     cdir = S.API.cdir(cid)
     s = S.state(cid)
-    results = {k: v["status"] for k, v in S.last_status(cid).items()}
+    latest = S.last_status(cid, cases=True)
+    results = {k: v["status"] for k, v in latest.items()}
     golden = aieval.golden_load(cdir)
     runs = _ai_run_files(cid)
     meta = aieval.golden_version(cdir, golden, save=False) if golden else {}
-    extra = {"versions": bool((meta or {}).get("history")), "ai_schedule": bool(sched_mod.read(cdir, "ai_schedule").get("enabled")),
+    extra = {"checked": {k: v["checked"] for k, v in latest.items() if "checked" in v}, "versions": bool((meta or {}).get("history")), "ai_schedule": bool(sched_mod.read(cdir, "ai_schedule").get("enabled")),
              "schedule": bool(sched_mod.read(cdir).get("enabled")), "reviewed": any((r.get("human") or {}).get("verdict") for run in runs for r in run.get("rows", [])),
              "manual_topics": [m.group(1) for c in manual_mod.load(cdir).get("own", []) for m in [IDEA_MODULE.match(c.get("module") or "")] if m]}
     have = testmap.coverage_keys(s["suite"], results, golden, runs, s, extra)

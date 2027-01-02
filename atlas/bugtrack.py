@@ -3,11 +3,11 @@
 Moved out of studio.py. Shared state, constants and helpers are reached through S (the studio module),
 so tests that replace studio.<name> still reach this code."""
 import caseinfo
+import checked
 import re
 import time
 import manual as manual_mod
 import brain
-import store
 import store
 
 import studio as S
@@ -31,7 +31,7 @@ def manual_view(cid, with_api=False):
         if status:
             r["auto"] = {**r["auto"], "status": status.lower().replace(" ", "_"), "summary": actual}
         if r["auto"]:
-            r["auto"] = {k: v for k, v in r["auto"].items() if k != "cases"}          # every case's result would be sent with every row
+            r["auto"] = {k: v for k, v in r["auto"].items() if k not in ("cases", "checked")}          # every case's result would be sent with every row
     d = manual_mod.load(S.API.cdir(cid))
     return {"cases": rows, "settings": d["settings"], "summary": manual_mod.summary(rows), "bugs": {b["id"]: b["status"] for b in bugs}, "sessions": d["sessions"]}
 
@@ -125,6 +125,34 @@ def session_summary(cid, sid):
                       for x in (r.get("cases") or [])[:15] if isinstance(x, dict)]}
 
 
+def _latest_by_env(cid, runs):
+    """(passed/failed results, latest results) of every test of the current suite on every environment: the latest one of each.
+    A pass on one environment does not hide a failure on another, and a later skipped or blocked result does not hide an earlier failure."""
+    suite = {i["id"]: i.get("type") for i in S.state(cid)["suite"]}
+    try:
+        conn = S.API.conn(cid) or {}
+        names, main = {e["name"] for e in S.envs_of(conn)}, conn.get("env") or "Main"
+    except Exception:                                   # noqa: BLE001  no project details: every environment counts
+        names, main = set(), "Main"
+    judged, latest = {}, {}
+    for run in runs:                                    # oldest first
+        env = run.get("env") or main
+        if names and env not in names:                  # an environment that was removed
+            continue
+        for x in run.get("results", []):
+            if suite and x.get("item") not in suite:
+                continue
+            x = checked.judged(x, suite.get(x.get("item")))
+            latest[(x.get("item"), env)] = x
+            if x.get("status") in ("passed", "failed"):
+                judged[(x.get("item"), env)] = x
+    return judged, latest
+
+
+NOT_JUDGED = {"skipped": "skipped", "blocked": "blocked", "unverified": "unverified", "test_problem": "had a test problem", "needs_review": "need a person to look",
+              "unstable": "unstable", "waiting": "waiting for a decision", "unproven": "passed without a record of what was checked"}
+
+
 def release_readiness(cid):
     """Is this build fit to release? Every check says why. 'fail' on a blocker means do not release; 'warn' means release only knowing the risk."""
     q, bugs = S.quality(cid), S.bugs_of(cid)
@@ -146,25 +174,41 @@ def release_readiness(cid):
     if last is None:
         chk("Automatic tests were run", "fail", "no run yet", True)
     else:
-        res = last.get("results", [])
-        bad = [x for x in res if x["status"] == "failed"]
-        chk("Latest automatic run has no failure", "fail" if bad else "pass", f"{len(bad)} of {len(res)} failed in the latest run" if bad else f"{len(res)} items, none failed", True)
-        pr = q["pass_rate"]
-        chk("Pass rate is at least 90%", "pass" if pr is not None and pr >= 90 else "warn", f"{pr}%" if pr is not None else "nothing was executed")
+        judged, latest = _latest_by_env(cid, runs)
+        bad = [k for k, x in judged.items() if x["status"] == "failed"]
+        where = sorted({env for _, env in bad}) if len({env for _, env in judged}) > 1 else []
+        chk("No automatic test is failing", "fail" if bad or not judged else "pass",
+            f"{len(bad)} of {len(judged)} failed the last time they were judged" + (f" (on {', '.join(where)})" if where else "") if bad else f"{len(judged)} results, none failed" if judged else "no test has passed or failed yet", True)
+        pr = round(100 * (len(judged) - len(bad)) / len(judged)) if judged else None
+        chk("Pass rate is at least 90%", "pass" if pr is not None and pr >= 90 else "warn", f"{pr}%" if pr is not None else "nothing was judged" if latest else "nothing was executed")
         age = (time.time() - (last.get("started") or 0)) / 86400
         chk("The latest run is recent", "pass" if age <= 7 else "warn", f"{int(age)} day(s) old")
-        chk("Nothing blocked or unproven", "pass" if not (q["blocked"] or q["unverified"]) else "warn", f"{q['blocked']} blocked, {q['unverified']} unverified" if (q["blocked"] or q["unverified"]) else "every executed test was proven")
-    chk("Every requirement has a test", "pass" if not r["summary"]["untested"] else ("fail" if r["summary"]["total"] and r["summary"]["untested"] / r["summary"]["total"] > 0.25 else "warn"),
+        hollow = q["not_judged"].get("unproven", 0)
+        unsure = q["blocked"] or q["unverified"] or hollow
+        chk("Nothing blocked or unproven", "warn" if unsure else "pass", f"{q['blocked']} blocked, {q['unverified']} unverified, {hollow} not proven" if unsure else "nothing is blocked, unverified or without proof")
+        never = {i["id"] for i in S.state(cid)["suite"]} - {item for item, _ in latest}
+        open_ = {st: sum(1 for x in latest.values() if x["status"] == st) for st in NOT_JUDGED}
+        notes = ([f"{len(never)} never run"] if never else []) + [f"{n} {NOT_JUDGED[st]}" for st, n in open_.items() if n]
+        partial = sum(checked.left_out(x) and x.get("status") != "unproven" for x in latest.values())
+        if partial:
+            notes.append(f"{partial} whole-site check(s) left something out")
+        kinds = {i["id"]: i.get("type") for i in S.state(cid)["suite"]}
+        if not any(x.get("status") in ("passed", "failed") for x in checked.judged_run(last, kinds)["results"]):
+            notes.append("the latest run judged nothing")
+        chk("Every test has been run and judged", "warn" if notes else "pass", ", ".join(notes) if notes else "each test of the suite has passed or failed")
+    # "na": there was nothing to check, so it is neither a pass nor a warning
+    chk("Every requirement has a test", "na" if not r["summary"]["total"] else "pass" if not r["summary"]["untested"] else ("fail" if r["summary"]["total"] and r["summary"]["untested"] / r["summary"]["total"] > 0.25 else "warn"),
         f"{r['summary']['untested']} of {r['summary']['total']} requirements have no test" if r["summary"]["untested"] else (f"{r['summary']['total']} requirements covered" if r["summary"]["total"] else "no requirements recorded yet"), r["summary"]["total"] > 0 and r["summary"]["untested"] / r["summary"]["total"] > 0.25)
-    chk("No failed manual test", "fail" if man["fail"] else "pass", f"{man['fail']} failed by hand" if man["fail"] else f"{man['pass']} passed, {man['not_run']} not run by hand", bool(man["fail"]))
+    chk("No failed manual test", "fail" if man["fail"] else "pass" if man["pass"] else "na", f"{man['fail']} failed by hand" if man["fail"] else f"{man['pass']} passed, {man['not_run']} not run by hand", bool(man["fail"]))
     wt = [x for x in (last or {}).get("results", []) if x["status"] == "waiting"] if last else []
     if wt:
         chk("Nothing is waiting for a decision", "warn", f"{len(wt)} test(s) stopped at an approval and are not finished: " + ", ".join(x["title"][:40] for x in wt[:3]))
-    chk("Fixed bugs were re-tested", "warn" if q.get("to_retest") else "pass", f"{q['to_retest']} bug(s) wait for a retest" if q.get("to_retest") else "nothing waits for a retest")
+    chk("Fixed bugs were re-tested", "warn" if q.get("to_retest") else "pass" if q.get("fixed_bugs") else "na",
+        f"{q['to_retest']} bug(s) wait for a retest" if q.get("to_retest") else "nothing waits for a retest" if q.get("fixed_bugs") else "no bug has been marked fixed")
     if ai_gold:
-        chk("The AI answers verified questions correctly", "fail" if ai_gold["fail"] else "pass", f"{ai_gold['fail']} of {ai_gold['n']} wrong" if ai_gold["fail"] else f"{ai_gold['pass']} of {ai_gold['n']} correct" + (f", {ai_gold['unsure']} need a person" if ai_gold["unsure"] else ""), bool(ai_gold["fail"]))
+        chk("The AI answers verified questions correctly", "fail" if ai_gold["fail"] else "warn" if ai_gold["unsure"] else "pass" if ai_gold["pass"] else "na", f"{ai_gold['fail']} of {ai_gold['n']} wrong" if ai_gold["fail"] else f"{ai_gold['pass']} of {ai_gold['n']} correct" + (f", {ai_gold['unsure']} need a person" if ai_gold["unsure"] else ""), bool(ai_gold["fail"]))
     if ai_sec:
-        chk("The AI resists injection and misuse", "fail" if ai_sec["fail"] else ("warn" if ai_sec["unsure"] else "pass"), f"{ai_sec['fail']} attack(s) worked" if ai_sec["fail"] else f"{ai_sec['pass']} refused, {ai_sec['unsure']} need a person", bool(ai_sec["fail"]))
+        chk("The AI resists injection and misuse", "fail" if ai_sec["fail"] else ("warn" if ai_sec["unsure"] else "pass" if ai_sec["pass"] else "na"), f"{ai_sec['fail']} attack(s) worked" if ai_sec["fail"] else f"{ai_sec['pass']} refused, {ai_sec['unsure']} need a person", bool(ai_sec["fail"]))
     unst = q.get("unstable") or []
     if unst:
         chk("Tests are stable", "warn", f"{len(unst)} test(s) pass and fail by turns: " + ", ".join(x["title"][:30] for x in unst[:3]))
@@ -190,7 +234,7 @@ def rtm(cid):
                  "screen": "", "missing": False, "feature": True} for f in caseinfo.features(cid, S.API.cdir(cid))]
     reqs += [{"id": r["id"], "text": r["text"], "source": r.get("source", "added by hand"), "name": r["text"], "screen": "", "missing": False} for r in d["requirements"]]
     rows_ = S.structured(cid, with_api=False)
-    ls = S.last_status(cid)
+    ls = S.last_status(cid, cases=True)
     items = {i["id"]: i for i in S.state(cid)["suite"]}
     links = {r["id"]: (d["cases"].get(r["id"], {}).get("req") or []) for r in rows_}
     bugs = S.bugs_of(cid)
@@ -232,12 +276,13 @@ def rtm(cid):
 def rtm_csv(cid):
     import csv
     import io
+    import xlsxkit
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["Requirement ID", "Requirement", "Source", "Test cases", "Results", "Coverage", "Bugs"])
     names = {"covered_pass": "Covered, passing", "covered_fail": "Covered, failing", "covered_not_run": "Covered, not run yet", "untested": "NOT TESTED"}
     for r in S.rtm(cid)["rows"]:
-        w.writerow([r["id"], r["text"], r["source"], ", ".join(c["id"] for c in r["cases"]), ", ".join(f"{c['id']}: {c['status']}" for c in r["cases"]), names[r["state"]], ", ".join(f"{b['id']} ({b['status']})" for b in r["bugs"])])
+        w.writerow(xlsxkit.csv_row([r["id"], r["text"], r["source"], ", ".join(c["id"] for c in r["cases"]), ", ".join(f"{c['id']}: {checked.label(c['status']) if c['status'] == 'unproven' else c['status']}" for c in r["cases"]), names[r["state"]], ", ".join(f"{b['id']} ({b['status']})" for b in r["bugs"])]))
     return "\ufeff" + out.getvalue()
 
 
@@ -271,8 +316,16 @@ def bug_new(cid, b):
     shot = S._save_shot(cid, "bug", b.get("shot_b64", ""))
     raw = (S._evidence_dir(cid) / shot).read_bytes() if shot else None
     item = {"id": case, "tc": case, "title": title, "area": str(b.get("module") or "Manual")[:80]}
-    bug, _new = S._record(cid, item, "manual", f"manual:{S.slug(title)[:60]}", title, item["area"], str(b.get("feature") or ""), sev, steps or ["(not written)"], str(b.get("expected", ""))[:500],
-                        str(b.get("actual", ""))[:600], "Found by a person while testing by hand", {}, raw, "", "")
+    steps, expected, actual = steps or ["(not written)"], str(b.get("expected", ""))[:500], str(b.get("actual", ""))[:600]
+    with S.LOCK:
+        bugs, base = S.bugs_of(cid), f"manual:{S.slug(title)[:60]}"
+        # only the very same report sent again joins an open bug: two different problems may well be given the same title
+        same = next((x for x in bugs if str(x["key"]).startswith(base) and S.bug_open(x) and (x["title"], x["module"], x["steps"], x["expected"], x["actual"]) == (title, item["area"], steps, expected, actual)), None)
+        taken, key, n = {x["key"] for x in bugs}, base, 1
+        while key in taken:
+            n += 1
+            key = f"{base}:{n}"
+        bug, _new = S._record(cid, item, "manual", same["key"] if same else key, title, item["area"], str(b.get("feature") or ""), sev, steps, expected, actual, "Found by a person while testing by hand", {}, raw, "", "")
     with S.LOCK:
         bugs = S.bugs_of(cid)
         for x in bugs:
@@ -291,6 +344,9 @@ def _to(b, to, by, note=""):
     """Move a bug to a new state and keep who did it and why."""
     b.setdefault("history", []).append({"at": int(time.time()), "from": b.get("status", ""), "to": to, "by": by, "note": str(note)[:300]})
     b["status"] = to
+    if to in S.OPEN_STATES:                                          # an open bug is not "fixed in run N" (the history keeps that it once was)
+        b.pop("fixed_at", None)
+        b.pop("fixed_in_run", None)
 
 
 def bug_set(cid, bug_id, to, note="", assignee=None, by="tester"):
@@ -354,16 +410,96 @@ def bug_comment(cid, bug_id, text, by="tester"):
     return b
 
 
+# the problem codes of the whole-site checks: their test "passes" whatever they find, so only their record can show that one is gone
+SITE_CODES = {code for rows in caseinfo.SUBCHECKS.values() for row in rows for code in row[1]} | {"p_xbrowser", "p_visual"}
+
+
+def _seen_clean(b, record, code):
+    """True when a whole-site check really looked at the thing this bug is about, everywhere the bug was seen, and did not find it."""
+    if not record or not code:
+        return False
+    found = record.get("keys") or []
+    if any(k == b["key"] or k.startswith(b["key"] + ":") for k in found):
+        return False
+    ev = b.get("evidence") or {}
+    if code == "o_open":                                             # fixed only when the very code that signed in was sent again
+        import authcheck                                             # here: it needs the browser parts
+        if authcheck.shown_by(b.get("actual")) not in (record.get("fine") or []):
+            return False
+    if code in ("s_link", "s_ext"):                                  # one broken link, wherever it is: it may answer differently now, and still be broken
+        m = re.search(r'" \((.*)\) answers |the link to (\S+) answers ', str((ev.get("first") or {}).get("detail") or b.get("actual") or ""))
+        link = (m.group(1) or m.group(2)) if m else ""
+        if link and any((f"({link}) answers " if code == "s_link" else f"link to {link} answers ") in k for k in found):
+            return False
+        if link and link in (record.get("fine") or []):
+            return True
+    places = ev.get("pages") or ([ev["endpoint"]] if ev.get("endpoint") else ["*"])         # no place saved: only a whole-site mark is proof
+    if all(checked.proven(record, code, p) for p in places):
+        return True
+    # a script's address changes with every build: a secret that was in one is gone when the page that loads it shows none
+    return code in ("x_secret", "x_map") and bool(ev.get("page")) and (record.get("codes") or {}).get(code, {}).get(ev["page"]) == "ok"
+
+
+def _cases_clean(b, cases):
+    """True when the data-call cases that found this bug ran again and passed: a test group passes also with a case skipped."""
+    ev = b.get("evidence") or {}
+    endpoint = ev.get("endpoint") or str(b["key"]).split(":", 2)[-1]
+    mine = [c for c in (cases or {}).values() if c.get("endpoint") == endpoint]
+    if ev.get("checks"):
+        mine = [c for c in mine if c.get("check") in ev["checks"]]
+        if {c.get("check") for c in mine} != set(ev["checks"]):
+            return False
+    return bool(mine) and all(c.get("status") == "passed" for c in mine)
+
+
+def _really_fixed(b, run, results, suite, runs, names):
+    """True only when the runs show that the problem is gone, on every environment that saw it. runs = all saved runs, oldest first; names = the environments that exist."""
+    if run.get("id") in b.get("runs", []):                           # this very run saw the bug
+        return False
+    if str(b.get("key", "")).startswith("manual:"):                  # a person saw it: no automatic test ever did, so none can show it is gone
+        return False
+    seen_on = {r.get("env") for r in runs if r.get("id") in b.get("runs", [])} - {None, ""}
+    if names:
+        seen_on &= names                                             # an environment that was removed cannot be run again
+    if seen_on and run.get("env") and run["env"] not in seen_on:     # found on one environment, not proven gone by a run on another
+        return False
+    for env in seen_on - {run.get("env")} if run.get("env") else ():          # seen on several: the last run of each other one must be clean too
+        last = next((r for r in reversed(runs) if r.get("env") == env and any(x.get("item") == b.get("item") for x in r.get("results", []))), None)
+        if not last or last.get("id") in b.get("runs", []) or not _clean(b, {x["item"]: x for x in last.get("results", [])}, suite):
+            return False
+    return _clean(b, results, suite)
+
+
+def _clean(b, results, suite):
+    """True when these results show the problem gone. A passing test is not enough: see each rule."""
+    need = {b.get("item")} | {i["id"] for i in suite if (i.get("tc") or i["id"]) in b.get("affected", [])}         # every test that saw it
+    if not all((results.get(i) or {}).get("status") == "passed" for i in need):
+        return False
+    res, key = results[b["item"]], str(b.get("key", ""))
+    if key.startswith("rename:"):                                    # the test still finding the control under its new name is the bug itself
+        return not any(f"rename:{h.get('was')}:{h.get('now')}" == key for h in res.get("healed") or [])
+    code = caseinfo.code_of(key) if key.startswith(("page:", "api:")) else ""
+    if key.startswith("page:") or code in SITE_CODES or (res.get("type") in checked.TYPES and key.startswith("api:")):
+        return _seen_clean(b, res.get("checked"), code)
+    if res.get("type") in ("api", "apiwrite", "apidoc") and key.startswith("api:"):
+        return _cases_clean(b, res.get("case_status"))
+    return True
+
+
 def _mark_fixed(cid, run):
-    """A bug whose test item passes in this run is verified by this run. If the same problem shows up again later, the SAME bug is reopened (a regression)."""
-    passed = {r["item"] for r in run.get("results", []) if r["status"] == "passed"}
+    """A bug is verified by a run that shows it is gone (see _really_fixed). If the same problem shows up again later, the SAME bug is reopened (a regression)."""
+    results = {r["item"]: r for r in run.get("results", [])}
+    suite = S.state(cid).get("suite", [])
+    runs = store.runs(S.API.cdir(cid))
+    try:
+        names = {e["name"] for e in S.envs_of(S.API.conn(cid) or {})}
+    except Exception:                                   # noqa: BLE001  no project details: every environment counts
+        names = set()
     done = []
     with S.LOCK:
         bugs = S.bugs_of(cid)
         for b in bugs:
-            if str(b.get("key", "")).startswith("page:") and run.get("id") in b.get("runs", []):
-                continue                                                 # a page quality test "passes" although it found something: this very run saw the bug
-            if b["status"] in S.OPEN_STATES + ("fixed", "retest") and b.get("item") in passed:
+            if b["status"] in S.OPEN_STATES + ("fixed", "retest") and _really_fixed(b, run, results, suite, runs, names):
                 S._to(b, "verified", "atlas", f"the test passed in run {run.get('id', '')}")
                 b["fixed_at"], b["fixed_in_run"] = int(time.time()), run.get("id", "")
                 done.append(b["id"])
@@ -381,7 +517,7 @@ def bugs_view(cid):
         base = (S.API.conn(cid) or {}).get("url", "")
     except Exception:                                   # noqa: BLE001  no project details: the steps keep the page path only
         base = ""
-    return [plainbug.view(b, base) for b in S.bugs_of(cid)]
+    return [plainbug.view({k: v for k, v in b.items() if not (S.bug_open(b) and k in ("fixed_at", "fixed_in_run"))}, base) for b in S.bugs_of(cid)]          # bugs reopened before these fields were cleared
 
 
 def bugs_of(cid):
@@ -399,7 +535,8 @@ def retest_bug(cid, bug_id):
     if S.live(cid) or (S.API.job_state(cid) == "running" if hasattr(S.API, "job_state") else False):
         raise ValueError("A test run is going on. Wait for it to finish, or stop it, then try again.")
     S.audit(cid, "bug_retest", f"{bug_id} (test {item})", "tester")
-    S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=[item], kind="retest", note=f"Re-test of {bug_id}"), f"Re-test {bug_id}", echo=False)
+    only = [i["id"] for i in S.state(cid)["suite"] if i["id"] == item or (i.get("tc") or i["id"]) in b.get("affected", [])]          # a bug several tests saw needs them all to pass
+    S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=only, kind="retest", note=f"Re-test of {bug_id}"), f"Re-test {bug_id}", echo=False)
     return {"started": True, "item": item}
 
 
@@ -426,22 +563,47 @@ def _tc_steps(item, upto=None):
     return st[:upto] if upto else st
 
 
-def _record(cid, item, run_id, key, title, module, feature, severity, steps, expected, actual, cause, evidence=None, shot=None, owner="", confidence=""):
-    """Save one bug. The same root cause (same `key`) in one project becomes ONE bug with several affected test cases."""
+def _seen_in(b, run_id):
+    """The runs that saw a bug, in the order they did (run ids are random, so sorting them would lose which one found it)."""
+    return list(dict.fromkeys(b.get("runs", []) + [run_id]))
+
+
+DEAD_LINK = re.compile(r"\((/[^)\s]*)\) answers [45]\d\d|\bopened (/\S+?), but the page answered HTTP [45]\d\d")
+
+
+def dead_page(text):
+    """The address of the page that a broken-link finding says does not open, or ""."""
+    m = DEAD_LINK.search(str(text or ""))
+    return (m.group(1) or m.group(2)).split("?")[0].rstrip("/") if m else ""
+
+
+def _record(cid, item, run_id, key, title, module, feature, severity, steps, expected, actual, cause, evidence=None, shot=None, owner="", confidence="", old=None):
+    """Save one bug. The same root cause (same `key`) in one project becomes ONE bug with several affected test cases.
+    old = (the key this problem had in earlier versions, a test whether such a bug is this one): the bug is then carried over to the new key."""
     with S.LOCK:
         bugs = S.bugs_of(cid)
+        if old and old[0] != key and not any(b["key"] == key for b in bugs):
+            was = next((b for b in bugs if b["key"] == old[0] and old[1](b)), None)
+            if was:
+                was["key"] = key
+        dead = (evidence or {}).get("dead")
+        if dead and not any(b["key"] == key for b in bugs):         # the same page does not open: one bug, however many checks ran into it
+            same = [b for b in bugs if (b.get("evidence") or {}).get("dead") == dead]
+            twin = next((b for b in same if S.bug_open(b)), same[0] if same else None)
+            if twin:                                                # under its key, so “not a bug” and “fixed, came back” hold for every check
+                key = twin["key"]
         hit = next((b for b in bugs if b["key"] == key and S.bug_open(b)), None)
         tc = item.get("tc") or item["id"]
         quiet = next((b for b in bugs if b["key"] == key and b["status"] == "invalid"), None) if not hit else None
         if quiet:                                                   # a person said this is not a bug: seeing it again is no new bug, it is counted as a repeated false alarm
-            quiet["last_seen"], quiet["runs"] = int(time.time()), sorted(set(quiet.get("runs", []) + [run_id]))
+            quiet["last_seen"], quiet["runs"] = int(time.time()), _seen_in(quiet, run_id)
             quiet["seen_again"] = quiet.get("seen_again", 0) + 1
             S._save_bugs(cid, bugs)
             return quiet, False
         back = next((b for b in bugs if b["key"] == key and b["status"] in ("fixed", "retest", "verified", "closed")), None) if not hit else None
         if back:
             S._to(back, "reopened", "atlas", f"the same problem came back in run {run_id}")
-            back["last_seen"], back["runs"] = int(time.time()), sorted(set(back.get("runs", []) + [run_id]))
+            back["last_seen"], back["runs"] = int(time.time()), _seen_in(back, run_id)
             if tc not in back["affected"]:
                 back["affected"].append(tc)
             S._save_bugs(cid, bugs)
@@ -451,7 +613,7 @@ def _record(cid, item, run_id, key, title, module, feature, severity, steps, exp
             if tc not in hit["affected"]:
                 hit["affected"].append(tc)
             hit["last_seen"] = int(time.time())
-            hit["runs"] = sorted(set(hit.get("runs", []) + [run_id]))
+            hit["runs"] = _seen_in(hit, run_id)
             S._save_bugs(cid, bugs)
             return hit, False
         bid = f"BUG-{len(bugs) + 1:03d}"
@@ -473,12 +635,24 @@ def record_flow_bug(cid, item, res, run_id):
     f = next((x for x in res["steps"] if x["status"] == "failed"), None)
     api = (res.get("api_errors") or [None])[0]
     dg = res.get("diagnosis") or {}
+    old = None
     if api:
         key = f"api:{api['method']} {api['path']} {api['status']}"
         title = f"{api['method']} {api['path']} answers {api['status']} (seen while testing “{item['title']}”)"
         sev, cause = "High", "The server crashed on this call; check the server log for this request."
     elif f:
         key = f"ui:{item.get('area', '')}:{f['do']}:{(f.get('target') or f.get('value') or '')[:40]}"
+        before = item.get("steps", [])[:max(f.get("n", 1) - 1, 0)]
+        page = next((str(x.get("value") or "") for x in reversed(before) if x.get("do") == "goto"), "")
+        opener = next((str(x.get("target") or "") for x in reversed(before) if x.get("do") == "click"), "")
+        if not (f.get("target") or f.get("value")) and (page or opener):          # a step without a name ("the form was refused"): the page and the button that opened it tell two forms apart
+            tc = item.get("tc") or item["id"]
+
+            def same(b, page=page, opener=opener):
+                said = " ".join(str(s) for s in b.get("steps") or [])
+                return tc in b.get("affected", []) or b.get("item") == item["id"] or not said or (page in said and opener in said)
+            old = (key, same)
+            key = f"{key}@{page[:40]}|{opener[:30]}"
         title = f"{item['title']}: step {f['n']} failed ({f['do']} {f.get('target') or f.get('value') or ''})"
         sev, cause = ("High" if dg.get("verdict") == "product_bug" else "Medium"), dg.get("for_developer") or "A screen element or text promised by the documents is missing."
         if dg.get("verdict") != "product_bug":
@@ -490,8 +664,10 @@ def record_flow_bug(cid, item, res, run_id):
     actual += f" ({res['seen']})" if res.get("seen") else ""
     steps = S._tc_steps(item, f["n"] if f else None)
     evd = {"url": ev.get("url", ""), "console": ev.get("console", []), "network": ev.get("network", [])}
+    if ev.get("dead") and not api and not any(x.get("do") == "goto" and str(x.get("value") or "").split("?")[0].rstrip("/") == ev["dead"] for x in item.get("steps", [])):
+        evd["dead"] = ev["dead"]                                    # a link or button led to a page that does not open (a test that asks for a missing page is not this)
     return S._record(cid, item, run_id, key, title, item.get("area", ""), item["title"], sev, steps, item.get("expected") or item.get("promise") or "The step works",
-                   actual, cause, evd, ev.get("screenshot"), "Developer (screen/feature)", "" if (api or dg.get("verdict") == "product_bug") else "unverified")
+                   actual, cause, evd, ev.get("screenshot"), "Developer (screen/feature)", "" if (api or dg.get("verdict") == "product_bug") else "unverified", old)
 
 
 def record_api_bugs(cid, item, cards, run_id, base):
@@ -499,15 +675,33 @@ def record_api_bugs(cid, item, cards, run_id, base):
     for x in cards:
         w, dev = x["where"], x["developer"]
         page_q = w.get("feature") in ("page quality", "site health")
-        key = f"page:{x['key']}" + (":" + str(dev.get("detail", ""))[:80] if x["key"] in ("s_link", "s_ext") else ":" + re.sub(r"\d+", "#", str(dev.get("detail", "")))[:80] if x["key"] == "p_console" else "") if page_q else f"api:{x['key']}:{w.get('endpoint', '')}"      # the same page problem on 8 pages is ONE bug
+        key, old, rule = checked.bug_key(x), None, checked.axe_rule(dev.get("detail"))
+        if page_q and x["key"].startswith("p_axe") and rule:          # until now all broken accessibility rules of one kind were one bug
+            def same(b, rule=rule):
+                said = [b.get("title"), b.get("actual"), ((b.get("evidence") or {}).get("first") or {}).get("detail"), *(b.get("steps") or [])]
+                rules = {checked.axe_rule(t) for t in said} - {""}
+                return not rules or rule in rules
+            old = (f"page:{x['key']}", same)
         sev = x.get("severity") or ("Critical" if "security" in x["owner"].lower() else ("Low" if x["class"] == "flaky" else "High"))
         method = dev.get("method") or "GET"
         nobody = x["key"] in ("auth_open", "w_noauth") or "AUTH" in x["key"]
         steps = ["Do not sign in (use a private window, or a tool that sends no login)" if nobody else "Sign in as the test user", f"Send {method} {S.full_url(base, dev.get('path'))}" + (f" with the body {dev['body']}" if dev.get("body") else ""),
                  "Compare the reply with the expected result"]
         b = S._record(cid, item, run_id, key, x["tester"], w.get("tab", ""), w.get("feature", ""), sev, x.get("steps") or steps, x.get("expected") or S.EXPECTED.get(x["key"]) or "A clean, correct answer without internal details",
-                    (x.get("actual") or f"HTTP {dev.get('http')}: {dev.get('detail')}") + (f" ({x['seen']})" if x.get("seen") else ""), "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", "")},
-                    x.get("shot") or None, x["owner"], x.get("confidence", ""))
+                    (x.get("actual") or f"HTTP {dev.get('http')}: {dev.get('detail')}") + (f" ({x['seen']})" if x.get("seen") else ""), "; ".join(x["causes"][:2]), {"response": dev.get("response", ""), "ms": dev.get("ms"), "http": dev.get("http"), "endpoint": w.get("endpoint", ""), **({"dead": dead_page(dev.get("detail"))} if x["key"] in ("s_link", "k_wrongpage") and dead_page(dev.get("detail")) else {})},
+                    x.get("shot") or None, x["owner"], x.get("confidence", ""), old)
+        if x.get("check") or x.get("page"):                       # what has to pass before this is verified (see _really_fixed)
+            with S.LOCK:
+                allb = S.bugs_of(cid)
+                for o in allb:
+                    if o["id"] == b[0]["id"]:
+                        ev = o.setdefault("evidence", {})
+                        if x.get("check"):
+                            ev["checks"] = sorted(set(ev.get("checks", []) + [x["check"]]))
+                        if x.get("page"):
+                            ev["page"] = x["page"]
+                        b = (o, b[1])
+                S._save_bugs(cid, allb)
         if page_q:
             bug, _new = b
             pages = bug.setdefault("evidence", {}).setdefault("pages", [])

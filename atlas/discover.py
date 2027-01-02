@@ -291,7 +291,7 @@ STATIC_FILE = re.compile(r"\.(svg|html?|css|m?js|map|json|xml|txt|png|jpe?g|gif|
 
 def _links(page, origin):
     """(nav_links, content_links) as [(path, label)]. Menu links keep their text; a content link (a row, a card) is labelled by its path pattern."""
-    raw = page.evaluate("Array.from(document.querySelectorAll('a[href]')).map(a=>({h:a.getAttribute('href').match(/^#(?!!?\\/\\w)/)?'':a.href,t:(b=>(b?(a.innerText||'').replace(b.innerText,''):(a.innerText||'')).trim().split('\\n')[0].trim().slice(0,40))([...a.querySelectorAll('*')].find(x=>!x.children.length&&/^\\d+\\+?$/.test((x.innerText||'').trim()))),n:!!a.closest('nav,aside,[role=navigation]')}))")
+    raw = page.evaluate("Array.from(document.querySelectorAll('a[href]')).map(a=>({h:a.getAttribute('href').match(/^#(?!!?\\/\\w)/)?'':a.href,t:(b=>(b?(a.innerText||'').replace(b.innerText,''):(a.innerText||'')).trim().split('\\n')[0].trim().slice(0,40).replace(/[\\uD800-\\uDBFF]$/, ''))([...a.querySelectorAll('*')].find(x=>!x.children.length&&/^\\d+\\+?$/.test((x.innerText||'').trim()))),n:!!a.closest('nav,aside,[role=navigation]')}))")
     seen, nav, other = set(), [], []
     for l in raw:
         href = l["h"] or ""
@@ -336,11 +336,11 @@ SURFACE_JS = """() => {
     if (!t && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = l.innerText; }
     if (!t) { const l = el.closest('label'); if (l) t = l.innerText; }
     for (let p = el.parentElement, i = 0; !t && p && i < 3; p = p.parentElement, i++) { const x = clean((p.innerText || '').split('\\n')[0]); if ([...p.querySelectorAll('option')].some(o => clean(o.text) === x) || [...p.querySelectorAll('h1')].some(h => clean(h.innerText) === x)) break; if (x && x.length <= 80) t = x; }
-    return clean(t || el.name || el.placeholder || '').slice(0, 80);
+    return clean(t || el.name || el.placeholder || '').slice(0, 80).replace(/[\\uD800-\\uDBFF]$/, '');
   };
   const files = [...document.querySelectorAll('input[type=file]')].map(e => ({accept: e.accept || '', multiple: e.multiple, label: labelFor(e), name: e.name || e.id || ''}));
   const boxes = [...document.querySelectorAll('textarea,[contenteditable=""],[contenteditable="true"],[role=textbox],input[type=text],input[type=number],input[type=url],input[type=email],input[type=tel],input[type=search],input[type=date],input:not([type]),select')].filter(vis).map(e => ({
-    tag: e.tagName.toLowerCase(), type: e.type || '', placeholder: clean(e.placeholder || e.getAttribute('aria-label') || e.getAttribute('data-placeholder') || '').slice(0, 80),
+    tag: e.tagName.toLowerCase(), type: e.type || '', placeholder: clean(e.placeholder || e.getAttribute('aria-label') || e.getAttribute('data-placeholder') || '').slice(0, 80).replace(/[\\uD800-\\uDBFF]$/, ''),
     name: e.name || e.id || '', label: labelFor(e), inForm: !!e.closest('form'), inDialog: !!e.closest('[role=dialog],dialog,.modal'), rows: e.rows || 0, required: !!e.required || e.getAttribute('aria-required') === 'true',
     readonly: !!e.readOnly || !!e.disabled, maxlength: e.maxLength > 0 ? e.maxLength : 0, pattern: e.pattern || '', min: e.min || '', max: e.max || '', options: e.tagName === 'SELECT' ? [...e.options].slice(0, 8).map(o => clean(o.text)) : []}));
   const rowOf = b => b.closest('tr,[role=row],li');
@@ -351,7 +351,7 @@ SURFACE_JS = """() => {
     const first = t => clean(t.innerText || t.getAttribute('aria-label') || '').split(' ')[0].toLowerCase(), w = first(b);
     return like.filter(x => first(x.querySelectorAll(q)[i]) === w).length >= 2 ? 'row:' + r.tagName + ':' + i + ':' + w : ''; };
   const btns = [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(vis).map(b => ({...(grp(b) ? {grp: grp(b)} : {}),
-    text: clean(b.innerText || b.value || b.getAttribute('aria-label') || b.title).slice(0, 60), disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true',
+    text: clean(b.innerText || b.value || b.getAttribute('aria-label') || b.title).slice(0, 60).replace(/[\\uD800-\\uDBFF]$/, ''), disabled: !!b.disabled || b.getAttribute('aria-disabled') === 'true',
     inNav: !!b.closest('nav,aside,header,[role=navigation]'), inDialog: !!b.closest('[role=dialog],dialog,.modal')}));
   const chips = [...document.querySelectorAll('button,[role=button],a')].filter(b => vis(b) && !/^(https?:|\\/|#\\/|mailto:|tel:)/.test(b.getAttribute('href') || '') && !b.closest('nav,aside,header,[role=navigation]')).map(b => clean(b.innerText))
     .filter(t => t.length >= 25 && t.length <= 220 && t.split(' ').length >= 5).slice(0, 8);
@@ -371,7 +371,7 @@ STEPPER_JS = """() => {
   return [...ol.children].map((li, i) => {
     const parts = (li.innerText || '').trim().split('\\n').map(x => x.trim()).filter(Boolean);
     const svg = [...li.querySelectorAll('svg')].map(s => s.getAttribute('class') || '').join(' ');
-    return {i, name: (parts[0] || '').slice(0, 40), state: (parts[1] || '').slice(0, 30), summary: parts.slice(2).join(' | ').slice(0, 220), check: /check/.test(svg), current: !!li.querySelector('[aria-current]')};
+    return {i, name: (parts[0] || '').slice(0, 40).replace(/[\\uD800-\\uDBFF]$/, ''), state: (parts[1] || '').slice(0, 30).replace(/[\\uD800-\\uDBFF]$/, ''), summary: parts.slice(2).join(' | ').slice(0, 220).replace(/[\\uD800-\\uDBFF]$/, ''), check: /check/.test(svg), current: !!li.querySelector('[aria-current]')};
   });
 }"""
 DONE = re.compile(r"done|approved|complete|signed|passed|ready", re.I)

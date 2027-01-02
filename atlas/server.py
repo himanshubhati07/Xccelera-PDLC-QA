@@ -23,15 +23,33 @@ import compreport, factory, flowview, insights, mapflow  # noqa: E402,E401
 import agentrun, agents, aieval, apiagent, apidoc, discover, explain, judge, schedule, studio, testgen, vault   # noqa: E402,E401
 from core import DATA, NO_LOGIN, ROOT, SITE, Progress, creds_from_env, host_of, load_json, read_env_file, redact, save_json, slug   # noqa: E402
 
-PORT = 8910
+PORT = int(os.environ.get("ATLAS_PORT") or 8910)
 MAX_UPLOAD = 400 * 1024 * 1024                   # drawings and BOQ files can be large
 CONN_FILE = DATA / "connections.json"
 PASSWORDS, JOBS, LOCK = {}, {}, threading.Lock()
+CONN_LOCK = threading.RLock()                    # the project list: read, changed and written by one thread at a time
 
 
 # ------------------------------------------------------------------ storage
+class ProjectListUnreadable(RuntimeError):
+    pass
+
+
 def conns():
-    return load_json(CONN_FILE, [])
+    """The projects. Only a missing file means there are none: a file that cannot be read is tried again and then raised, so it is never taken for an empty list and written back."""
+    with CONN_LOCK:
+        for i in range(5):
+            try:
+                got = json.loads(CONN_FILE.read_text(encoding="utf-8-sig"))
+                if not isinstance(got, list):
+                    raise ValueError("it does not hold a list of projects")
+                return got
+            except FileNotFoundError:
+                return []
+            except (OSError, ValueError) as exc:
+                if i == 4:
+                    raise ProjectListUnreadable(f"the project list could not be read, so nothing was changed. Look at {CONN_FILE} ({exc})") from exc
+                time.sleep(0.15 * (i + 1))
 
 
 ORDER_FILE = DATA / "project_order.json"
@@ -76,9 +94,15 @@ class ProjectDeleted(RuntimeError):
     pass
 
 
+class BadProjectId(ValueError):
+    pass
+
+
 def cdir(cid):
-    if studio.cancelled(cid):
+    if studio.cancelled(cid) or cid in studio.GONE:
         raise ProjectDeleted("this project was deleted while the job was running: the job stops here")      # a deleted project's job must not recreate its folder
+    if not core.folder_ok(cid):
+        raise BadProjectId("that is not a project id")                                                       # nothing outside the data folder is ever touched
     d = DATA / cid
     d.mkdir(exist_ok=True)
     return d
@@ -114,15 +138,17 @@ def start_job(cid, kind, fn):
 
 # ------------------------------------------------------------------ studio glue
 def save_conn(c, password=""):
-    if studio.cancelled(c.get("id")):
-        return                                                                 # the project was deleted while this job ran: a late save must not bring it back
-    if password:
-        PASSWORDS[c["id"]] = password
-    save_json(CONN_FILE, [x for x in conns() if x["id"] != c["id"]] + [c])
+    with CONN_LOCK:
+        if studio.cancelled(c.get("id")) or c.get("id") in studio.GONE:
+            return                                                             # the project was deleted while this job ran: a late save must not bring it back
+        if password:
+            PASSWORDS[c["id"]] = password
+        save_json(CONN_FILE, [x for x in conns() if x["id"] != c["id"]] + [c])
 
 
 def drop_conn(cid):
-    save_json(CONN_FILE, [x for x in conns() if x["id"] != cid])
+    with CONN_LOCK:
+        save_json(CONN_FILE, [x for x in conns() if x["id"] != cid])
     PASSWORDS.pop(cid, None)
 
 
@@ -146,7 +172,7 @@ def _studio_api():
     from types import SimpleNamespace
     return SimpleNamespace(conn=conn, creds=creds, cdir=cdir, start_job=start_job, do_discover=do_discover, usage_paths=usage_paths,
                            resolve_inputs=resolve_inputs, save_conn=save_conn, drop_conn=drop_conn,
-                           job_state=lambda cid: (JOBS.get(cid) or {}).get("state"), job_stop=job_stop)
+                           job_state=lambda cid: (JOBS.get(cid) or {}).get("state"), job_stop=job_stop, job_info=JOBS.get)
 
 
 def move_to_real_address(c):
@@ -180,7 +206,7 @@ def keep_old_ids(cid):
     tabs = tabs_of(cid, old)
     testgen.make_cases(tabs, public=old.get("public"), keep=cdir(cid))
     every = [e for t in tabs for f in t["features"] for e in f["endpoints"] if apiagent.testable(e) == ""]
-    docs = [apidoc.as_write_endpoint(e) for i in load_json(cdir(cid) / "studio.json", {}).get("suite", []) for e in i.get("doc_endpoints", [])]
+    docs = [apidoc.as_write_endpoint(e) for i in studio.state(cid)["suite"] for e in i.get("doc_endpoints", [])]
     apiagent.make_cases(every + docs, keep=cdir(cid))
 
 
@@ -307,11 +333,36 @@ def cards(c):
 
 # ------------------------------------------------------------------ http
 class H(BaseHTTPRequestHandler):
+    _answered = False
+
     def log_message(self, *a):
         pass
 
+    def end_headers(self):
+        self._answered = True
+        self.send_header("X-Frame-Options", "DENY")                      # no other page may show Atlas inside a frame and have the tester click in it
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        super().end_headers()
+
+    def answer(self, handle):
+        """Run one request. Whatever is wrong with it, the page gets a reply: a connection that is just closed tells nobody anything."""
+        self._answered = False
+        try:
+            return handle()
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as exc:                                                 # noqa: BLE001
+            first = redact((str(exc).splitlines() or [type(exc).__name__])[0], 200)
+            code, why = ((404, "this project was deleted") if isinstance(exc, ProjectDeleted) else
+                         (400, f"the request is not understood: {first}") if isinstance(exc, (ValueError, KeyError)) else (500, first))
+            if code != 404:
+                core.log_problem("server.request", f"{self.command} {urlparse(self.path).path}", exc)
+            self.close_connection = True
+            if not self._answered:
+                self.send(code, {"error": why})
+
     def send(self, code, obj, ctype="application/json"):
-        body = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
+        body = obj if isinstance(obj, bytes) else core.whole_text(json.dumps(obj, ensure_ascii=False)).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype != "application/json" else ""))
         self.send_header("Content-Length", str(len(body)))
@@ -321,10 +372,15 @@ class H(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
+        if n < 0:
+            raise ValueError("Content-Length is not a length")
         try:
-            return json.loads(self.rfile.read(n) or b"{}")
+            got = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return {}
+        if not isinstance(got, dict):
+            raise ValueError("a JSON object is expected")
+        return got
 
     def refused(self):
         """Only Atlas's own page (and tools on this computer) may talk to Atlas.
@@ -348,6 +404,12 @@ class H(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        return self.answer(self.get)
+
+    def do_POST(self):
+        return self.answer(self.post)
+
+    def get(self):
         if self.refused():
             return None
         u = urlparse(self.path)
@@ -383,9 +445,7 @@ class H(BaseHTTPRequestHandler):
             self.close_connection = True
             self.discard_body(n)
             return self.send(413, {"error": f"the file is {n / 1048576:.0f} MB; the limit is {MAX_UPLOAD // 1048576} MB"})
-        raw = Path(q.get("name") or "file").name
-        stem, ext = (raw.rsplit(".", 1) + [""])[:2] if "." in raw else (raw, "")
-        name = re.sub(r"[^A-Za-z0-9._-]", "_", stem)[:70] + ("." + re.sub(r"[^A-Za-z0-9]", "", ext)[:8] if ext else "")       # the ending (.dwg) is never cut off
+        name = core.safe_file(q.get("name"))
         folder = cdir(c["id"]) / "uploads"
         folder.mkdir(exist_ok=True)
         left = n
@@ -401,7 +461,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(400, {"error": "the upload was cut off before it finished: try again"})
         return self.send(200, {"file": name, "bytes": n})
 
-    def do_POST(self):
+    def post(self):
         if self.refused():
             return None
         u = urlparse(self.path)
@@ -467,18 +527,34 @@ def get_health(h, q, p):
     return h.send(200, {"ok": True, "judge_available": judge.available()})
 
 
+def each_project(projects, make, empty):
+    """make(c) for every project. One that cannot be read is listed with `empty` and the reason, so it never hides the others (and can still be deleted)."""
+    out = []
+    for c in projects:
+        try:
+            out.append(make(c))
+        except Exception as exc:                                                 # noqa: BLE001
+            core.log_problem("server.each_project", f"reading the project “{c.get('name')}”", exc, c.get("id"))
+            out.append({**c, **empty, "broken": redact(exc, 200)})
+    return out
+
+
 def get_connections(h, q, p):
-    return h.send(200, [public(c) for c in conns()])
+    return h.send(200, each_project(conns(), public, {"has_password": False, "discovered": False, "discovered_at": None, "summary": None, "last_run": None}))
 
 
 def get_studio_chat(h, q, p):
     if not q.get("id"):
         return h.send(400, {"error": "id is required"})
-    return h.send(200, studio.view(q["id"], int(q.get("since") or 0)))
+    if not known(q["id"]):                                                      # a poll still on its way when the project was deleted
+        return h.send(404, {"error": "project not found"})
+    held = [int(x) for x in str(q.get("open") or "").split(",") if x.isdigit()][:200]
+    return h.send(200, studio.view(q["id"], int(q.get("since") or 0), held))
 
 
 def get_studio_projects(h, q, p):
-    return h.send(200, [studio.project_card(x) for x in ordered(conns())])
+    nothing = {"docs": 0, "items": 0, "last_run": None, "cases": 0, "bugs_open": 0, "score": None, "env": "Main", "apis": 0, "pages": 0, "auto_approve": False}
+    return h.send(200, each_project(ordered(conns()), studio.project_card, nothing))
 
 
 def post_studio_projects_order(h, b, p):
@@ -495,7 +571,8 @@ def get_studio_insights(h, q, p):
     cid = q.get("id", "")
     if not conn(cid):
         return h.send(404, {"error": "project not found"})
-    return h.send(200, insights.project(studio.store.runs(cdir(cid)), studio.bugs_of(cid), tuple(set(studio.DONE_STATES) | {"invalid"}), studio.reviews(cid)))
+    return h.send(200, insights.project(studio.store.runs(cdir(cid)), studio.bugs_of(cid), tuple(set(studio.DONE_STATES) | {"invalid"}), studio.reviews(cid),
+                                          {i["id"]: i.get("type") for i in studio.state(cid)["suite"]}))
 
 
 def post_studio_review(h, b, p):
@@ -560,7 +637,9 @@ def get_studio_ai(h, q, p):
 
 
 def get_studio_ai_run(h, q, p):
-    r = studio.ai_run_get(q.get("id", "x"), q.get("run", ""))
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    r = studio.ai_run_get(q["id"], q.get("run", ""))
     return h.send(200, r) if r else h.send(404, {"error": "run not found"})
 
 
@@ -591,7 +670,9 @@ def get_studio_understanding(h, q, p):
 
 
 def get_studio_ai_report(h, q, p):
-    r = studio.ai_run_get(q.get("id", "x"), q.get("run", ""))
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    r = studio.ai_run_get(q["id"], q.get("run", ""))
     return h.send(200, studio.ai_report(q["id"], r)) if r else h.send(404, {"error": "run not found"})
 
 
@@ -611,7 +692,9 @@ def get_studio_ai_golden_xlsx(h, q, p):
 
 
 def get_studio_ai_compare(h, q, p):
-    ra, rb = studio.ai_run_get(q.get("id", "x"), q.get("a", "")), studio.ai_run_get(q.get("id", "x"), q.get("b", ""))
+    if not conn(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    ra, rb = studio.ai_run_get(q["id"], q.get("a", "")), studio.ai_run_get(q["id"], q.get("b", ""))
     return h.send(200, aieval.compare_runs(ra, rb)) if ra and rb else h.send(404, {"error": "run not found"})
 
 
@@ -796,13 +879,22 @@ def get_studio_export_xlsx(h, q, p):
     return h.send(200, studio.export_xlsx(q["id"]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+def known(cid):
+    """A project that exists (or the chat with none selected). Asking about any other id must not create a folder for it."""
+    return cid == studio.HOME or bool(cid and conn(cid))
+
+
 def get_studio_evidence(h, q, p):
-    f = cdir(q.get("id", "x")) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
-    return h.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg") if f.exists() else h.send(404, {"error": "no screenshot"})
+    if not known(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    f = cdir(q["id"]) / "evidence" / re.sub(r"[^A-Za-z0-9._-]", "", q.get("file", ""))
+    return h.send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "image/jpeg") if f.is_file() else h.send(404, {"error": "no screenshot"})
 
 
 def get_studio_ailog(h, q, p):
-    return h.send(200, studio.ai_log(q.get("id", "")))
+    if not known(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    return h.send(200, studio.ai_log(q["id"]))
 
 
 def get_studio_runs(h, q, p):
@@ -826,7 +918,9 @@ def get_job(h, q, p):
 
 
 def get_live_jpg(h, q, p):
-    f = cdir(q.get("id", "x")) / "live.jpg"
+    if not known(q.get("id", "")):
+        return h.send(404, {"error": "project not found"})
+    f = cdir(q["id"]) / "live.jpg"
     return h.send(200, f.read_bytes(), "image/jpeg") if f.exists() else h.send(404, {"error": "no picture yet"})
 
 
@@ -924,13 +1018,26 @@ def post_connections(h, b, p):
     name, url = (b.get("name") or "").strip(), (b.get("url") or "").strip()
     if not name or not url.startswith(("http://", "https://")):
         return h.send(400, {"error": "a name and a full address (https://...) are needed"})
-    cid = b.get("id") or slug(name)
-    c = {**(conn(cid) or {}), "id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
-         "cred_prefix": (b.get("cred_prefix") or "").strip(), "max_pages": int(b.get("max_pages") or 30)}
-    if b.get("password"):
-        PASSWORDS[cid] = b["password"]
-    allc = [x for x in conns() if x["id"] != cid] + [c]
-    save_json(CONN_FILE, allc)
+    with CONN_LOCK:
+        cid = b.get("id") or slug(name)
+        was = conn(cid)
+        if not was:                                    # a new project: its id must be a folder of its own
+            taken = {str(x["id"]).lower() for x in conns()}
+            bad = lambda i: core.reserved_id(i) or i in studio.GONE or i.lower() in taken          # noqa: E731
+            if b.get("id"):
+                if not isinstance(cid, str) or bad(cid):
+                    return h.send(400, {"error": "that project id cannot be used"})
+            elif bad(cid):
+                cid = f"{cid}-project"
+                while bad(cid):
+                    cid = f"{slug(name)}-{uuid.uuid4().hex[:4]}"
+        c = {**(was or {}), "id": cid, "name": name, "url": url.rstrip("/"), "email": (b.get("email") or "").strip(),
+             "cred_prefix": (b.get("cred_prefix") or "").strip(), "max_pages": int(b.get("max_pages") or 30)}
+        if b.get("password"):
+            PASSWORDS[cid] = b["password"]
+        save_json(CONN_FILE, [x for x in conns() if x["id"] != cid] + [c])
+    if was and was.get("url") != c["url"] and studio.API:
+        studio.reset_permissions(cid, "the project's address was changed")
     return h.send(200, public(c))
 
 
@@ -1062,13 +1169,18 @@ def post_studio_ci(h, b, p):
 def post_connections_delete(h, b, p):
     if not b.get("confirm"):
         return h.send(400, {"error": "confirm is required"})
-    save_json(CONN_FILE, [x for x in conns() if x["id"] != b.get("id")])
-    PASSWORDS.pop(b.get("id"), None)
+    cid = b.get("id")
+    with CONN_LOCK:
+        have = conns()
+        if not isinstance(cid, str) or not any(x["id"] == cid for x in have):      # only a project of the list: never a path, "." or a folder Atlas uses itself
+            return h.send(404, {"error": "there is no such project"})
+        save_json(CONN_FILE, [x for x in have if x["id"] != cid])
+    PASSWORDS.pop(cid, None)
     with LOCK:
-        zombie = JOBS.pop(b.get("id"), None)
+        zombie = JOBS.pop(cid, None)
     if zombie:
         zombie["cancel"] = True                                    # its thread ends at the next touch of the project
-    studio.forget(b.get("id"))
+    studio.forget(cid)
     return h.send(200, {"ok": True})
 
 
@@ -1107,7 +1219,7 @@ def post_upload(h, b, p, c):
     raw = base64.b64decode(b.get("b64") or "")
     if not raw or len(raw) > 25_000_000:
         return h.send(400, {"error": "the file is empty or larger than 25 MB"})
-    name = re.sub(r"[^A-Za-z0-9._-]", "_", b.get("name") or "file")[:80]
+    name = core.safe_file(b.get("name"))
     (cdir(c["id"]) / "uploads").mkdir(exist_ok=True)
     (cdir(c["id"]) / "uploads" / name).write_bytes(raw)
     return h.send(200, {"file": name, "bytes": len(raw)})
@@ -1255,11 +1367,25 @@ POST_PROJECT = {
 }
 
 
+class _Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"              # on Windows "reuse" lets a second Atlas share the port and answer half the browser's requests
+
+
 def main():
     _log_to_file()
+    try:
+        srv = _Server(("127.0.0.1", PORT), H)          # first: a second copy must stop here, before it touches any run
+    except OSError:
+        print(f"QA Atlas is already running on http://127.0.0.1:{PORT}/. To restart it: python atlas/restart.py")
+        raise SystemExit(1)
     studio.API = _studio_api()
     studio.recover_runs()                                                      # a run the last server lost is shown as interrupted, with a button to go on from where it stopped
-    for c in conns():                                                           # suites built before same-reply addresses were grouped: drop the repeated API checks (no AI)
+    try:
+        projects = conns()
+    except ProjectListUnreadable as exc:                                        # the page says so too; the file is left as it is
+        core.log_problem("server.main", "reading the project list at start-up", exc)
+        projects = []
+    for c in projects:                                                          # suites built before same-reply addresses were grouped: drop the repeated API checks (no AI)
         try:
             studio.refresh_api_items(c["id"])
         except Exception as exc:                                                # noqa: BLE001  one broken project must not stop the server from starting
@@ -1267,7 +1393,6 @@ def main():
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_unattended(cid, "scheduled")), daemon=True).start()
     threading.Thread(target=schedule.loop, args=(lambda: [x["id"] for x in conns()], cdir, lambda cid: studio.run_ai_scheduled(cid)), kwargs={"name": "ai_schedule"}, daemon=True).start()
     threading.Thread(target=backup_loop, daemon=True, name="backups").start()
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"QA Atlas on http://127.0.0.1:{PORT}/  (data in {DATA})")
     srv.serve_forever()
 

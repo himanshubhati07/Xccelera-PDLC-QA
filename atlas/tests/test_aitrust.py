@@ -38,7 +38,8 @@ def test_tool_calls_with_a_placeholder_or_empty_value_are_wrong():
 
 def test_the_judge_check_counts_agreement_with_known_verdicts():
     r = aieval.judge_calibration(None)
-    assert r["n"] == 10 and r["ai"] is None and r["rules"] >= 8, r["rules"]
+    assert r["n"] == 10 and r["ai"] is None and r["rules"] >= 7, r["rules"]          # the rules leave other wording to a person
+    assert not [x for x in r["rows"] if {x["rules"], x["truth"]} == {"pass", "fail"}], r["rows"]
 
 
 def test_coverage_names_the_document_parts_nobody_asked_about():

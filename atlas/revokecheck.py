@@ -11,9 +11,10 @@ Only GET is sent; nothing is created, changed or deleted. Findings come back as 
 """
 import contextlib
 
+import checked
 import rolecheck
 from core import redact
-from seccheck import _endpoint_paths, http, login_headers
+from seccheck import LOGIN_PAGE, _endpoint_paths, http, login_headers
 from sitecheck import _card as _site_card
 
 MAX_SCREENS = 12
@@ -56,8 +57,22 @@ def _open_screens(page, base, screens):
     return {rolecheck.key_of(s) for s in screens if rolecheck.probe_screen(page, base, s)[0] == "open"}
 
 
+class Calls(list):
+    """The calls this login may use. unknown: those that gave no clear answer (nothing, or a redirect that is not the sign-in page)."""
+    def __init__(self):
+        super().__init__()
+        self.unknown = []
+
+
 def _calls_ok(base, paths, headers):
-    return [p for p in paths if (http(base.rstrip("/") + p, headers, limit=2000)[0] or 999) < 300]
+    got = Calls()
+    for p in paths:
+        code = http(base.rstrip("/") + p, headers, limit=LOGIN_PAGE, same=True)[0]
+        if not code:
+            got.unknown.append(p)
+        elif code < 300:
+            got.append(p)
+    return got
 
 
 def before(br, base, email, password, screens, endpoints, ui_login, progress=lambda m: None):
@@ -111,23 +126,33 @@ def after(b, br, base, email, password, mode, ui_login, progress=lambda m: None)
         old_calls = _calls_ok(base, b.calls, b.copy)
         progress("Signing in again as the same user")
         got_in, new_screens, new_calls = _fresh(br, base, email, password, b.screens, b.calls, ui_login)
+        unknown = set(getattr(old_calls, "unknown", [])) | (set(getattr(new_calls, "unknown", [])) if mode != "off" else set())
+        if unknown:
+            notes.append(f"{', '.join(sorted(unknown)[:4])} gave no clear yes or no, so it is not known if that access stopped")
         if mode == "off":
+            checked.ok(("v_session", "v_login"))
+            checked.skip("v_stale")
             still = sorted(old_calls) + sorted(old_screens)
             if still:
                 cards.append(card("v_session", still[0], f"after the user was turned off, the login that was already open still opened {', '.join(still[:4])}"))
             else:
-                proof.append(f"after the user was turned off, the open login was refused on {len(b.calls)} data call(s) and {len(b.screens)} screen(s)")
+                proof.append(f"after the user was turned off, the open login was refused on {len(b.calls) - len(unknown)} data call(s) and {len(b.screens)} screen(s)")
+                if unknown:
+                    checked.skip("v_session")
             if got_in and (new_screens or new_calls):
                 where = sorted(new_screens | set(new_calls))
                 cards.append(card("v_login", "the sign-in", f"the turned-off user signed in again and opened {', '.join(where[:4])}"))
             else:
                 proof.append("the turned-off user could not sign in again" if not got_in else "the turned-off user got in but could open nothing")
         else:
+            checked.skip(("v_session", "v_login"))
             if not got_in:
+                checked.skip("v_stale")
                 notes.append("the user could not sign in again after the role was taken away, so the old and the new login could not be compared")
             else:
-                stale = sorted((old_screens - new_screens) | (set(old_calls) - set(new_calls)))
-                lost = sorted(({rolecheck.key_of(s) for s in b.screens} - new_screens) | (set(b.calls) - set(new_calls)))
+                stale = sorted((old_screens - new_screens) | (set(old_calls) - set(new_calls) - unknown))
+                lost = sorted(({rolecheck.key_of(s) for s in b.screens} - new_screens) | (set(b.calls) - set(new_calls) - unknown))
+                (checked.ok if stale or (lost and not unknown) else checked.skip)("v_stale")
                 if stale:
                     cards.append(card("v_stale", stale[0], f"a fresh sign-in no longer opens {', '.join(stale[:4])}, but the login that was already open still does"))
                 elif lost:
@@ -135,6 +160,7 @@ def after(b, br, base, email, password, mode, ui_login, progress=lambda m: None)
                 else:
                     notes.append("the new sign-in opens the same screens and data calls as before, so the right that was taken away is not one Atlas could see on these pages")
     except Exception as exc:                                                           # noqa: BLE001
+        checked.skip(tuple(CAUSES))
         notes.append(f"the access could not be tried again ({redact(str(exc).splitlines()[0] if str(exc) else type(exc).__name__, 100)})")
     finally:
         b.close()

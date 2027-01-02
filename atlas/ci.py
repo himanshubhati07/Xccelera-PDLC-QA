@@ -2,7 +2,7 @@
 
     python atlas/ci.py --project my-project --url http://127.0.0.1:8910 --token $ATLAS_CI_TOKEN [--no-wait]
 
-Exit code 0: the run finished, nothing failed and no open Critical/High bug. 1: something to look at. 2: could not start or the time ran out.
+Exit code 0: the run finished, judged at least one test, nothing failed and no open Critical/High bug. 1: something to look at. 2: could not start or the time ran out.
 Switch it on by putting ATLAS_CI_TOKEN=<16 or more random characters> in Atlas's .env. Without that the server refuses every CI call.
 """
 import argparse
@@ -45,7 +45,9 @@ def main(argv=None):
             print("status failed:", r)
             return 2
         if r["state"] != "running":
-            print(f"passed {r['passed']}, failed {r['failed']}, blocked {r['blocked']}, open bugs {r['open_bugs']}")
+            print(f"passed {r['passed']}, failed {r['failed']}, blocked {r['blocked']}, skipped {r.get('skipped', 0)}, unverified {r.get('unverified', 0)}, unproven {r.get('unproven', 0)}, open bugs {r['open_bugs']}")
+            if not r["passed"] and not r["failed"]:
+                print("Nothing was judged, so this is not a success.")
             for b in r["critical_high_bugs"]:
                 print(f"  {b['id']} [{b['severity']}] {b['title']}")
             if r.get("ai_gate"):

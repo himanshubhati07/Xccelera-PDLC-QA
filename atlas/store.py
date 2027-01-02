@@ -16,12 +16,15 @@ Tables
 The old JSON files are read once, copied in, and renamed to *.imported (kept as a backup, never read again).
 `backup_all()` copies every project database to data/_backups/<date>/ with SQLite's own safe copy.
 """
+import contextlib
 import hashlib
 import json
 import sqlite3
 import threading
 import time
 from pathlib import Path
+
+import core
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL);
@@ -38,7 +41,7 @@ _SEEN = {}          # (str(path), table) -> {row id: hash of what is stored}, so
 
 
 def _dump(obj):
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return core.whole_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))          # half an emoji in one message must not stop every later save
 
 
 def _hash(text):
@@ -48,10 +51,14 @@ def _hash(text):
 def _connect(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(path), timeout=30, check_same_thread=False, isolation_level=None)
-    con.execute("PRAGMA journal_mode=WAL")           # readers never wait for a writer
-    con.execute("PRAGMA synchronous=NORMAL")
-    con.execute("PRAGMA busy_timeout=30000")
-    con.executescript(SCHEMA)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")           # readers never wait for a writer
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute("PRAGMA busy_timeout=30000")
+        con.executescript(SCHEMA)
+    except BaseException:                                # a damaged file: do not keep it open
+        con.close()
+        raise
     return con
 
 
@@ -62,8 +69,13 @@ def db(cdir):
     with _LOCK:
         con = _DB.get(key)
         if con is None:
-            con = _DB[key] = _connect(cdir / "atlas.db")
-            _import_json(cdir, con)
+            con = _connect(cdir / "atlas.db")
+            try:
+                _import_json(cdir, con)
+            except BaseException:                        # not kept: the next use tries the import again instead of running on an empty project
+                con.close()
+                raise
+            _DB[key] = con
         return con
 
 
@@ -85,23 +97,44 @@ class _tx:
 
     def __enter__(self):
         _LOCK.acquire()
-        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            self.con.execute("BEGIN IMMEDIATE")
+        except BaseException:                    # "database is locked": the lock is shared by every project, so it must be given back
+            _LOCK.release()
+            raise
         return self.con
 
     def __exit__(self, kind, *_):
         try:
-            self.con.execute("ROLLBACK" if kind else "COMMIT")
+            if not kind:
+                self.con.execute("COMMIT")
         finally:
-            _LOCK.release()
+            try:
+                if self.con.in_transaction:      # an error, or a commit that failed: left open, every later save of this project would fail
+                    self.con.execute("ROLLBACK")
+            finally:
+                _LOCK.release()
         return False
 
 
 # ------------------------------------------------------------------ the old JSON files, once
+DAMAGED = object()
+
+
 def _read(path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    """The JSON in `path`; None when there is no such file, DAMAGED when it cannot be understood. A file another program is holding (antivirus, OneDrive) is tried again and then
+    raised: nothing is imported, and the next use of the project tries again."""
+    for i in range(5):
+        try:
+            return json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return None
+        except ValueError:
+            return DAMAGED
+        except OSError:
+            if i == 4:
+                raise
+            time.sleep(0.15 * (i + 1))
 
 
 def _retire(path):
@@ -111,27 +144,52 @@ def _retire(path):
         pass
 
 
+def _set_aside(path):
+    """Keep a damaged file under a name that says so. Returns that name."""
+    new = path.with_name(path.name + ".damaged")
+    if new.exists():
+        new = path.with_name(f"{path.name}.{int(time.time())}.damaged")
+    try:
+        path.replace(new)
+    except OSError:
+        return path.name
+    return new.name
+
+
 def _import_json(cdir, con):
     if con.execute("SELECT 1 FROM meta WHERE name='imported'").fetchone():
         return
+    damaged = []
+
+    def read(f, kind):
+        v = _read(f)
+        if v is DAMAGED or (v is not None and not isinstance(v, kind)):
+            damaged.append(f)
+            return None
+        return v
     with _tx(con):
-        s = _read(cdir / "studio.json")
-        if isinstance(s, dict):
+        s = read(cdir / "studio.json", dict)
+        if s is not None:
             msgs = s.pop("msgs", []) or []
             con.execute("INSERT OR REPLACE INTO state VALUES ('studio', ?, ?)", (_dump(s), int(time.time())))
             con.executemany("INSERT OR REPLACE INTO msgs VALUES (?, ?)", [(i, _dump({**m, "n": i})) for i, m in enumerate(msgs)])
-        b = _read(cdir / "bugs.json")
-        if isinstance(b, list):
+        b = read(cdir / "bugs.json", list)
+        if b is not None:
             con.executemany("INSERT OR REPLACE INTO bugs VALUES (?, ?, ?)", [(x["id"], i, _dump(x)) for i, x in enumerate(b) if isinstance(x, dict) and x.get("id")])
         rdir = cdir / "studio_runs"
-        runs = [r for r in (_read(f) for f in sorted(rdir.glob("*.json"))) if isinstance(r, dict) and r.get("id")] if rdir.exists() else []
+        files = sorted(rdir.glob("*.json")) if rdir.exists() else []
+        runs = [r for r in (read(f, dict) for f in files) if r and r.get("id")]
         con.executemany("INSERT OR REPLACE INTO runs VALUES (?, ?, ?)", [(r["id"], int(r.get("started") or 0), _dump(r)) for r in runs])
+        if damaged:                                                    # never silently empty: the tester is told, and the file stays
+            kept = [_set_aside(f) for f in damaged]
+            n = con.execute("SELECT COALESCE(MAX(n) + 1, 0) FROM msgs").fetchone()[0]
+            text = (f"I could not read {', '.join(f.name for f in damaged)} of this project: the file is damaged, so nothing was loaded from it. "
+                    f"It was not thrown away: it is kept as {', '.join(kept)} in {cdir}.")
+            con.execute("INSERT INTO msgs VALUES (?, ?)", (n, _dump({"n": n, "who": "atlas", "kind": "text", "text": text, "ts": int(time.time())})))
+            core.log_problem("store.import", text, project=cdir.name)
         con.execute("INSERT OR REPLACE INTO meta VALUES ('imported', ?)", (str(int(time.time())),))
-    for f in (cdir / "studio.json", cdir / "bugs.json"):
-        if f.exists():
-            _retire(f)
-    if rdir.exists():
-        for f in rdir.glob("*.json"):
+    for f in (cdir / "studio.json", cdir / "bugs.json", *files):
+        if f.exists() and f not in damaged:
             _retire(f)
 
 
@@ -275,32 +333,57 @@ def cache_put(cdir, key, value, keep=5000):
 
 
 # ------------------------------------------------------------------ backups
+def _whole(path):
+    """Is this a complete, readable copy? An older version could leave an empty or half-written file behind."""
+    try:
+        con = sqlite3.connect(str(path))
+        try:
+            return con.execute("PRAGMA quick_check").fetchone()[0] == "ok" and bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='state'").fetchone())
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+
+
 def backup_all(data_dir, keep_days=14):
     """Copy every project's database to data/_backups/YYYY-MM-DD/<project>.db (once per day), and drop copies older than keep_days.
-    Returns the folder used. SQLite's backup copies a consistent picture even while Atlas is writing."""
+    Returns the folder used. SQLite's backup copies a consistent picture even while Atlas is writing. A project that cannot be copied is written down and the others go on;
+    its older copies are not dropped."""
     data_dir = Path(data_dir)
     day = time.strftime("%Y-%m-%d")
     dest = data_dir / "_backups" / day
     dest.mkdir(parents=True, exist_ok=True)
+    failed = set()
     for f in sorted(data_dir.glob("*/atlas.db")):
-        if f.parent.name.startswith("_"):
+        name = f.parent.name
+        if name.startswith("_"):
             continue
-        target = dest / f"{f.parent.name}.db"
-        if target.exists():
+        target = dest / f"{name}.db"
+        if target.exists() and _whole(target):
             continue
-        src = db(f.parent)
-        out = sqlite3.connect(str(target))
+        part = dest / f"{name}.db.part"                  # only a finished copy gets the real name
         try:
-            with _LOCK:
-                src.backup(out)
-        finally:
-            out.close()
+            part.unlink(missing_ok=True)
+            src = db(f.parent)
+            out = sqlite3.connect(str(part))
+            try:
+                with _LOCK:
+                    src.backup(out)
+            finally:
+                out.close()
+            part.replace(target)
+        except Exception as exc:                                                 # noqa: BLE001
+            failed.add(f"{name}.db")
+            core.log_problem("store.backup_all", f"backing up the project “{name}”", exc, name)
+            with contextlib.suppress(OSError):
+                part.unlink(missing_ok=True)
     cut = time.time() - keep_days * 86400
     for old in (data_dir / "_backups").iterdir():
         try:
             if old.is_dir() and time.mktime(time.strptime(old.name, "%Y-%m-%d")) < cut:
                 for x in old.iterdir():
-                    x.unlink()
+                    if x.name not in failed:
+                        x.unlink()
                 old.rmdir()
         except (ValueError, OSError):
             continue

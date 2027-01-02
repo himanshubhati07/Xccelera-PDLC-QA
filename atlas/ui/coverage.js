@@ -22,10 +22,10 @@
   kit.css(css);
 
   const C = {tested: "#22c55e", planned: "#60a5fa", missing: "#f87171", needs: "#fbbf24", blocked: "#fbbf24", grey: "#e2e8f0"};
-  const KIND_ST = {tested: ["Tested", "p-ok"], planned: ["In the suite, not run yet", "p-info"], missing: ["Not covered yet", "p-bad"], needs: ["Needs something from you", "p-warn"],
+  const KIND_ST = {tested: ["Tested", "p-ok"], planned: ["In the suite, not proven yet", "p-info"], missing: ["Not covered yet", "p-bad"], needs: ["Needs something from you", "p-warn"],
     inside: ["Only from inside the product", ""], atlas: ["Atlas does this itself", ""], "n/a": ["Does not apply", ""], concept: ["Background idea", ""]};
   const KIND_TILES = [["open", "Still to do", "Not covered yet, or waiting for something from you"], ["tested", "Tested", "A test of this kind ran"],
-    ["planned", "Not run yet", "Tests exist, run the suite to check them"], ["missing", "Not covered", "No test of this kind yet"],
+    ["planned", "Not proven yet", "Tests exist, but none has run and looked at this"], ["missing", "Not covered", "No test of this kind yet"],
     ["needs", "Needs you", "Atlas needs a login, a file or a yes from you"], ["inside", "Inside only", "Can only be checked from inside the product"], ["all", "Everything", "The whole list"]];
   const PART_ST = {tested: ["Tested", "p-ok", "tested"], not_run: ["Not run yet", "p-info", "planned"], no_test: ["No test yet", "p-bad", "missing"], blocked: ["Could not reach", "p-warn", "blocked"]};
   const PART_TILES = [["all", "Found", "Everything exploring found on the site"], ["tested", "Tested", "A test really used it"], ["not_run", "Not run yet", "A test exists but has not run"],
@@ -40,7 +40,7 @@
     const m = V.map && V.map.summary, c = V.cov && V.cov.totals;
     const kinds = m ? `<div class="meter"><div class="lab">Kinds of testing</div><b>${m.tested} of ${m.applicable} tested</b>
         ${bar([[m.tested, C.tested], [m.planned, C.planned], [m.needs, C.needs], [m.missing, C.missing]], m.applicable || 1)}
-        <div class="key"><span style="--c:${C.tested}">${m.tested} tested</span><span style="--c:${C.planned}">${m.planned} not run yet</span><span style="--c:${C.needs}">${m.needs} need you</span><span style="--c:${C.missing}">${m.missing} not covered</span></div>
+        <div class="key"><span style="--c:${C.tested}">${m.tested} tested</span><span style="--c:${C.planned}">${m.planned} not proven yet</span><span style="--c:${C.needs}">${m.needs} need you</span><span style="--c:${C.missing}">${m.missing} not covered</span></div>
         <div class="muted" style="margin-top:6px;font-size:var(--fs-xs,12px)">Of every kind of testing that fits this site (login, forms, AI answers, roles, speed…).</div></div>`
       : `<div class="meter"><div class="lab">Kinds of testing</div><div class="muted">Atlas has not worked out what this site is yet, so it cannot say which kinds of testing fit. Press “Work out what the site is”.</div></div>`;
     const parts = c && c.all ? `<div class="meter"><div class="lab">Parts of the site</div><b>${c.tested} of ${c.all} tested (${pct(c.tested, c.all)}%)</b>
@@ -60,7 +60,7 @@
   }
 
   function hid(rows) {
-    const n = st => rows.filter(r => st.includes(r.status)).length, parts = [[n(["tested"]), "tested"], [n(["planned"]), "in the suite, not run yet"], [n(["missing", "needs"]), "still to do"],
+    const n = st => rows.filter(r => st.includes(r.status)).length, parts = [[n(["tested"]), "tested"], [n(["planned"]), "in the suite, not proven yet"], [n(["missing", "needs"]), "still to do"],
       [n(["inside", "atlas", "n/a", "concept"]), "need no test here (do not apply, only from inside the product, or Atlas does it itself)"]];
     return parts.filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(", ");
   }

@@ -151,11 +151,16 @@ def test_a_proof_of_several_lines_becomes_several_checks():
     assert [s["value"] for s in ex.proof_steps({"proof": "Red lamp\n\n$20\nx\nRed lamp"})] == ["Red lamp", "$20"]
 
 
-def test_a_bug_is_not_called_fixed_by_the_run_that_found_it(monkeypatch):
+def test_a_bug_is_not_called_fixed_by_the_run_that_found_it(monkeypatch, tmp_path):
+    import types
+
     import studio
+    monkeypatch.setattr(studio, "API", types.SimpleNamespace(cdir=lambda c: tmp_path))           # the earlier runs say where a bug was seen
+    monkeypatch.setattr(studio, "state", lambda cid: {"suite": []})
     bugs = [{"id": "B1", "key": "page:s_h1", "item": "SITE", "runs": ["r1"], "status": studio.OPEN_STATES[0]}]
     monkeypatch.setattr(studio, "bugs_of", lambda cid: bugs)
     monkeypatch.setattr(studio, "_save_bugs", lambda *a: None)
     monkeypatch.setattr(studio, "audit", lambda *a, **k: None)
-    done = lambda rid: studio._mark_fixed("c", {"id": rid, "results": [{"item": "SITE", "status": "passed"}]})      # noqa: E731
+    looked = {"codes": {"s_h1": {"*": "ok"}}}                                    # a whole-site check is proof only for what it says it looked at
+    done = lambda rid: studio._mark_fixed("c", {"id": rid, "results": [{"item": "SITE", "status": "passed", "checked": looked}]})      # noqa: E731
     assert done("r1") == [] and done("r2") == ["B1"]

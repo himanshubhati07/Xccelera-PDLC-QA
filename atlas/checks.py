@@ -12,6 +12,7 @@ import agentrun, edgegen
 import agents
 import apiagent
 import apidoc
+import checked
 import crossbrowser
 import pagecheck
 import rolecheck
@@ -19,6 +20,7 @@ import authcheck
 import controls
 import signupcheck
 import loadcheck
+import seccheck
 import sitecheck
 import vault
 import studio_ext
@@ -27,24 +29,30 @@ import discover
 import explain
 import flowrun
 import testgen
+from core import acts_when_opened
 
 import studio as S
 
 def ci_status(cid):
-    """What a CI job needs: is a run going, and the result of the latest finished one. exit 0 = nothing failed and no open Critical/High bug; 1 = something to look at."""
+    """What a CI job needs: is a run going, and the result of the latest one. exit 0 = it finished, judged something, nothing failed and no open Critical/High bug;
+    1 = something to look at. A run that never got to judge anything (login failed, everything skipped, stopped, no run at all) is not a success."""
     runs = S._runs_old_to_new(cid)
     last = runs[-1] if runs else None
-    res = (last or {}).get("results", [])
+    no_run = S.state(cid).get("ci_after") is not None and (last or {}).get("id", "") == S.state(cid)["ci_after"]
+    if no_run:                                                         # the run CI asked for ended before it made a record: the older result is not its result
+        last = None
+    res = checked.judged_run(last, {i["id"]: i.get("type") for i in S.state(cid)["suite"]})["results"]
     n = lambda k: sum(1 for x in res if x["status"] == k)               # noqa: E731
     open_bugs = [b for b in S.bugs_of(cid) if S.bug_open(b)]
     bad_bugs = [b for b in open_bugs if b["severity"] in ("Critical", "High") and b.get("confidence") != "unverified"]
     running = S.live(cid) or S.unattended(cid)
     gold = next((r for r in S.ai_runs(cid) if r.get("kind") == "golden"), None)
     gate = (S.ai_run_get(cid, gold["id"]) or {}).get("gate") if gold else None
-    return {"state": "running" if running else ("idle" if last else "never run"), "run": (last or {}).get("id"), "started": (last or {}).get("started"), "ai_gate": gate,
-            "passed": n("passed"), "failed": n("failed"), "blocked": n("blocked"), "skipped": n("skipped"), "unverified": n("unverified"),
+    judged = n("passed") + n("failed")
+    return {"state": "running" if running else ("idle" if last else "did not run" if no_run else "never run"), "run": (last or {}).get("id"), "started": (last or {}).get("started"), "ai_gate": gate,
+            "passed": n("passed"), "unproven": n("unproven"), "failed": n("failed"), "blocked": n("blocked"), "skipped": n("skipped"), "unverified": n("unverified"),
             "open_bugs": len(open_bugs), "critical_high_bugs": [{"id": b["id"], "severity": b["severity"], "title": b["title"]} for b in bad_bugs],
-            "exit": 0 if not running and last and not n("failed") and not bad_bugs and (not gate or gate.get("ok")) else 1}
+            "exit": 0 if not running and last and last.get("state", "done") == "done" and judged and not n("failed") and not bad_bugs and (not gate or gate.get("ok")) else 1}
 
 
 def unattended(cid):
@@ -69,6 +77,9 @@ def run_unattended(cid, why="scheduled"):
     if not (email and pw):
         return False, "no login saved for this project"
     S.UNATTENDED[cid] = time.time()
+    before = S._runs_old_to_new(cid)
+    s["ci_after"] = before[-1].get("id", "") if before else ""          # ci_status: with no newer run record, this attempt made none
+    S.save(cid)
     S.audit(cid, "unattended_run", why, "scheduler")
     S.say(cid, f"Unattended run started ({why}). I will not ask anything: tests that need a decision or a file are skipped, and I carry on after a problem.", "text")
 
@@ -81,13 +92,27 @@ def run_unattended(cid, why="scheduled"):
     return True, "started"
 
 
+def _stopping(cid):
+    return bool((S.CTL.get(cid) or {}).get("stop") or (getattr(S.JOB_LOCAL, "job", None) or {}).get("stop"))
+
+
 def _wait(cid, hours=6):
+    """The tester's answer to the question just asked. An answer given on an older card (a second click on Continue) is thrown away, so it cannot answer this one unseen."""
     if S.unattended(cid):
         return {"cmd": "skip"}
     q = S.CMDS.setdefault(cid, queue.Queue())
+    if _stopping(cid):                                   # Stop was already said: nothing more is asked
+        return {"cmd": "stop"}
+    of, asked = getattr(S.JOB_LOCAL, "asked", (cid, 0))
+    asked = asked if of == cid else 0
+    S.ASKING[cid] = asked
     S.WAITING.add(cid)
+    end = time.time() + hours * 3600
     try:
-        return q.get(timeout=hours * 3600)
+        while True:
+            cmd = q.get(timeout=max(end - time.time(), 0.01))
+            if cmd.get("at", asked) >= asked or (cmd.get("cmd") == "stop" and _stopping(cid)):
+                return cmd
     except queue.Empty:
         return {"cmd": "stop"}
     finally:
@@ -121,6 +146,35 @@ def prune_generated(cid):
     return bad
 
 
+def _own_pages(cid, s, d, tabs):
+    """The site map can change after the suite was built (a call moves from one page to another). Then one page's item still lists another page's
+    checks, which also has them: the same check twice under one id, and the page's own calls never tested. Each such item gets its own page's checks. No AI."""
+    items = {i["id"]: i for i in s["suite"] if i["type"] == "api" and i.get("cases")}
+    seen = [x for i in items.values() for x in i["cases"]]
+    if len(seen) == len(set(seen)):
+        return
+    page = {c["id"]: c["tab"] for c in testgen.make_cases(tabs, public=d.get("public"), keep=S.API.cdir(cid))}
+    fixed, emptied = [], []
+    for key, it in items.items():
+        theirs = {x for x in it["cases"] if page.get(x) and page[x] != it.get("area")
+                  and x in (items.get(f"API-{S.slug(page[x])}") or {}).get("cases", [])}
+        if not theirs or key != f"API-{S.slug(it.get('area') or '')}":
+            continue
+        listed = {x for other in items.values() for x in other["cases"]}
+        it["cases"] = [x for x in it["cases"] if x not in theirs] + [x for x, tab in page.items() if tab == it.get("area") and x not in listed]
+        it["n"] = len(it["cases"])
+        fixed.append(it)
+        if not it["cases"]:
+            emptied.append(it)
+    if not fixed:
+        return
+    s["suite"] = [i for i in s["suite"] if i not in emptied]
+    S.audit(cid, "suite_api_pages", "; ".join(f"{i['id']}: now {i['n']} checks of its own page" for i in fixed), "atlas")
+    S.save(cid)
+    S.say(cid, "The site map changed since the suite was built, so some API checks were listed twice. Each of these now tests its own page: "
+               + ", ".join(f"{i['area']} ({i['n']} checks)" for i in fixed[:6]) + ".", "text")
+
+
 def refresh_api_items(cid):
     """API items list the case ids Atlas made when the suite was built. Addresses that are the same call for another record are now tested through their family's
     samples (testgen.families), so those ids are no longer made: drop them, keep each item's count right, and remove an API item that this left with none.
@@ -133,6 +187,8 @@ def refresh_api_items(cid):
     tabs = S.tabs_of(cid, d)
     fam = testgen.families([e for t in tabs for f in t["features"] for e in f["endpoints"]])
     grouped = {p for p, info in fam.items() if p not in info["samples"]}                     # the same call for another record: tested through its family's samples
+    _own_pages(cid, s, d, tabs)
+    api = [i for i in s["suite"] if i["type"] == "api" and i.get("cases")]
     book = (S.load_json(S.API.cdir(cid) / "case_ids.json", {}) or {}).get("read", {})
     gone = {cid_ for k, cid_ in book.items() if len(k.split(" ")) >= 3 and k.split(" ")[2] in grouped}   # "CHECK GET /path" -> only the ids of those addresses
     dropped, emptied = 0, []
@@ -413,7 +469,7 @@ def _hooks(cid):
             S._wait(cid)
             return "tester"
         return "atlas" if k == "hitl_atlas" else "skip"
-    return {"learned": S.load_json(S.API.cdir(cid) / "learned.json", {}), "ask_target": ask_target, "need_file": need_file, "need_value": need_value, "gate": gate, "allow_write": bool(s.get("allow_write"))}
+    return {"learned": S.load_json(S.API.cdir(cid) / "learned.json", {}), "ask_target": ask_target, "need_file": need_file, "need_value": need_value, "gate": gate, "allow_write": bool(s.get("allow_write")), "allow_signout": bool(s.get("allow_signout"))}
 
 
 def _exec_api(cid, item, ctx, progress):
@@ -429,11 +485,11 @@ def _exec_api(cid, item, ctx, progress):
     bad = [r for r in res if r["status"] == "failed"]
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped", "n_ok": n_ok,
-           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "said": testgen.said(r)} for r in res},
+           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "check": r.get("check", ""), "said": testgen.said(r)} for r in res},
            "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → HTTP {r.get('http')} in {r.get('ms')} ms" for r in res if r["status"] == "passed"][:40]}
     if bad:
-        out["cards"] = [explain.explain(r, base=c["url"]) for r in bad[:3]]
+        out["cards"] = [{**explain.explain(r, base=c["url"]), "check": r.get("check", "")} for r in bad[:3]]
         out["more"] = max(0, len(bad) - 3)
     return out
 
@@ -489,10 +545,11 @@ def _exec_apidoc(cid, item, ctx, progress):
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
            "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped, of {len(item['eps'])} documented calls",
+           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "check": r.get("check", ""), "said": testgen.said(r)} for r in res},
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → {r['detail']}" for r in res if r["status"] == "passed"][:40],
            "skipped_why": [f"{r['endpoint']}: {r['detail']}" for r in res if r["status"] == "skipped"][:10]}
     if bad:
-        out["cards"] = [apiagent.card(r, c["url"]) for r in bad[:5]]
+        out["cards"] = [{**apiagent.card(r, c["url"]), "check": r.get("check", "")} for r in bad[:5]]
         out["more"] = max(0, len(bad) - 5)
     return out
 
@@ -508,20 +565,21 @@ def _exec_apiwrite(cid, item, ctx, progress):
     n_ok, n_skip = sum(r["status"] == "passed" for r in res), sum(r["status"] == "skipped" for r in res)
     out = {"status": "failed" if bad else "passed", "summary": f"{n_ok} passed, {len(bad)} failed, {n_skip} skipped ({len(made)} test record{'s' if len(made) != 1 else ''} created, marked ATLAS-TEST)",
            "n_ok": n_ok, "transient": bool(bad) and all(r.get("http") in (0, 502, 503, 504) for r in bad),
-           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "said": testgen.said(r)} for r in res},
+           "case_status": {r["id"]: {"status": r["status"], "endpoint": r["endpoint"], "check": r.get("check", ""), "said": testgen.said(r)} for r in res},
            "proof_lines": [f"{r['id']} {r['check']} {r['endpoint']} → {r['detail']}" for r in res if r["status"] == "passed"][:40],
            "skipped_why": [f"{r['endpoint']}: {r.get('reason', '')}" for r in res if r["status"] == "skipped"][:10]}
     if bad:
-        out["cards"] = [apiagent.card(r, c["url"]) for r in bad[:4]]
+        out["cards"] = [{**apiagent.card(r, c["url"]), "check": r.get("check", "")} for r in bad[:4]]
         out["more"] = max(0, len(bad) - 4)
     return out
 
 
 def _exec_sitecheck(cid, item, ctx, progress):
     studio_ext.stay_signed_in(cid, ctx, progress, now=True)
-    cards, rows = sitecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
+    with checked.recording() as rec:
+        cards, rows = sitecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
     opened = [r for r in rows if not r.get("error")]
-    out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60],
+    out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60], "checked": rec.result(cards),
            "proof_lines": [f"{r['path']}: {r['links']} new link(s) checked, {r['findings']} finding(s)" for r in opened],
            "summary": f"{len(opened)} of {len(rows)} pages checked, {sum(r.get('links', 0) for r in opened)} links followed; " + (f"{len(cards)} finding(s) logged as bugs (the run goes on)" if cards else "no broken link, picture or heading problem found")}
     if rows and not opened:
@@ -596,8 +654,12 @@ PERMS = {   # state key: (title, what it does, yes button, audit names (yes, no)
                    "The load check sends many requests at the same time (reading only: pages and calls the site made itself), and the security check sends one data call "
                    "many times quickly to see if the site slows it down. While it runs the site is slower for real visitors, so a test site or a quiet time is best.",
                    "Yes, allow it", ("load_check_allowed", "load_check_denied")),
+    "allow_signout": ("Allow the sign-out check?",
+                      "The security check signs out, to see that the old login is refused afterwards. It signs in in a separate window, but many sites then end every login of that account, "
+                      "so other people who use the same test account are signed out too.",
+                      "Yes, allow it", ("signout_check_allowed", "signout_check_denied")),
 }
-NEEDS_PERM = {"authcheck": ("allow_auth",), "signupcheck": ("allow_signup",), "loadcheck": ("allow_load",), "seccheck": ("allow_load",), "rolecheck": ()}
+NEEDS_PERM = {"authcheck": ("allow_auth",), "signupcheck": ("allow_signup",), "loadcheck": ("allow_load",), "seccheck": ("allow_load", "allow_signout"), "rolecheck": ()}
 
 
 def ask_permission(cid, key):
@@ -607,6 +669,10 @@ def ask_permission(cid, key):
     if s.get(key) is not None:
         return bool(s[key])
     if S.unattended(cid):
+        return False
+    scope = s.get("scope") or {}
+    kind = {"allow_load": "load", "allow_signup": "signup"}.get(key)
+    if kind and scope and kind not in (scope.get("kinds") or []):        # left unticked in the list: that is the answer, so nothing waits for it
         return False
     title, what, yes, (a_yes, a_no) = PERMS[key]
     k = S.choose(cid, what + " May I?", [yes, "Not now"], lines=[what], title=title, wait_text=f"Waiting for you: {title.lower().rstrip('?')}")
@@ -620,8 +686,10 @@ def ask_permission(cid, key):
 
 def ask_permissions(cid, items):
     """Ask, at the start of a run, every permission the chosen tests need, so a long run is not stopped half-way by a question."""
+    visitor = (S.API.conn(cid) or {}).get("auth") == "none"              # a site without a login: there is nothing to sign out of
     for key in dict.fromkeys(k for i in items for k in NEEDS_PERM.get(i["type"], ())):
-        S.ask_permission(cid, key)
+        if not (visitor and key == "allow_signout"):
+            S.ask_permission(cid, key)
 
 
 def not_allowed(cid, key, what):
@@ -630,6 +698,41 @@ def not_allowed(cid, key, what):
     why = (f"you chose not to allow {what}. Allow it in Settings > Permissions, then run it again" if said_no
            else f"nobody was there to allow {what} (a run by itself never asks). Run it once while you are here, or allow it in Settings > Permissions")
     return {"status": "skipped", "n_ok": 0, "transient": False, "cards": [], "proof_lines": [], "summary": "Skipped: " + why + "."}
+
+
+def reset_permissions(cid, why):
+    """Every yes belongs to one address. A switched environment or a changed project address starts with none of them, and without the test pages remembered on the old one."""
+    s = S.state(cid)
+    s["allow_write"], s["approved_agents"] = None, False
+    for k in (*PERMS, "write_once", "workflow_target", "flow_urls", "wf_resume", "wf_candidates", "pending_resume"):
+        s.pop(k, None)
+    S.save(cid)
+    S.audit(cid, "permissions_reset", why, "atlas")
+
+
+# the kinds of entry point that take files or move a record on: their tests change what is on the site
+CHANGES_RECORDS = ("upload", "form", "action", "workflow")
+
+
+def changes_records(cid, item):
+    """True for a workflow or AI item that uploads files or continues records, so a read-only project must leave it out."""
+    if item["type"] in ("workflow", "wffault"):
+        return True
+    if item["type"] not in ("agent", "golden", "aisec", "aiqual"):
+        return False
+    try:
+        e = S._entry(cid, item["entry"])[0]
+    except (KeyError, TypeError):                                       # no map of the site any more: the item cannot run at all
+        return False
+    return bool(e) and (e.get("kind") in CHANGES_RECORDS or any(i.get("kind") == "file" for i in agents.plan(e).get("inputs", [])))
+
+
+def drop_this_time(cid):
+    """A yes given for “this time” on a live site ends with the run it was given in (a yes saved in Settings since then stays)."""
+    s = S.state(cid)
+    if s.pop("write_once", None) is not None:
+        s["allow_write"] = None
+        S.save(cid)
 
 
 def permission_settings(cid):
@@ -655,8 +758,9 @@ def _exec_authcheck(cid, item, ctx, progress):
     if not S.ask_permission(cid, "allow_auth"):
         return S.not_allowed(cid, "allow_auth", "login-security checks")
     S.audit(cid, "auth_check", "wrong passwords and wrong codes tried on the sign-in", "tester")
-    cards, proof, notes = authcheck.run(ctx["br"], ctx["c"]["url"], ctx["email"], ctx["pw"], progress)
-    out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof,
+    with checked.recording() as rec:
+        cards, proof, notes = authcheck.run(ctx["br"], ctx["c"]["url"], ctx["email"], ctx["pw"], progress)
+    out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof, "checked": rec.result(cards),
            "summary": (f"{len(cards)} finding(s) logged as bugs (the run goes on)" if cards else "no weakness found in the sign-in") + (". Not checked: " + "; ".join(notes) if notes else "")}
     if not proof and not cards and notes:
         out["status"], out["summary"] = "skipped", "Not checked: " + "; ".join(notes)
@@ -667,8 +771,9 @@ def _exec_signupcheck(cid, item, ctx, progress):
     if not S.ask_permission(cid, "allow_signup"):
         return S.not_allowed(cid, "allow_signup", "sign-up checks")
     S.audit(cid, "signup_check", "test accounts created on the sign-up", "tester")
-    cards, proof, notes = signupcheck.run(ctx["br"], ctx["c"]["url"], S.test_inbox(cid), progress, S.INBOX_READER)
-    out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof,
+    with checked.recording() as rec:
+        cards, proof, notes = signupcheck.run(ctx["br"], ctx["c"]["url"], S.test_inbox(cid), progress, S.INBOX_READER)
+    out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof, "checked": rec.result(cards),
            "summary": (f"{len(cards)} finding(s) logged as bugs (the run goes on)" if cards else "the sign-up works and refuses what it must") + (". Note: " + "; ".join(notes) if notes else "")}
     if not proof and not cards:
         out["status"], out["summary"] = "skipped", "Not checked: " + ("; ".join(notes) or "nothing could be tried")
@@ -677,8 +782,9 @@ def _exec_signupcheck(cid, item, ctx, progress):
 
 def _load_targets(ctx):
     d = ctx.get("d") or {}
-    pages = [sc["path"] for sc in d.get("screens", []) if sc.get("path") and not sc.get("error")][:6]
-    calls = [e["path"] for e in d.get("endpoints", []) if e.get("method") == "GET" and e.get("path") and "{" not in e["path"] and ":" not in e["path"].split("/")[-1]][:6]
+    pages = [sc["path"] for sc in d.get("screens", []) if sc.get("path") and not sc.get("error") and not acts_when_opened(sc["path"])][:6]
+    calls = [e["path"] for e in d.get("endpoints", []) if e.get("method") == "GET" and "browser" in (e.get("sources") or [])          # only calls the site was seen to make, never one only an API description names
+             and str(e.get("path") or "").startswith("/") and "{" not in e["path"] and ":" not in e["path"].split("/")[-1] and not acts_when_opened(e["path"])][:6]
     return pages + calls
 
 
@@ -688,12 +794,12 @@ def _exec_loadcheck(cid, item, ctx, progress):
     if not S.ask_permission(cid, "allow_load"):
         return S.not_allowed(cid, "allow_load", "the load check")
     S.audit(cid, "load_check", f"{users} people at once, {seconds} s", "tester")
-    host = discover.host_of(ctx["c"]["url"])
-    jar = "; ".join(f"{k['name']}={k['value']}" for k in ctx["page"].context.cookies() if host.endswith(k.get("domain", "").lstrip(".")) or not k.get("domain"))
-    headers = {**({"Cookie": jar} if jar else {}), **{k: v for k, v in (ctx.get("api_headers") or {}).items() if k.lower() == "authorization"}}
-    cards, rows, notes = loadcheck.run(ctx["c"]["url"], S._load_targets(ctx), headers, users, seconds, progress, lambda: bool((S.CTL.get(cid) or {}).get("stop")))
+    auth = next((v for k, v in (ctx.get("api_headers") or {}).items() if k.lower() == "authorization"), None)
+    headers = seccheck.login_headers(ctx["page"].context.cookies(), ctx["c"]["url"], auth)          # cookie domains carry no port
+    with checked.recording() as rec:
+        cards, rows, notes = loadcheck.run(ctx["c"]["url"], S._load_targets(ctx), headers, users, seconds, progress, lambda: bool((S.CTL.get(cid) or {}).get("stop")))
     proof = loadcheck.lines(rows)
-    out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof, "load": rows,
+    out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof, "load": rows, "checked": rec.result(cards),
            "summary": (f"{len(cards)} finding(s) logged as bugs" if cards else "the site stayed fast and error-free") + (": " + proof[-1] if proof else "") + (". Note: " + "; ".join(notes) if notes else "")}
     if not rows:
         out["status"], out["summary"] = "skipped", "Not checked: " + "; ".join(notes)
@@ -793,6 +899,8 @@ def _exec_rolecheck(cid, item, ctx, progress):
                 own = set()
                 per_user[label] = rolecheck.probe_user(pg, base, screens, progress, links=own)
                 idor_hits += [(label, p, n) for p, n in rolecheck.idor(pg, base, main_links, own, progress)]
+                if left := [p for p in main_links - own if acts_when_opened(p)]:
+                    notes.append(f"not typed for “{label}”, because the address itself may change something: {', '.join(sorted(left)[:4])}")
             else:
                 notes.append(f"“{label}” could not sign in (wrong password, or a second step is needed)")
         except Exception as exc:                                              # noqa: BLE001
@@ -834,9 +942,10 @@ def roles_accept(cid):
 
 def _exec_pagecheck(cid, item, ctx, progress):
     studio_ext.stay_signed_in(cid, ctx, progress, now=True)
-    cards, rows = pagecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
+    with checked.recording() as rec:
+        cards, rows = pagecheck.run(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], progress, lambda: studio_ext.stay_signed_in(cid, ctx, progress, now=True))
     opened = [r for r in rows if not r.get("error")]
-    out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60],
+    out = {"status": "passed", "n_ok": len(opened), "transient": False, "cards": cards[:60], "checked": rec.result(cards),
            "proof_lines": [f"{r['path']} opened in {r['ms']} ms" + (f", main content at {r['lcp']} ms, layout shift {r['cls']}" if r.get("lcp") else "") + (f", {r['axe']} accessibility rule(s) broken (axe-core)" if r.get("axe") else "") + f", {r['findings']} finding(s)" for r in opened],
            "summary": f"{len(opened)} of {len(rows)} pages checked; " + (f"{len(cards)} quality finding(s) logged as bugs (the run goes on)" if cards else "nothing to report on phone, tablet, accessibility, speed or console")}
     if rows and not opened:
@@ -902,10 +1011,11 @@ def save_film(cid, rid, item, frames):
 
 
 def _exec_crossbrowser(cid, item, ctx, progress):
-    cards, rows = crossbrowser.run_cross(ctx["pw_"], ctx["c"]["url"], ctx["email"], ctx["pw"], ctx["d"]["screens"], progress)
+    with checked.recording() as rec:
+        cards, rows = crossbrowser.run_cross(ctx["pw_"], ctx["c"]["url"], ctx["email"], ctx["pw"], ctx["d"]["screens"], progress)
     errs = [r for r in rows if r.get("error")]
     done = [r for r in rows if not r.get("error")]
-    out = {"status": "passed", "n_ok": len(done), "transient": False, "cards": cards[:40],
+    out = {"status": "passed", "n_ok": len(done), "transient": False, "cards": cards[:40], "checked": rec.result(cards),
            "proof_lines": [f"{r['browser']} {r['path']}: " + ("same as Chromium" if not r["diff"] else "; ".join(r["diff"])) for r in done][:40],
            "summary": f"{len(done)} page checks in Firefox and Safari (WebKit); " + (f"{len(cards)} difference(s) from Chromium logged as bugs" if cards else "all the same as Chromium")
            + ("; could not use: " + ", ".join(f"{e['browser']} ({e['error']})" for e in errs) if errs else "")}
@@ -917,7 +1027,8 @@ def _exec_crossbrowser(cid, item, ctx, progress):
 def _exec_visual(cid, item, ctx, progress):
     folder = S.API.cdir(cid) / "visual"
     studio_ext.stay_signed_in(cid, ctx, progress, now=True)
-    cards, rows, diffs = crossbrowser.run_visual(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], folder, progress)
+    with checked.recording() as rec:
+        cards, rows, diffs = crossbrowser.run_visual(ctx["page"], ctx["c"]["url"], ctx["d"]["screens"], folder, progress)
     for name, png in diffs.items():
         (S._evidence_dir(cid) / f"visual-{ctx.get('run', 'x')}-{name}").write_bytes(png)
     for r in rows:
@@ -925,7 +1036,7 @@ def _exec_visual(cid, item, ctx, progress):
             r["file"] = f"visual-{ctx.get('run', 'x')}-{r['file']}"
     saved = [r for r in rows if r["state"] == "baseline saved"]
     ok = [r for r in rows if r["state"] in ("same", "different")]
-    out = {"status": "passed", "n_ok": len(ok) + len(saved), "transient": False, "cards": cards[:30], "visual": rows,
+    out = {"status": "passed", "n_ok": len(ok) + len(saved), "transient": False, "cards": cards[:30], "visual": rows, "checked": rec.result(cards),
            "proof_lines": [f"{r['path']}: {r['state']}" + (f" ({r['diff']}%)" if "diff" in r and r["state"] != "baseline saved" else "") for r in rows][:40],
            "summary": (f"{len(saved)} page picture(s) saved as the baseline; " if saved else "") + (f"{len(ok)} compared: {len(cards)} look different" if ok else "nothing to compare yet (the next run compares with these pictures)")}
     ctx["visual_diff"] = bool(cards)
@@ -962,11 +1073,14 @@ def _exec_flow(cid, item, ctx, progress):
         return {"status": "needs_review", "steps": r["steps"], "api_errors": [], "evidence": r.get("evidence") or {}, "summary": "the site signed the test user out while this test ran, so it could not be judged. Not reported as a bug."}
     done = sum(1 for x in r["steps"] if x["status"] == "passed")
     skipped = sum(1 for x in r["steps"] if x["status"] == "skipped")
-    held = next((x for x in r["steps"] if flowrun.READ_ONLY in x["detail"] or flowrun.NOT_A_FORM_TEXT in x["detail"]), None)
-    out = {"status": "failed" if not r["ok"] else "skipped" if held else "passed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {}, "end_url": (r.get("evidence") or {}).get("url", ""),
+    held = next((x for x in r["steps"] if flowrun.READ_ONLY in x["detail"] or flowrun.NOT_A_FORM_TEXT in x["detail"] or x["status"] == "skipped" and x["detail"].startswith(flowrun.NOT_JUDGED)), None)
+    blocked = bool(r.get("held")) and not r["api_errors"]          # Atlas itself stopped a request: what failed after that says nothing (a server error seen is still the site's)
+    out = {"status": "skipped" if blocked else "failed" if not r["ok"] else "skipped" if held else "passed", "steps": r["steps"], "api_errors": r["api_errors"], "evidence": r.get("evidence") or {}, "end_url": (r.get("evidence") or {}).get("url", ""),
            "healed": r.get("healed", []), "film": S.save_film(cid, ctx.get("run", "x"), item, r.get("frames", [])),
-           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "") + (f". Not fully tested: {held['detail']}" if held and r["ok"] else "")
+           "summary": f"{done}/{len(item['steps'])} steps ok" + (f", {skipped} skipped" if skipped else "") + (f". Not fully tested: {held['detail']}" if held and (r["ok"] or blocked) else "")
            + "".join(f". Label changed on the page: “{h['was']}” is now “{h['now']}” (waiting for your decision in the chat)" for h in r.get("healed", [])[:2])}
+    if blocked:
+        return out
     if not r["ok"] and any("no file was given" in x.get("detail", "") for x in r["steps"]) and not r["api_errors"]:
         out["status"], out["summary"] = "skipped", "needs a file you did not provide"
     elif not r["ok"] and not ctx.get("confirming"):                        # the repeat only asks: does it fail again?
@@ -1011,6 +1125,10 @@ def set_write_setting(cid, mode, confirm=False, test_site=False):
         raise ValueError("This site does not look like a test or staging site, so records made there are real. Tick the box to confirm, then save.")
     s = S.state(cid)
     s["allow_write"] = None if mode == "ask" else mode == "allow"
+    s.pop("write_once", None)                                          # what is chosen here replaces a yes for one run, also for its Continue
+    last = (S._runs_old_to_new(cid) or [{}])[-1]
+    if last.pop("write_once", None):
+        S._save_run(cid, last)
     if mode == "allow" and test_site:
         c2 = dict(c)
         c2["safe_hosts"] = sorted(set(c2.get("safe_hosts", [])) | {S._host(c["url"])})
@@ -1036,6 +1154,12 @@ def _ok_write(cid):
                      S.btn("It is a real site, but I understand: allow ATLAS-TEST records this time", "write_live", "bad")])
         cmd = S._wait(cid).get("cmd")
         s["allow_write"] = cmd in ("write_live", "write_safe")
+        if cmd == "write_live":                                        # this run only: cleared when it ends; the run record lets Continue take it over
+            run = s.get("run") or {}
+            s["write_once"] = run.get("id", "")
+            if run.get("id"):
+                run["write_once"] = True
+                S._save_run(cid, run)
         if cmd == "write_safe":
             c2 = dict(S.API.conn(cid))
             c2["safe_hosts"] = sorted(set(c2.get("safe_hosts", [])) | {S._host(url)})
@@ -1055,12 +1179,15 @@ def _ok_write(cid):
 def _batch_result(bt, c):
     """Findings of priority P0-P2 make the item fail; P3 ones (a slow step, a heavy run) are only noted, so a long but working run is not stopped for them."""
     allf = [f for r in bt["runs"] for f in r["findings"]]
+    stuck = [f for f in allf if f.get("test_problem")]                     # Atlas could not operate the page: no bug, and no pass
+    allf = [f for f in allf if not f.get("test_problem")]
     major = [f for f in allf if f.get("priority") != "P3"]
     minor = len(allf) - len(major)
     cards = [explain.explain(f, base=c["url"]) for f in major]
     t = bt["totals"]
-    return {"status": "failed" if cards else "passed", "batch": bt["id"], "cards": cards[:3], "more": max(0, len(cards) - 3),
-            "summary": f"{t['runs']} runs, {t['seconds']}s, {t['calls']} API calls, {t['tokens']['total']} tokens" + (f", {minor} minor note{'s' if minor != 1 else ''} (see the report)" if minor else "")
+    return {"status": "failed" if cards else "test_problem" if stuck else "passed", "batch": bt["id"], "cards": cards[:3], "more": max(0, len(cards) - 3),
+            "summary": (f"Atlas could not operate the page ({len(stuck)} of {t['runs']} runs), so this was not fully tested. Not reported as a bug: {stuck[0]['detail'][:160]}. " if stuck else "")
+            + f"{t['runs']} runs, {t['seconds']}s, {t['calls']} API calls, {t['tokens']['total']} tokens" + (f", {minor} minor note{'s' if minor != 1 else ''} (see the report)" if minor else "")
             + (" - " + bt["notes"][0] if bt.get("notes") else "")}
 
 

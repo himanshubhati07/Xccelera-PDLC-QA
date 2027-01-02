@@ -973,15 +973,24 @@ def test_chat_messages_are_never_removed_so_the_browsers_count_stays_right(tmp_p
 
 
 def test_a_typed_message_shows_a_thinking_banner_while_it_is_answered(tmp_path, monkeypatch):
+    import time
     import types
+    import activity
+    import brain
+    import chatagent
     import studio
     cid = tmp_path.name
     studio.API = types.SimpleNamespace(cdir=lambda c: tmp_path, conn=lambda c: {"id": c, "name": "P", "url": "https://x.test"})
     seen = {}
-    monkeypatch.setattr(studio, "_route", lambda c, t: seen.update(op=dict(studio.state(c).get("op") or {})))
-    studio._route_scoped(cid, "hi")
-    assert seen["op"]["title"] == "Reading your message" and "5 to 20 seconds" in seen["op"]["detail"] and not seen["op"].get("ended")
-    assert studio.state(cid)["op"]["ended"], "the banner ends when the answer is there"
+    monkeypatch.setattr(brain, "available", lambda *a: False)
+    monkeypatch.setattr(studio, "_route", lambda c, t: seen.update(now=activity.activity(c)))
+    chatagent.later(cid, "hi")
+    for _ in range(200):
+        if "now" in seen and cid not in activity.THINKING:
+            break
+        time.sleep(0.02)
+    assert seen["now"]["state"] == "thinking" and seen["now"]["title"] == "Reading your message"
+    assert activity.activity(cid)["state"] == "idle", "the indicator ends when the answer is there"
 
 
 def test_the_button_that_opens_a_form_is_pressed_once_only_the_create_inside_it_is_completed():

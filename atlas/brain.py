@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 
+import core
 import modelcfg
 
 CLAUDE = shutil.which("claude") or "claude"
@@ -23,6 +24,8 @@ _LOCAL = threading.local()
 LIMIT_CHECK = None                            # fn(project_id): raises BrainError when the project used up its AI budget
 RECORD = None                                 # fn(project_id, usage dict): remembers what one call used
 CACHE = None                                  # (get(project_id, key) -> text|None, put(project_id, key, text)): reused answers
+CANCEL = None                                 # fn(project_id) -> True once the tester pressed Stop: an AI call in flight is ended, not waited out
+_BUSY = {}                                    # project id -> {thread id: when it started waiting for the AI}
 CACHED_JOBS = ("judge",)                      # only the judge: the same question, expected answer and product answer always deserve the same verdict.
                                               # Writing and page work are never reused: a rebuilt suite or a repaired test must be thought out again.
 
@@ -36,6 +39,58 @@ def project(cid):
         yield
     finally:
         _LOCAL.cid = old
+
+
+def busy(cid):
+    """Since when this project has been waiting for an AI answer (the longest wait), or None."""
+    with LOCK:
+        d = _BUSY.get(cid)
+        return min(d.values()) if d else None
+
+
+@contextlib.contextmanager
+def nowait():
+    """A call somebody is watching in the chat: a blocked provider raises at once instead of stopping to ask (which would freeze the chat itself)."""
+    old = getattr(_LOCAL, "nowait", False)
+    _LOCAL.nowait = True
+    try:
+        yield
+    finally:
+        _LOCAL.nowait = old
+
+
+def _cancelled():
+    cid = getattr(_LOCAL, "cid", None)
+    return bool(CANCEL and cid and not getattr(_LOCAL, "nowait", False) and CANCEL(cid))
+
+
+def _kill(p):
+    """End the AI program and everything it started."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, **NO_WINDOW)
+    p.kill()
+
+
+def _run_cli(cmd, prompt, env, timeout):
+    """subprocess.run that gives up as soon as the tester presses Stop."""
+    kw = {"text": True, "encoding": "utf-8", "env": env, **NO_WINDOW}
+    if not (CANCEL and getattr(_LOCAL, "cid", None)):
+        return subprocess.run(cmd, input=prompt, capture_output=True, timeout=timeout, **kw)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    end, send = time.time() + timeout, prompt
+    while True:
+        try:
+            out, err = p.communicate(input=send, timeout=1)
+            return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            send = None                                       # already handed over
+            stop = _cancelled()
+            if stop or time.time() > end:
+                _kill(p)
+                p.communicate()
+                if stop:
+                    raise core.JobStopped("Stopped by you")
+                raise subprocess.TimeoutExpired(cmd, timeout)
 
 
 class BrainError(RuntimeError):
@@ -91,13 +146,43 @@ def _fail(prov, raw):
 NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
 
+# the model Claude Code uses on its own may not be usable (it needs extra credits, it was withdrawn): every call would fail while others work
+MODEL_GONE = re.compile(r"requires usage credits|switch to another model|model.{0,60}(not found|does not exist|invalid|not available|no longer)", re.I)
+FALLBACK = {}                                 # {"model": the one that works}: remembered until the server restarts
+NOTICE = None                                 # fn(project_id, text): say once what was switched
+
+
 def _cli(prov, key, model, prompt, system, timeout):
+    """A call on the model chosen in Model configuration, or on the computer's default. When nobody chose one and the default cannot be used,
+    the next one that works is taken; a model the tester chose is never swapped."""
+    own = model or (FALLBACK.get("model", "") if prov == "login" else "")
+    try:
+        return _cli_once(prov, key, own, prompt, system, timeout)
+    except BrainError as exc:
+        if model or own or prov != "login" or not MODEL_GONE.search(str(exc)):
+            raise
+        for other in ("sonnet", "opus", "haiku"):
+            try:
+                out = _cli_once(prov, key, other, prompt, system, timeout)
+            except BrainError as again:
+                if MODEL_GONE.search(str(again)):
+                    continue
+                raise
+            FALLBACK["model"] = other
+            if NOTICE and getattr(_LOCAL, "cid", None):
+                NOTICE(_LOCAL.cid, f"The AI model this computer uses by default cannot be used right now (“{str(exc)[:160]}”), so I use {other.title()} instead. "
+                                   "You can pick another one in Model configuration.")
+            return out
+        raise
+
+
+def _cli_once(prov, key, model, prompt, system, timeout):
     """Claude Code headless. For a key or token it runs with its own empty Claude home, so the login of this computer is never used."""
     cmd = [CLAUDE, "-p", "--output-format", "json", "--no-session-persistence", "--system-prompt", system, "--tools="]
     if model:
         cmd += ["--model", model]
     try:
-        p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=modelcfg.cli_env(prov, key), **NO_WINDOW)
+        p = _run_cli(cmd, prompt, modelcfg.cli_env(prov, key), timeout)
     except subprocess.TimeoutExpired:
         raise BrainError("the AI took too long to answer")
     except FileNotFoundError:
@@ -141,6 +226,8 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
     system = system.rstrip() + " " + ENGLISH
     if IMPL:
         return IMPL(prompt, system)
+    if _cancelled():
+        raise core.JobStopped("Stopped by you")
     job = _job()
     ckey = None
     if CACHE and cid and job in CACHED_JOBS:
@@ -164,14 +251,21 @@ def ask(prompt, system="You are a careful senior QA engineer. Be concrete and br
             prov, model, key = modelcfg.route(job)
         except RuntimeError as e:
             raise BrainError(str(e))
+        tid = threading.get_ident()
         try:
-            text, meta = (_http if prov in ("openai", "openrouter") else _cli)(prov, key, model, prompt, system, timeout)
+            with LOCK:
+                _BUSY.setdefault(cid or "", {})[tid] = time.time()
+            try:
+                text, meta = (_http if prov in ("openai", "openrouter") else _cli)(prov, key, model, prompt, system, timeout)
+            finally:
+                with LOCK:
+                    _BUSY.get(cid or "", {}).pop(tid, None)
             if prov != "login":
                 modelcfg.mark_ok(prov)
             break
         except BrainBlocked as e:
             modelcfg.mark_bad(e.prov, e.kind, str(e))
-            if not (BLOCK_HOOK and cid and BLOCK_HOOK(cid, e.prov, job, e.kind, str(e)) == "retry"):
+            if getattr(_LOCAL, "nowait", False) or not (BLOCK_HOOK and cid and BLOCK_HOOK(cid, e.prov, job, e.kind, str(e)) == "retry"):
                 raise
     else:
         raise BrainError("the AI provider stayed unavailable")

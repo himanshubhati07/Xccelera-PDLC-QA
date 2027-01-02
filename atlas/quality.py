@@ -173,9 +173,28 @@ def metrics(suite, discovery):
             "screens_touched": touched_screens, "screens": len(names)}
 
 
+def _typed(step):
+    """The sort of thing a step types. Saving a name and saving an empty one press the same buttons and are different tests."""
+    v = str(step.get("value") if step.get("value") is not None else "")
+    if not v:
+        return "empty"
+    if not v.strip():
+        return "blank"
+    if len(v) > 60:
+        return "very long"
+    if re.search(r"[<>\"';{}\\]|[^\x00-\x7f]", v):
+        return "odd characters"
+    if ("@" in v or "mail" in str(step.get("target", "")).lower()) and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+        return "not an address"
+    if re.fullmatch(r"-\d+(\.\d+)?|0+", v):
+        return "zero or below"
+    return "ordinary"
+
+
 def signature(steps):
-    """What a scenario does, without the words it types or expects: the pages it opens, the things it presses and the fields it fills."""
-    return frozenset((st.get("do"), norm(st.get("target") or st.get("value"))) for st in steps if st.get("do") in ("goto", "click", "fill", "upload") and (st.get("target") or st.get("value")))
+    """What a scenario does: the pages it opens, the things it presses, the fields it fills and the sort of value it puts there. The exact words do not count."""
+    return frozenset((st.get("do"), norm(st.get("target") or st.get("value"))) + ((_typed(st),) if st.get("do") == "fill" else ())
+                     for st in steps if st.get("do") in ("goto", "click", "fill", "upload") and (st.get("target") or st.get("value")))
 
 
 def similar(a, b, limit=0.85):

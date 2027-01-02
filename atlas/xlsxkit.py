@@ -1,9 +1,30 @@
 """The one look of every Excel file Atlas writes: a dark header row, thin borders, striped rows, a coloured status cell,
 filters, a frozen header, landscape print on one page wide, and a page footer."""
 
+import re
 from copy import copy
 
 INK, STRIPE, LINE = "1F2937", "FAF8F5", "D9D4CC"
+
+
+def cell(v):
+    """A value for a CSV cell. Text a spreadsheet would run as a formula gets a leading quote; a plain signed number or phone number does not."""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r", "\n") and not re.fullmatch(r"[+-][\d ().,%-]*", v):
+        return "'" + v
+    return v
+
+
+def csv_row(values):
+    return [cell(v) for v in values]
+
+
+def no_formulas(wb):
+    """Atlas writes no formulas: a cell openpyxl took for one is text (from the site, the AI or a person) and stays text."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                if c.data_type == "f":
+                    c.data_type = "s"
 
 
 def table_sheet(ws, header, rows, widths, fills=None, color_cols=(), freeze="A2", first_word=False, blank_none=False):

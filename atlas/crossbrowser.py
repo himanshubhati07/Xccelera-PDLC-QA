@@ -9,6 +9,7 @@ import io
 import re
 import time
 
+import checked
 from core import go, redact, snap
 import discover
 import pagecheck
@@ -21,7 +22,7 @@ SIZE = (1366, 800)
 SIGN_JS = """() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
   const h = document.querySelector('h1,h2');
-  return {title: document.title, h1: h ? h.innerText.trim().slice(0, 80) : '',
+  return {title: document.title, h1: h ? h.innerText.trim().slice(0, 80).replace(/[\\uD800-\\uDBFF]$/, '') : '',
           buttons: [...document.querySelectorAll('button,[role=button]')].filter(vis).length,
           fields: [...document.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(vis).length,
           links: [...document.querySelectorAll('a[href]')].filter(vis).length};
@@ -87,11 +88,14 @@ def run_cross(pw, base, email, password, screens, progress=lambda m: None):
     for s in todo:
         base_sig = sigs.get(("chromium", s["path"]))
         if not base_sig or base_sig.get("error"):
+            checked.skip("p_xbrowser", s["path"])
             continue
         for name in BROWSERS:
             sg = sigs.get((name, s["path"]))
             if sg is None:
+                checked.skip("p_xbrowser", s["path"])
                 continue
+            checked.ok("p_xbrowser", s["path"])
             diff = [f"it did not open in {name}: {sg['error']}"] if sg.get("error") else _same(base_sig, sg) + ([f"console errors only in {name}: {redact('; '.join(sg['errors']), 100)}"] if sg["errors"] and not base_sig["errors"] else [])
             rows.append({"browser": name, "path": s["path"], "diff": diff})
             if diff:
@@ -156,13 +160,16 @@ def run_visual(page, base, screens, folder, progress=lambda m: None):
             snap(progress, page, f"Visual comparison: {s['path']}")
         except Exception as exc:                                       # noqa: BLE001
             rows.append({"path": s["path"], "state": "error", "detail": redact(str(exc).splitlines()[0], 100)})
+            checked.skip("p_visual", s["path"])
             continue
         f = folder / f"baseline-{_slug(s['path'])}.png"
         if not f.exists():
             f.write_bytes(now)
             rows.append({"path": s["path"], "state": "baseline saved", "diff": 0})
+            checked.skip("p_visual", s["path"])                    # nothing to compare with yet
             continue
         frac, img = compare(f.read_bytes(), now)
+        checked.ok("p_visual", s["path"])
         if img:
             name = f"diff-{_slug(s['path'])}.png"
             diffs[name] = img

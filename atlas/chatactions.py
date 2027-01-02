@@ -8,6 +8,7 @@ import urllib.parse
 
 import explorer_ext
 import mapflow
+import planner
 import studio_ext
 import understand as understand_mod
 import studio as S
@@ -30,18 +31,20 @@ def _build(cid, s, ev, a, quiet):
     if s["suite"]:
         S._start(cid, "studio", lambda p: S.update_suite(cid, p), "Update my test suite (add what is new, fix what changed)", echo=not quiet)
     else:
-        S._start(cid, "studio", lambda p: S.build_suite(cid, p), "Build my test suite", echo=not quiet)
+        s.pop("scope", None)
+        S._start(cid, "studio", lambda p: S.build_suite(cid, p, ask_scope=True), "Build my test suite", echo=not quiet)
 
 
 def _build_resume(cid, s, ev, a, quiet):
     if S.build_checkpoint(cid):
-        S._start(cid, "studio", lambda p: S.build_suite(cid, p, resume=True), "Go on with the cut-off build", echo=not quiet)
+        S._start(cid, "studio", lambda p: S.build_suite(cid, p, resume=True, ask_scope=True), "Go on with the cut-off build", echo=not quiet)
     else:
         S.say(cid, "There is nothing to go on with (the build finished, or it was more than a day ago). Build the suite again.", "text", buttons=[S.btn("Build my test suite", "build_fresh", "pri")])
 
 
 def _build_fresh(cid, s, ev, a, quiet):
-    S._start(cid, "studio", lambda p: S.build_suite(cid, p), "Start over: rebuild the whole suite", echo=not quiet)
+    s.pop("scope", None)
+    S._start(cid, "studio", lambda p: S.build_suite(cid, p, ask_scope=True), "Start over: rebuild the whole suite", echo=not quiet)
 
 
 def _run_updated(cid, s, ev, a, quiet):
@@ -144,6 +147,10 @@ def _show_understanding(cid, s, ev, a, quiet):
     mapflow.say_understanding(cid, u) if u else S.handle(cid, {"type": "action", "action": "understand"}, quiet=True)
 
 
+def _plan(cid, s, ev, a, quiet):
+    planner.show(cid, str(ev.get("focus") or ""))
+
+
 def _test_map(cid, s, ev, a, quiet):
     if not mapflow.say_map(cid):
         S.say(cid, "I have not worked out what the site is about yet.", "text", buttons=[S.btn("Work it out now", "understand", "pri")])
@@ -173,6 +180,7 @@ def _test_new(cid, s, ev, a, quiet):
     def go(p):
         keep = list((s.get("pending_new") or {}).get("impacted") or [])
         ids = S.build_new_items(cid, p)
+        _clear_impacted(cid)
         return S.run_suite(cid, p, only=ids + keep, kind="new", note=f"{len(ids)} new test item(s) and {len(keep)} affected existing test(s)")
     S._start(cid, "studio", go, "Test the new things", echo=not quiet)
 
@@ -182,10 +190,17 @@ def _replay(cid, s, ev, a, quiet):
     S._start(cid, "studio", lambda p: S.replay(cid, p, rid), "Replay that run", echo=not quiet)
 
 
+def _clear_impacted(cid):
+    s = S.state(cid)
+    pend = s.get("pending_new") or {}
+    if pend:
+        s["pending_new"] = {**pend, "impacted": []} if pend.get("pages") or pend.get("eps") else None
+    S.save(cid)
+
+
 def _retest_impacted(cid, s, ev, a, quiet):
     ids = list((s.get("pending_new") or {}).get("impacted") or [])
-    s["pending_new"] = None
-    S.save(cid)
+    _clear_impacted(cid)
     if not ids:
         return S.say(cid, "There are no affected tests to re-test. Press “Is anything new on the site?” to look again.", "text")
     S._start(cid, "studio", lambda p: S.run_suite(cid, p, only=ids, kind="new", note="Tests touched by what changed on the site"), "Re-test the affected tests", echo=not quiet)
@@ -199,9 +214,11 @@ def _doc_api_tests(cid, s, ev, a, quiet):
 
 
 def _option_picked(cid, s, ev, a, quiet):
+    if S.stale_click(cid, ev.get("msg")):
+        return
     lab = next((b["label"] for m in reversed(s["msgs"]) for b in m.get("buttons", []) if b.get("action") == a), a)
     S.say(cid, lab, "text", who="user")
-    S.CMDS[cid].put({"cmd": a})
+    S.answer(cid, {"cmd": a}, ev.get("msg"))
 
 
 def _wf_issue(cid, s, ev, a, quiet):
@@ -271,12 +288,14 @@ def _auth_answer(cid, s, ev, a, quiet):
 
 
 def _workflow_page_picked(cid, s, ev, a, quiet):
+    if S.stale_click(cid, ev.get("msg")):
+        return
     try:
         pick = (s.get("wf_candidates") or [])[int(a[8:])]
     except (ValueError, IndexError):
         return {"id": cid}
     S.say(cid, f"Use {pick['path']}", "text", who="user")
-    S.CMDS[cid].put({"cmd": "target", "value": pick["path"]})
+    S.answer(cid, {"cmd": "target", "value": pick["path"]}, ev.get("msg"))
 
 
 def _heal_answer(cid, s, ev, a, quiet):
@@ -321,8 +340,7 @@ def _gap_tests(cid, s, ev, a, quiet):
 
 def _not_now(cid, s, ev, a, quiet):
     S.say(cid, "Not now", "text", who="user")
-    s["pending_new"] = None
-    S.save(cid)
+    _clear_impacted(cid)                                             # new pages and calls stay listed: they still have no tests
 
 
 def _stop(cid, s, ev, a, quiet):
@@ -330,13 +348,17 @@ def _stop(cid, s, ev, a, quiet):
 
 
 def _run_control(cid, s, ev, a, quiet):
+    if a in ("resume", "skip_next") and s["run"].get("state") == "paused" and S.stale_click(cid, ev.get("msg")):
+        return                                                        # it would answer the problem shown now, which was not seen
     S.say(cid, {"pause": "Pause", "resume": "Resume", "stop": "Stop the run", "skip_next": "Skip the next test"}[a], "text", who="user")
-    S.control(cid, a)
+    S.control(cid, a, ev.get("msg"))
 
 
 def _answer_button(cid, s, ev, a, quiet):
+    if a != "stop" and S.stale_click(cid, ev.get("msg")):
+        return
     S.say(cid, S.ACTION_TEXT[a], "text", who="user")
-    S.CMDS[cid].put({"cmd": {"skip_agents": "skip"}.get(a, a)})
+    S.answer(cid, {"cmd": {"skip_agents": "skip"}.get(a, a)}, None if a == "stop" else ev.get("msg"))       # Stop counts from any card
 
 
 ACTIONS = {
@@ -358,6 +380,7 @@ ACTIONS = {
     "understand": _understand,
     "show_understanding": _show_understanding,
     "test_map": _test_map,
+    "plan": _plan,
     "find_playbooks": _find_playbooks,
     "add_role_login": _add_role_login,
     "api_host_yes": _api_host_answer,
@@ -407,5 +430,8 @@ def do(cid, s, ev, quiet=False):
     fn = ACTIONS.get(a)
     if fn is None:
         fn = next((f for test, f in WHEN if test(cid, s, a)), None)
+    if fn is None and a:                                              # a button of work that has ended: say so, never do nothing
+        S.say(cid, "Nothing is running that this button could stop or answer." if a in ("stop", "pause", "resume", "skip_next") else
+              "That button belongs to work that has already ended. Tell me what you want to do, or use a button below.", "text")
     out = fn(cid, s, ev, a, quiet) if fn else None
     return out if out is not None else {"id": cid}

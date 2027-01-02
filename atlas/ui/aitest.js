@@ -3,13 +3,14 @@
 let AST = {tab: "evaluate", data: null, run: null};
 const VCOL = {pass: "passed", fail: "failed", unsure: "flaky"};
 const VLAB = {pass: "Pass", fail: "Fail", unsure: "Needs a person"};
-const aipost = (what, body) => api("/api/studio/ai/" + what, {id: PID, ...body});
+const aipost = (what, body) => scr("/api/studio/ai/" + what, {id: PID, ...body});      // scr: nothing is drawn or opened if the page was left meanwhile
 
 async function aitest() {
   const m = $("#main");
   if (PID === HOME) { m.innerHTML = `<div class="page"><h2>AI testing</h2><p style="color:var(--mut)">Choose a project in the left menu first.</p></div>`; return; }
   m.innerHTML = `<div class="page"><span style="color:var(--mut)">Loading…</span></div>`;
-  const d = AST.data = await api(`/api/studio/ai?id=${encodeURIComponent(PID)}`);
+  if (AST.pid !== PID) { AST.pid = PID; AST.gcat = ""; }
+  const d = AST.data = await scr(`/api/studio/ai?id=${encodeURIComponent(PID)}`);
   const g = d.golden, ap = g.filter(x => x.approved).length;
   m.innerHTML = `<div class="page"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">AI testing</h2><span style="color:var(--mut)">${esc((PROJ.find(p => p.id === PID) || {}).name || "")}</span></div>
     <div style="color:var(--mut);margin:6px 0 12px">Is the product's AI correct, grounded in its sources, consistent, safe, fast and sensible with tokens? ${d.ai ? "The AI judge (Claude on this computer) is available." : "The AI judge is not available: plain rules decide what they can and say “needs a person” for the rest."}
@@ -143,7 +144,7 @@ async function aiRuns() {
     <div style="margin-top:8px"><button class="btn pri" id="cmpgo">Compare the two ticked runs</button></div></div><div id="rout"></div>`;
   $("#cmpgo").onclick = async () => {
     const ids = [...document.querySelectorAll("[data-cmp]:checked")].map(x => x.dataset.cmp); if (ids.length !== 2) return toast("Tick exactly two runs");
-    const c = await api(`/api/studio/ai/compare?id=${encodeURIComponent(PID)}&a=${ids[0]}&b=${ids[1]}`);
+    const c = await scr(`/api/studio/ai/compare?id=${encodeURIComponent(PID)}&a=${ids[0]}&b=${ids[1]}`);
     const T = (t, n) => `<div class="card" style="flex:1;min-width:220px"><b>Run ${n}</b> ${esc(t.env)} · ${t.models.map(esc).join(", ") || "model not seen"}<br>${t.pass} pass · ${t.fail} fail · ${t.unsure} unsure<br>${t.avg_seconds ?? "–"} s average · ${t.p95_seconds ?? "–"} s for the slowest answers · ${t.tokens} tokens${t.tokens_per_answer ? ` (${t.tokens_per_answer} per answer)` : ""}</div>`;
     $("#rout").innerHTML = `<div class="card" style="margin-top:10px"><b>${esc(c.verdict || "")}</b>${(c.by_category || []).length ? `<table style="margin-top:6px"><tr><th align=left>Category</th><th align=left>A</th><th align=left>B</th></tr>${c.by_category.map(x => `<tr><td style="padding:2px 8px">${esc(x.label)}</td><td>${x.a ?? "–"}%</td><td>${x.b ?? "–"}%</td></tr>`).join("")}</table>` : ""}</div>
       <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">${T(c.a, "A")}${T(c.b, "B")}</div><table style="width:100%;border-collapse:collapse;margin-top:8px"><tr><th align=left>Question</th><th align=left>A</th><th align=left>B</th><th align=left>Change</th></tr>
@@ -176,7 +177,7 @@ function reportBox(rep, runId) {
 }
 
 async function aiOpenRun(id) {
-  const [r, rep] = await Promise.all([api(`/api/studio/ai/run?id=${encodeURIComponent(PID)}&run=${id}`), api(`/api/studio/ai/report?id=${encodeURIComponent(PID)}&run=${id}`)]);
+  const [r, rep] = await Promise.all([scr(`/api/studio/ai/run?id=${encodeURIComponent(PID)}&run=${id}`), scr(`/api/studio/ai/report?id=${encodeURIComponent(PID)}&run=${id}`)]);
   const label = Object.fromEntries((AST.data.categories || []).map(c => [c.id, c.label]));
   $("#rout").innerHTML = reportBox(rep, r.id) + r.rows.map(x => { const h = x.human || {}, fin = h.verdict || x.verdict; return `<div class="card" style="margin-top:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><code>${esc(x.gid)}</code>${x.category ? `<span class="chip kind">${esc(label[x.category] || x.category)}</span>` : ""}${x.priority ? `<span class="chip ${PRIO_COL[x.priority] || "kind"}">${esc(x.priority)}</span>` : ""}<b>${esc(x.question)}</b><span class="chip ${VCOL[fin]}">${VLAB[fin]}</span>${h.verdict ? `<small style="color:var(--mut)">reviewed by a person (the judge said ${VLAB[x.verdict]})</small>` : ""}</div>
       ${(x.turns || []).length ? `<div style="color:var(--mut);margin-top:4px">Earlier messages: ${x.turns.map(t => "“" + esc(t) + "”").join(" → ")}</div>` : ""}
@@ -254,7 +255,7 @@ function aiHealth() {
 
 /* ---- Model configuration: provider keys, which model each job uses, limits ---- */
 async function modelView() {
-  const c = await api("/api/model/config"), byId = Object.fromEntries(c.providers.map(p => [p.id, p]));
+  const c = await scr("/api/model/config"), byId = Object.fromEntries(c.providers.map(p => [p.id, p]));
   const rows = c.providers.map(p => `<div class="mrow"><div class="mname">${esc(p.label)}</div>
       <input type="password" autocomplete="off" data-key="${p.id}" placeholder="${p.has_key ? "Saved " + esc(p.key_hint) + " · type a new key to replace it" : esc(p.hint)}">
       <button class="btn pri" data-save="${p.id}" disabled>Save</button>
@@ -281,15 +282,15 @@ async function modelView() {
   document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
     const id = b.dataset.save, st = document.querySelector(`[data-stat="${id}"]`), inp = document.querySelector(`[data-key="${id}"]`);
     b.disabled = true; st.className = "mstat"; st.textContent = "Checking the key, the credit and the models…";
-    try { await api("/api/model/key", {provider: id, key: inp.value}); toast("Key saved"); modelView(); }
+    try { await scr("/api/model/key", {provider: id, key: inp.value}); toast("Key saved"); modelView(); }
     catch (e) { st.className = "mstat bad"; st.textContent = e.message; b.disabled = false; } });
   document.querySelectorAll("[data-chk]").forEach(b => b.onclick = async () => {
     const st = document.querySelector(`[data-stat="${b.dataset.chk}"]`); st.className = "mstat"; st.textContent = "Checking…";
-    try { await api("/api/model/recheck", {provider: b.dataset.chk}); modelView(); } catch (e) { st.className = "mstat bad"; st.textContent = e.message; } });
-  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { if (confirm("Remove this key?")) { await api("/api/model/remove", {provider: b.dataset.rm}); modelView(); } });
+    try { await scr("/api/model/recheck", {provider: b.dataset.chk}); modelView(); } catch (e) { st.className = "mstat bad"; st.textContent = e.message; } });
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { if (confirm("Remove this key?")) { await scr("/api/model/remove", {provider: b.dataset.rm}); modelView(); } });
   document.querySelectorAll("[data-jp]").forEach(s => s.onchange = () => {                       // another provider: the model list is that provider's own
     const j = c.jobs.find(x => x.id === s.dataset.jp); j.provider = s.value; j.model = ""; document.querySelector(`[data-jbox="${j.id}"]`).innerHTML = modelBox(j); });
   $("#msets").onclick = async () => {
     const jobs = {}; c.jobs.forEach(j => { const m = document.querySelector(`[data-jm="${j.id}"]`); jobs[j.id] = {provider: document.querySelector(`[data-jp="${j.id}"]`).value, model: m.tagName === "SELECT" ? m.value : ""}; });
-    try { const n = Number($("#mcalls").value); if (!Number.isInteger(n) || n < 10 || n > 100000) throw new Error("AI calls per project must be a whole number between 10 and 100000. Nothing was saved."); const r = await api("/api/model/settings", {jobs, limits: {calls: n}}); $("#mcalls").value = r.limits.calls; toast("Saved"); $("#mres").textContent = ""; } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
+    try { const n = Number($("#mcalls").value); if (!Number.isInteger(n) || n < 10 || n > 100000) throw new Error("AI calls per project must be a whole number between 10 and 100000. Nothing was saved."); const r = await scr("/api/model/settings", {jobs, limits: {calls: n}}); $("#mcalls").value = r.limits.calls; toast("Saved"); $("#mres").textContent = ""; } catch (e) { $("#mres").textContent = e.message; $("#mres").style.color = "var(--bad)"; } };
 }

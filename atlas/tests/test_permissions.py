@@ -39,13 +39,13 @@ def test_a_permission_is_asked_once_and_remembered(monkeypatch, tmp_path):
 
 def test_a_run_asks_every_needed_permission_up_front_and_a_no_is_explained(monkeypatch, tmp_path):
     cid = tmp_path.name
-    asked = setup(monkeypatch, tmp_path, [1, 0])
+    asked = setup(monkeypatch, tmp_path, [1, 0, 1])
     S.ST[cid] = {"suite": [], "msgs": []}
     S.ask_permissions(cid, [{"type": "authcheck"}, {"type": "loadcheck"}, {"type": "seccheck"}, {"type": "flow"}])
-    assert [t for t, _ in asked] == ["Allow login-security checks?", "Allow the load check?"], "the load question is asked once for two checks"
+    assert [t for t, _ in asked] == ["Allow login-security checks?", "Allow the load check?", "Allow the sign-out check?"], "the load question is asked once for two checks"
     res = S._exec_authcheck(cid, {"id": "AUTH-security"}, {}, lambda m: None)
     assert res["status"] == "skipped" and "Settings > Permissions" in res["summary"] and "chose not to allow" in res["summary"]
-    assert S.permission_settings(cid) == {"allow_auth": "no", "allow_signup": "ask", "allow_load": "allow", "roles_done": False}
+    assert S.permission_settings(cid) == {"allow_auth": "no", "allow_signup": "ask", "allow_load": "allow", "allow_signout": "no", "roles_done": False}
     S.set_permission_settings(cid, {"allow_auth": "allow", "allow_load": "ask"})
     assert S.ST[cid]["allow_auth"] is True and S.ST[cid]["allow_load"] is None
 

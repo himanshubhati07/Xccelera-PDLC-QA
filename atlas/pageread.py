@@ -22,9 +22,9 @@ SNAP_JS = r"""() => {
   const vis = e => { const r = e.getBoundingClientRect(), st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
   const dl = [...document.querySelectorAll('[role=dialog],[aria-modal=true]')].filter(vis), root = dl.length ? dl[dl.length - 1] : (document.querySelector('main') || document.body);
   const txt = (root.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-  const btns = [...root.querySelectorAll('button,[role=button],a[href],input[type=submit]')].filter(vis).map(e => ({t: (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 60), on: !e.disabled && e.getAttribute('aria-disabled') !== 'true'})).filter(b => b.t);
-  const heads = [...root.querySelectorAll('h1,h2,h3,[role=heading]')].filter(vis).map(e => e.innerText.trim().replace(/\s+/g, ' ').slice(0, 80)).filter(Boolean);
-  const fields = [...root.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(vis).map(e => ({l: ((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute('aria-label') || e.placeholder || e.name || '').trim().slice(0, 40), empty: !e.value && e.type !== 'checkbox' && e.type !== 'file'}));
+  const btns = [...root.querySelectorAll('button,[role=button],a[href],input[type=submit]')].filter(vis).map(e => ({t: (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 60).replace(/[\uD800-\uDBFF]$/, ''), on: !e.disabled && e.getAttribute('aria-disabled') !== 'true'})).filter(b => b.t);
+  const heads = [...root.querySelectorAll('h1,h2,h3,[role=heading]')].filter(vis).map(e => e.innerText.trim().replace(/\s+/g, ' ').slice(0, 80).replace(/[\uD800-\uDBFF]$/, '')).filter(Boolean);
+  const fields = [...root.querySelectorAll('input:not([type=hidden]),select,textarea')].filter(vis).map(e => ({l: ((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute('aria-label') || e.placeholder || e.name || '').trim().slice(0, 40).replace(/[\uD800-\uDBFF]$/, ''), empty: !e.value && e.type !== 'checkbox' && e.type !== 'file'}));
   return {url: location.pathname, title: document.title, dialog: dl.length > 0, headings: heads.slice(0, 14), text: txt, buttons: btns.slice(0, 40), fields: fields.slice(0, 20)};
 }"""
 

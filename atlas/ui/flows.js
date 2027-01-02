@@ -151,9 +151,9 @@
       ${(tr.checks || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 12px">${tr.checks.map(c => `<span class="pill ${c.status === "pass" ? "p-ok" : "p-bad"}" style="white-space:normal" title="${esc(c.detail)}">${c.status === "pass" ? "✓" : "✗"} ${esc(c.check)}: ${esc(c.detail)}</span>`).join("")}</div>` : ""}`;
   }
 
-  async function load(tid) {
-    V.tr = await api(`/api/studio/trace?id=${encodeURIComponent(PID)}&trace=${encodeURIComponent(tid)}`);
-    V.cmp = V.other ? await api(`/api/studio/trace/compare?id=${encodeURIComponent(PID)}&a=${encodeURIComponent(V.other)}&b=${encodeURIComponent(tid)}`).catch(() => null) : null;
+  async function load(tid) {                   // scr(): an answer that comes after the page was left is never delivered
+    V.tr = await scr(`/api/studio/trace?id=${encodeURIComponent(PID)}&trace=${encodeURIComponent(tid)}`);
+    V.cmp = V.other ? await scr(`/api/studio/trace/compare?id=${encodeURIComponent(PID)}&a=${encodeURIComponent(V.other)}&b=${encodeURIComponent(tid)}`).catch(() => null) : null;
   }
 
   function draw() {
@@ -187,8 +187,8 @@
 
   window.flows = async function () {
     const box = $("#flowbox"); if (!box) return;
-    V.pid = PID;
-    try { V.list = await api("/api/studio/traces?id=" + encodeURIComponent(PID)); } catch (e) { box.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; return; }
+    clearTimeout(V.timer); V.pid = PID; V.tr = null; V.list = [];          // nothing of the project shown before is carried over
+    try { V.list = await scr("/api/studio/traces?id=" + encodeURIComponent(PID)); } catch (e) { box.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; return; }
     if (PID !== V.pid) return;
     const want = sessionStorage.getItem("atlas_trace"); sessionStorage.removeItem("atlas_trace");
     const pick = (want && V.list.find(x => x.id === want)) || V.list[0];

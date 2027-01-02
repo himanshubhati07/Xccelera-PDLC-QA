@@ -10,6 +10,7 @@ import json
 import re
 
 import discover
+from core import acts_when_opened
 
 RECORD = re.compile(r"/(\d{1,12}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?=/|$)")      # a path that names one record: /orders/123, /docs/<uuid>
 NOT_FOUND = re.compile(r"not found|\b404\b|does ?n.?t exist|does not exist|no longer available|no such|could not find|cannot find", re.I)
@@ -82,7 +83,7 @@ def idor(page, base, foreign, own, progress=lambda m: None):
     """Records another user is shown but this user is not: can this user open them by typing the address? Each one that opens is a possible IDOR
     (Insecure Direct Object Reference: one user reads another user's record just by changing a number in the address). Returns [(path, note)]."""
     found = []
-    for path in sorted(foreign - own)[:MAX_RECORDS]:
+    for path in sorted(p for p in foreign - own if not acts_when_opened(p))[:MAX_RECORDS]:          # opening “…/7/delete” would delete record 7
         progress(f"Typing the address of a record this user is not shown: {path}")
         try:
             page.goto(base.rstrip("/") + path, wait_until="domcontentloaded", timeout=20000)

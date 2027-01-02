@@ -4,6 +4,7 @@ Read-only: pages are only opened and looked at. Findings come back as cards in t
 """
 import time
 
+import checked
 from core import go, pages_to_open, is_site_api, redact, snap
 
 PHONE, TABLET, DESKTOP = (390, 800), (768, 900), (1366, 800)
@@ -13,12 +14,14 @@ MAX_PAGES = 12
 LOOK_JS = """() => {
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const name = e => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.innerText || e.title || e.value || '').trim();
-  const imgs = [...document.images].filter(vis).filter(i => !i.hasAttribute('alt')).map(i => (i.src || '').split('/').pop().slice(0, 40));
+  const imgs = [...document.images].filter(vis).filter(i => !i.hasAttribute('alt')).map(i => (i.src || '').split('/').pop().slice(0, 40).replace(/[\\uD800-\\uDBFF]$/, ''));
   const inputs = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),select,textarea')].filter(vis).filter(e => {
     if (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.title || e.getAttribute('placeholder')) return false;
     if (e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]')) return false;
     return !e.closest('label'); }).map(e => e.name || e.type);
-  const btns = [...document.querySelectorAll('button,[role=button],a[href]')].filter(vis).filter(e => !name(e) && !e.querySelector('img[alt]:not([alt=""]),svg title')).map(e => e.outerHTML.slice(0, 70));
+  // an icon inside can carry the name: a picture text, a title or a label of its own
+  const namedInside = e => [...e.querySelectorAll('img[alt]:not([alt=""]),svg title,[aria-label]:not([aria-label=""]),[aria-labelledby],img[title]:not([title=""]),svg[title]')].some(x => !x.closest('[aria-hidden=true]'));
+  const btns = [...document.querySelectorAll('button,[role=button],a[href]')].filter(vis).filter(e => !name(e) && !namedInside(e)).map(e => e.outerHTML.slice(0, 70).replace(/[\\uD800-\\uDBFF]$/, ''));
   return {imgs, inputs, btns, title: document.title, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - window.innerWidth};
 }"""
 
@@ -37,7 +40,7 @@ LAYOUT_JS = r"""() => {
     return true;
   };
   const words = e => (e.innerText || '').trim().replace(/\s+/g, ' ');
-  const label = e => (e.getAttribute('aria-label') || words(e) || e.value || e.title || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+  const label = e => (e.getAttribute('aria-label') || words(e) || e.value || e.title || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 30).replace(/[\uD800-\uDBFF]$/, '');
   const out = {};
 
   // Too small: a control drawn smaller than 20 px AND with another control so close that a finger hits the wrong one (the spacing rule of WCAG 2.5.8).
@@ -90,7 +93,10 @@ LAYOUT_JS = r"""() => {
 SAME_AFTER_MS = 1500                # a layout finding must still be there after this: moving parts and pages that draw themselves late are no defects
 
 
-def layout(page):
+LAYOUT_CODES = ("p_tiny", "p_smalltext", "p_clipped", "p_crooked", "p_noheading")
+
+
+def layout(page, path="*"):
     """What LAYOUT_JS finds both times it looks."""
     def look():
         try:
@@ -98,10 +104,14 @@ def layout(page):
         except Exception:                                             # noqa: BLE001
             return {}
     first = look()
+    if not first:
+        checked.skip(LAYOUT_CODES, path)
     if not any(first.values()):
         return {}
     page.wait_for_timeout(SAME_AFTER_MS)
     again = look()
+    if not again:
+        checked.skip(LAYOUT_CODES, path)
     return {k: (v and again.get(k)) if k == "noh" else [x for x in v if x in (again.get(k) or [])] for k, v in first.items()}
 
 # key -> (class, tester wording, (unused), causes, owner, severity, expected)
@@ -136,6 +146,7 @@ CAUSES.update({
     "p_axe_serious": ("product bug", "An accessibility rule is broken (WCAG), which makes the page hard to use with a keyboard, a screen reader or low vision.", "",
                       ["Found by axe-core, the standard accessibility checker"], "Frontend", "Medium", "No serious WCAG 2.1 A/AA violation (axe-core)"),
 })
+PAGE_CODES = tuple(k for k in CAUSES if k.startswith("p_"))           # what one opened page is checked for (cross-browser and visual add their own)
 LCP_MS, CLS_MAX = 2500, 0.1                     # Google's "good" limits for Core Web Vitals
 VITALS = {}                                     # path -> {"lcp": ms, "cls": n, "axe": count} of the last check, for the proof lines
 VITALS_JS = """() => new Promise(res => {
@@ -148,7 +159,7 @@ AXE_COVERED = {"image-alt", "label", "button-name", "link-name", "html-has-lang"
 AXE_JS = """async () => {
   const r = await window.axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}, resultTypes: ['violations']});
   return r.violations.filter(v => v.impact === 'critical' || v.impact === 'serious')
-    .map(v => ({id: v.id, impact: v.impact, help: v.help, n: v.nodes.length, where: ((v.nodes[0] || {}).target || []).join(' ').slice(0, 80)}));
+    .map(v => ({id: v.id, impact: v.impact, help: v.help, n: v.nodes.length, where: ((v.nodes[0] || {}).target || []).join(' ').slice(0, 80).replace(/[\\uD800-\\uDBFF]$/, '')}));
 }"""
 _AXE = None
 
@@ -167,16 +178,16 @@ def axe_source():
 
 
 def axe_violations(page):
-    """Serious and critical WCAG 2.1 A/AA violations on the page as axe-core sees them. [] when axe is not available or the page refuses it."""
+    """Serious and critical WCAG 2.1 A/AA violations on the page as axe-core sees them. None when axe is not available or the page refuses it: nothing was checked."""
     src = axe_source()
     if not src:
-        return []
+        return None
     try:
         if not page.evaluate("() => !!window.axe"):
             page.evaluate(src + "\n;0")                       # run through the browser's devtools channel, so the page's own script rules cannot block it
         return [v for v in page.evaluate(AXE_JS) if v["id"] not in AXE_COVERED]
     except Exception:                                             # noqa: BLE001
-        return []
+        return None
 
 
 def _card(key, path, detail, name=""):
@@ -188,6 +199,19 @@ def _card(key, path, detail, name=""):
     copy = "\n".join([f"[P2] {en}", f"Class: {klass}   Owner: {owner}   Severity: {sev}", f"Where: page {path}", f"What: {detail}", "Likely causes: " + "; ".join(causes[:2]), "Steps: " + "  ".join(f"{i}) {s}" for i, s in enumerate(steps, 1))])
     return {"key": key, "class": klass, "tester": en + " " + detail, "causes": causes, "owner": owner, "severity": sev, "where": where,
             "developer": {"http": None, "ms": None, "path": path, "detail": detail, "response": "", "method": "OPEN", "body": ""}, "copy": copy, "steps": steps, "expected": exp, "actual": detail}
+
+
+# How far a visitor can scroll sideways. A page that switches sideways scrolling off (a drawer waiting off screen) does not scroll, however wide it is inside.
+SIDEWAYS_JS = """() => {
+  const d = document.documentElement, W = window.innerWidth, over = d.scrollWidth - W;
+  const top = getComputedStyle(d).overflowX, x = top !== 'visible' || !document.body ? top : getComputedStyle(document.body).overflowX;
+  if (over <= 8 || !['hidden', 'clip'].includes(x)) return {over, cut: false};
+  const aside = e => { for (; e && e !== document.body; e = e.parentElement) { const s = getComputedStyle(e);
+    if (s.position === 'absolute' || s.position === 'fixed' || s.transform !== 'none' || s.overflowX !== 'visible') return true; } return false; };
+  const cut = [...document.querySelectorAll('body *')].some(e => { const r = e.getBoundingClientRect();
+    return !e.children.length && r.height > 0 && r.left < W && r.right > W + 8 && (e.innerText || '').trim() && !aside(e); });
+  return {over: 0, cut};
+}"""
 
 
 def check_page(page, base, path, name=""):
@@ -209,6 +233,7 @@ def check_page(page, base, path, name=""):
         go(page, base + path, wait_until="load", timeout=30000)
     except Exception as exc:                                      # noqa: BLE001
         raise RuntimeError(f"could not open {path}: {redact(str(exc).splitlines()[0], 120)}")
+    checked.ok(PAGE_CODES, path)
     ms = int((time.time() - t0) * 1000)
     page.wait_for_timeout(700)
     if errs or ms > SLOW_MS:                                      # once can be the network or our own speed: a finding is something that happens again
@@ -221,6 +246,7 @@ def check_page(page, base, path, name=""):
             errs[:] = [e for e in dict.fromkeys(errs) if e in first]
         except Exception:                                         # noqa: BLE001
             errs[:] = []
+            checked.skip("p_console", path)
     page.remove_listener("console", on_console)
     try:
         page.wait_for_load_state("networkidle", timeout=4000)     # parts of the page that come with its data: also look at those
@@ -232,17 +258,25 @@ def check_page(page, base, path, name=""):
         vit = page.evaluate(VITALS_JS)
     except Exception:                                             # noqa: BLE001
         vit = {"lcp": 0, "cls": 0}
+        checked.skip("p_cls", path)
+    if not vit["lcp"] or vit["lcp"] > 60000:                      # not measured
+        checked.skip("p_lcp", path)
     if vit["lcp"] > LCP_MS and vit["lcp"] <= 60000:
         cards.append(_card("p_lcp", path, f"the main content appeared after {vit['lcp']} ms (good is under {LCP_MS} ms)", name))
     if vit["cls"] > CLS_MAX:
         cards.append(_card("p_cls", path, f"layout shift {vit['cls']} (good is under {CLS_MAX})", name))
     axe = axe_violations(page)
+    if axe is None or len(axe) > 5:                               # it could not run, or more rules are broken than are reported
+        checked.skip(("p_axe_critical", "p_axe_serious"), path)
+    axe = axe or []
     for v in axe[:5]:
         cards.append(_card("p_axe_critical" if v["impact"] == "critical" else "p_axe_serious", path,
                            f"{v['help']} ({v['id']}, {v['n']} place(s){', for example ' + v['where'] if v['where'] else ''})", name))
     VITALS[path] = {**vit, "axe": len(axe)}
     if ms > SLOW_MS:
         cards.append(_card("p_slow", path, f"it took {ms} ms to load", name))
+    if len(errs) > 4:
+        checked.skip("p_console", path)
     if errs:
         cards += [_card("p_console", path, d, name) for d in dict.fromkeys(redact(" ".join(e.split()), 160) for e in errs[:4])]          # each message is a defect of its own
     if look["imgs"]:
@@ -255,7 +289,7 @@ def check_page(page, base, path, name=""):
         cards.append(_card("p_title", path, "the title is empty", name))
     if not (look["lang"] or "").strip():
         cards.append(_card("p_lang", path, "no lang on <html>", name))
-    lay = layout(page)
+    lay = layout(page, path)
     if lay.get("tiny"):
         cards.append(_card("p_tiny", path, f"{len(lay['tiny'])} control(s) smaller than 20 px and too close to the next one, for example “{lay['tiny'][0]}”", name))
     if lay.get("small"):
@@ -269,7 +303,10 @@ def check_page(page, base, path, name=""):
     for label, (w, h) in (("phone (390 px)", PHONE), ("tablet (768 px)", TABLET)):
         page.set_viewport_size({"width": w, "height": h})
         page.wait_for_timeout(350)
-        over = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+        wide = page.evaluate(SIDEWAYS_JS)
+        over = wide["over"]
+        if wide["cut"]:                                          # no scrolling, but words are cut off at the edge: a person should look
+            checked.skip("p_overflow", path)
         if over > 8:
             cards.append(_card("p_overflow", path, f"on a {label} screen the page is {over} px wider than the screen", name))
     page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
@@ -291,13 +328,16 @@ def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
                 if not again:
                     raise
             if again:
+                checked.forget(s["path"] + (s.get("route") or ""))
                 c, ms = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""))
             rows.append({"path": s["path"], "ms": ms, "findings": len(c), **VITALS.get(s["path"] + (s.get("route") or ""), {})})
             snap(progress, page, f"Page quality: {s['path']}")
             cards += c
         except RuntimeError as exc:
+            checked.skip(PAGE_CODES, s["path"] + (s.get("route") or ""))
             rows.append({"path": s["path"], "error": str(exc), "findings": 0})
         if hasattr(progress, "emit"):
-            progress.emit({"kind": "test", "id": f"PQ-{i + 1}", "check": "PAGE", "endpoint": s["path"], "status": "passed" if not rows[-1]["findings"] else "failed", "ms": rows[-1].get("ms"),
-                           "http": None, "detail": f"{rows[-1]['findings']} finding(s)", "i": i + 1, "of": len(todo)})
+            error = rows[-1].get("error")                                  # not opened: nothing was looked at, so neither passed nor failed
+            progress.emit({"kind": "test", "id": f"PQ-{i + 1}", "check": "PAGE", "endpoint": s["path"], "status": "blocked" if error else "passed" if not rows[-1]["findings"] else "failed", "ms": rows[-1].get("ms"),
+                           "http": None, "detail": f"did not open, so it was not checked: {error[:120]}" if error else f"{rows[-1]['findings']} finding(s)", "i": i + 1, "of": len(todo)})
     return cards, rows

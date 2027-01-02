@@ -9,7 +9,7 @@ Nothing here ever sends DELETE, and read checks never change data.
 import re
 
 import apiagent
-from core import NO_LOGIN, Http, bare_path, norm_path, redact
+from core import NO_LOGIN, NOT_TAKEN, Http, acts_when_opened, bare_path, norm_path, redact
 
 EP_RX = re.compile(r"\b(GET|POST|PUT|PATCH)\s+`?(/[A-Za-z0-9_\-./{}:]*[A-Za-z0-9_}])`?")
 SKIP_EXT = re.compile(r"\.(png|jpe?g|gif|svg|css|js|ico|pdf|md|html?)$", re.I)
@@ -125,12 +125,18 @@ def run_reads(base, login_spec, email, password, eps, progress=lambda m: None, p
         if "{" in ep["path"]:
             add("EXISTS", "skipped", detail="needs a real id in the address, which nobody has seen", title=f"{ep['key']} exists")
             continue
+        if acts_when_opened(ep["path"]):
+            add("EXISTS", "skipped", detail="not called by itself: the address says it would end the session, hand out a file or change something", title=f"{ep['key']} exists")
+            continue
         if not ok:
             add("EXISTS", "skipped", detail=f"could not sign in (HTTP {lres['status']})", title=f"{ep['key']} exists")
             continue
         progress(f"{i + 1}/{len(eps)} {ep['key']}")
         r = auth.call("GET", ep["path"])
         steps = ["Sign in.", f"Send GET {ep['path']}.", "Look at the status code and the reply."]
+        if r.get("moved"):
+            add("EXISTS", "skipped", r, NOT_TAKEN, title=f"{ep['key']} exists")
+            continue
         if r["status"] == 0:
             add("EXISTS", "failed", r, f"no answer: {redact(r['text'], 100)}", "w_crash", f"{ep['key']} answers", steps)
             continue

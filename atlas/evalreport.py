@@ -164,6 +164,7 @@ def golden_xlsx(project, rows, meta, last_run=None):
                      g.get("format", ""), "\n".join(g.get("keys") or []), "yes" if g.get("must_cite") else "no"])
     _sheet(wb.create_sheet("Golden Dataset"), st, GOLDEN_HEADER, data, [10, 20, 10, 44, 30, 30, 40, 30, 18, 20, 20, 22, 22, 9, 10, 9, 44, 12, 36, 24, 12, 20, 12], color_cols=(2, 14, 17))
     out = io.BytesIO()
+    xlsxkit.no_formulas(wb)
     wb.save(out)
     return out.getvalue()
 
@@ -210,5 +211,6 @@ def report_xlsx(project, run, rep):
     _sheet(wb.create_sheet("Critical failures"), st, ["ID", "Priority", "Category", "Question", "Why it failed"],
            [[c["gid"], c["priority"], aieval.CATEGORIES.get(c["category"], (c["category"],))[0], c["question"], c["reason"]] for c in rep["critical"]], [9, 10, 20, 60, 70], color_cols=(1,))
     out = io.BytesIO()
+    xlsxkit.no_formulas(wb)
     wb.save(out)
     return out.getvalue()

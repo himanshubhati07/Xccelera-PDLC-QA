@@ -7,6 +7,8 @@ import threading
 import time
 import uuid
 import manual as manual_mod
+import checked
+import readguard
 import studio_ext
 import brain
 import core
@@ -27,19 +29,21 @@ def parallel_workers(cid):
 
 
 class _Quiet:
-    """Progress for a helper browser: it writes nothing in the chat and sends no live picture, but it stops with the run."""
-    def __init__(self, cid):
-        self.cid = cid
+    """Progress for a helper browser: it writes nothing in the chat and stops with the run. Its live picture is shown only while the run is waiting for this very test."""
+    def __init__(self, cid, helpers=None, item=None):
+        self.cid, self.helpers, self.item = cid, helpers, item
 
     def __call__(self, msg):
-        if (S.CTL.get(self.cid) or {}).get("stop"):
+        if (S.CTL.get(self.cid) or {}).get("stop") or getattr(self.helpers, "quit", False):   # the run's stop flag is gone once the run has ended
             raise core.JobStopped("Stopped by you")
 
     def emit(self, event):
         self(event)
 
     def shot(self, *a, **k):
-        return None
+        h = self.helpers
+        if h and h.show and h.watching == self.item:
+            h.show.shot(*a, **k)
 
 
 class Helpers:
@@ -56,6 +60,7 @@ class Helpers:
         self.cid, self.ctx, self.n = cid, ctx, n
         self.todo = [i for i in items]
         self.claimed, self.done = set(), {}
+        self.show, self.watching = None, None                                     # the run's progress, and the test it is waiting for: the live picture follows it
         self.lock, self.cv = threading.Lock(), threading.Condition()
         self.threads = []
         self.quit = False
@@ -90,7 +95,8 @@ class Helpers:
             with sync_playwright() as pw_, brain.project(cid):
                 br = pw_.chromium.launch(headless=True)
                 try:
-                    page = br.new_context(viewport={"width": 1366, "height": 800}, storage_state=self.session).new_page()
+                    page = readguard.new_context(br, False, viewport={"width": 1366, "height": 800}, storage_state=self.session).new_page()
+                    readguard.guard_of(page.context).learn = False
                     keep = {k: v for k, v in ctx.items() if k not in ("page", "br", "pw_", "hooks", "signed", "api_headers", "confirming")}
                     hooks = {**ctx["hooks"], "allow_write": False, **{k: _needs_tester for k in ("ask_target", "need_file", "need_value", "gate")}}
                     wctx = {**keep, "page": page, "br": br, "pw_": pw_, "hooks": hooks, "confirming": True, "helper": True}
@@ -104,7 +110,7 @@ class Helpers:
                         if mine is None:
                             return
                         try:
-                            res = S.verified(mine, S.EXEC[mine["type"]](cid, mine, wctx, S._Quiet(cid)))     # the same proof rule as the main browser
+                            res = S.verified(mine, S.EXEC[mine["type"]](cid, mine, wctx, S._Quiet(cid, self, mine["id"])))     # the same proof rule as the main browser
                         except core.JobStopped:
                             self._put(mine["id"], None)
                             return
@@ -131,18 +137,30 @@ class Helpers:
             if item_id not in self.claimed:
                 self.claimed.add(item_id)                                         # nobody started it: the main browser takes it
                 return None
-        with self.cv:
-            while item_id not in self.done:
-                if not any(t.is_alive() for t in self.threads):
-                    return None
-                self.cv.wait(1)
-            res = self.done.pop(item_id)
-        return res if res and res.get("status") == "passed" else None
+        self.watching = item_id
+        try:
+            with self.cv:
+                while item_id not in self.done:
+                    if (S.CTL.get(self.cid) or {}).get("stop"):           # Stop does not wait for what a second browser is doing
+                        raise core.JobStopped("Stopped by you")
+                    if not any(t.is_alive() for t in self.threads):
+                        return None
+                    self.cv.wait(0.5)
+                res = self.done.pop(item_id)
+        finally:
+            self.watching = None
+        if not res or res.get("status") != "passed":
+            return None
+        picture = (res.get("evidence") or {}).get("screenshot")
+        if picture and self.show:
+            self.show.shot(picture, "end of the test")                          # without this the preview would keep an earlier test's page
+        return res
 
     def stop(self):
         self.quit = True
+        stopped = (S.CTL.get(self.cid) or {}).get("stop")
         for t in self.threads:
-            t.join(timeout=60)
+            t.join(timeout=1 if stopped else 60)                          # after Stop each one closes by itself when its current step ends
 
 
 NeedsTester = core.NeedsTester
@@ -172,6 +190,8 @@ def _run_item_once(cid, item, ctx, progress):
         try:
             with brain.project(cid):                                   # AI calls made inside this thread count for this project
                 box["res"] = S.EXEC[item["type"]](cid, item, ctx, progress)
+        except core.JobStopped as exc:                                # Stop is not a failed test
+            box["stopped"] = exc
         except Exception as exc:                                      # noqa: BLE001
             box["res"] = {"status": "failed", "summary": "the test itself broke", "cards": [], "error": S.redact(str(exc).split("\n")[0], 200)}
     if item["type"] in ("agent", "workflow", "wffault", "golden", "aisec", "aiqual"):
@@ -180,6 +200,8 @@ def _run_item_once(cid, item, ctx, progress):
         t.join()
     else:
         work()
+    if "stopped" in box:
+        raise box["stopped"]
     return box["res"]
 
 
@@ -216,7 +238,7 @@ def _card_lines(res):
     return out
 
 
-def _flow_issue(cid, item, res):
+def _flow_issue(cid, item, res, buttons=None):
     f = next((x for x in res["steps"] if x["status"] == "failed"), None)
     lines = []
     if f:
@@ -232,7 +254,7 @@ def _flow_issue(cid, item, res):
         lines.insert(0, f"{S.VERDICT.get(dg.get('verdict'), 'Not sure')}: {dg.get('plain', '')}")
         if dg.get("for_developer"):
             lines.append("For the developer: " + dg["for_developer"])
-    S._issue(cid, item, f"Problem in: {item['title']}", lines + S._bug_lines(res))
+    S._issue(cid, item, f"Problem in: {item['title']}", lines + S._bug_lines(res), buttons)
 
 
 def _bug_lines(res):
@@ -278,7 +300,7 @@ def recover_runs():
         if not d.is_dir() or d.name.startswith("_") or not any((d / x).exists() for x in ("atlas.db", "studio_runs", "studio.json")):
             continue
         try:
-            for r in store.runs_where_state(d, ("running", "paused")):
+            for r in store.runs_where_state(d, ("running", "paused", "paused_by_user")):
                 r["state"], r["ended"] = "interrupted", int(r.get("updated") or time.time())
                 store.save_run(d, r)
                 lost.add(d.name)
@@ -332,7 +354,46 @@ def resume_run(cid):
 
 
 def run_suite(cid, progress, only=None, kind=None, note=""):
+    """A yes given for “this time” on a live site lasts for this run only (and for the run that continues it)."""
+    S.drop_this_time(cid)                                                     # left over from a run that never ended
+    held = {}
+    try:
+        return _run_suite(cid, progress, only, kind, note, held)
+    except BaseException as exc:
+        held["error"] = exc
+        raise
+    finally:
+        _close_run(cid, held)
+        S.drop_this_time(cid)
+
+
+def _close_run(cid, held):
+    """However a run ends (finished, an error, Stop from anywhere), nothing of it stays behind: no run left “running”, no Stop flags that the next job would trip over,
+    no helper browsers that go on testing."""
+    ctl, run, helpers, exc = (held.get(k) for k in ("ctl", "run", "helpers", "error"))
+    if run is None or cid in S.GONE:
+        return
+    try:
+        if ctl is not None:
+            if exc is not None:
+                ctl["stop"] = True                                             # the helpers read this: they must be told before the flags are gone
+                if helpers:
+                    helpers.stop()
+            if S.CTL.get(cid) is ctl:
+                S.CTL.pop(cid, None)
+        if run.get("state") in ("running", "paused", "paused_by_user"):
+            run["state"], run["ended"] = "stopped", int(time.time())
+            if exc is not None and not isinstance(exc, core.JobStopped):
+                run["error"] = S.redact(str(exc).split("\n")[0], 160)
+            S._save_run(cid, run)
+            S.save(cid)
+    except Exception as problem:                                               # noqa: BLE001  never hide why the run ended
+        S.log_problem(cid, "closing the run", problem)
+
+
+def _run_suite(cid, progress, only, kind, note, held):
     from playwright.sync_api import sync_playwright
+    progress("Starting the run")                                              # Stop pressed just before (while tests were being written) ends it here
     c = S.API.conn(cid)
     email, pw = S.login_or_ask(cid, c)
     s = S.state(cid)
@@ -350,14 +411,18 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
     run = {"id": rid, "no": no, "kind": kind, "name": f"Run {no} · {S.RUN_KINDS[kind]}", "note": note, "unattended": S.unattended(cid), "state": "running", "idx": 0, "total": len(items),
            "started": int(time.time()), "results": [], "scope": "some" if only else "all", "suite_size": len(s["suite"]), "ids": [i["id"] for i in items],
            "env": (next((e["name"] for e in S.envs_of(c) if e["url"] == c["url"]), "Main")), "url": c["url"]}
-    s["run"] = run
+    s["run"] = held["run"] = run
+    if kind == "resume" and before and before[-1].get("write_once") and before[-1].get("url") == c["url"] and s.get("allow_write") is None:
+        s["allow_write"], s["write_once"], run["write_once"] = True, rid, True      # the same run goes on
     S._save_run(cid, run)
     S.CMDS[cid] = queue.Queue()
-    ctl = S.CTL[cid] = {"pause": False, "stop": False, "skip": set(), "go": threading.Event(), "ids": [i["id"] for i in items]}
+    ctl = held["ctl"] = S.CTL[cid] = {"pause": False, "stop": False, "skip": set(), "go": threading.Event(), "ids": [i["id"] for i in items]}
     S.save(cid)
     S.audit(cid, "run_started", f"{len(items)} items, scope {'some' if only else 'all'}", "tester")
-    S.say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. I tell you what I test, and I stop at the first problem.", "text")
-    if any(i.get("writes") for i in items):
+    S.say(cid, f"Testing {len(items)} item{'s' if len(items) != 1 else ''}, one by one. "
+        + ("I stop at each problem so that you can decide." if S.state(cid).get("pause_on_bug") else
+           "I note every problem and carry on, so you do not have to watch. Say “stop at each problem” if you want to decide as we go."), "text")
+    if any(i.get("writes") or S.changes_records(cid, i) for i in items):
         S._ok_write(cid)
     S.ask_permissions(cid, items)
     ctx = {"c": c, "d": d, "email": email, "pw": pw, "hooks": S._hooks(cid), "run": rid}
@@ -365,7 +430,7 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
     with sync_playwright() as pw_:
         ctx["pw_"] = pw_
         br = pw_.chromium.launch(headless=True)
-        page = br.new_context(viewport={"width": 1366, "height": 800}).new_page()
+        page = readguard.new_context(br, s.get("allow_write"), viewport={"width": 1366, "height": 800}).new_page()
         signed = False
         for w in (0,) + S.RETRY_WAITS:
             if w:
@@ -385,165 +450,194 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
             br.close()
             raise RuntimeError(("the site did not open" if email == S.NO_LOGIN else "could not sign in through the login form") + (f" ({S.redact(last_err, 120)})" if "last_err" in dir() else ""))
         ctx["page"] = page
+        if not s.get("allow_write"):
+            readguard.guard_of(page.context).learn = False                    # the sign-in is known; from here only opened pages teach the guard
         studio_ext.remember_signed_in(ctx)
         ctx["br"] = br
         helpers, n_help = None, S.parallel_workers(cid)
         ahead = S._helper_items(cid, items, ctl) if n_help else []
         if len(ahead) >= 2:
             try:
-                helpers = S.Helpers(cid, ctx, ahead, min(n_help, len(ahead))).start()
+                helpers = held["helpers"] = S.Helpers(cid, ctx, ahead, min(n_help, len(ahead))).start()
+                helpers.show = progress if hasattr(progress, "shot") else None
                 S.say(cid, f"{min(n_help, len(ahead))} extra browsers run {len(ahead)} read-only tests ahead of me, so this run is faster. Results still come here one by one, in order.", "text")
             except Exception as exc:                                              # noqa: BLE001  no helpers: everything runs in the main browser
                 S.log_problem(cid, "starting the helper browsers", exc)
                 helpers = None
-        while idx < len(items) and not stopped:
-            item = items[idx]
-            run["idx"] = idx
-            if ctl["stop"]:
-                stopped = True
-                break
-            if time.time() - run["started"] > S.MAX_RUN_MINUTES * 60:
-                S.say(cid, f"I stopped because this run reached the time limit of {S.MAX_RUN_MINUTES} minutes. The results so far are saved. Start again to test the rest.", "text")
-                S.audit(cid, "run_time_limit", f"{S.MAX_RUN_MINUTES} minutes")
-                stopped = True
-                break
-            if ctl["pause"]:
-                run["state"] = "paused_by_user"
-                S.save(cid)
-                S.say(cid, f"Paused before “{item['title']}”. Nothing is running now. Press Resume when you are ready, or tell me to skip it.", "text",
-                    buttons=[S.btn("Resume", "resume", "pri"), S.btn("Skip the next test", "skip_next"), S.btn("Stop the run", "stop", "bad")])
-                while ctl["pause"] and not ctl["stop"]:
-                    ctl["go"].wait(3)
-                    ctl["go"].clear()
-                run["state"] = "running"
+        try:
+            while idx < len(items) and not stopped:
+                item = items[idx]
+                run["idx"] = idx
                 if ctl["stop"]:
                     stopped = True
                     break
-                S.say(cid, "Resumed.", "text")
-            ctx["hooks"]["allow_write"] = bool(s.get("allow_write"))
-            progress(f"{idx + 1}/{len(items)} · {item['title']}")
-            S.op_detail(cid, f"Test {idx + 1} of {len(items)}: {item['title']}")
-            if hasattr(progress, "emit"):
-                progress.emit({"kind": "item", "n": idx + 1, "of": len(items), "title": item["title"]})
-            S._announce(cid, item, idx + 1, len(items))
-            skip_reason = None
-            if item["id"] in ctl["skip"] and not ctl.get("skip_if_fails"):
-                skip_reason = "you asked me to skip it"
-            elif item["type"] == "flow" and manual_mod.load(S.API.cdir(cid))["settings"].get("require_approval") and (manual_mod.load(S.API.cdir(cid))["cases"].get(item.get("tc") or item["id"], {}).get("approval") != "approved"):
-                skip_reason = "this test case is not approved yet (the project runs approved cases only)"
-            elif item.get("writes") and not s.get("allow_write"):
-                skip_reason = "it creates test data and you chose read-only"
-            elif item.get("form_typing") and not s.get("allow_write"):
-                skip_reason = "it types awkward values into a form (some forms save by themselves when you leave a field) and you chose read-only"
-            elif item["type"] in ("agent", "workflow", "wffault", "golden", "aisec", "aiqual"):
-                if agents_ok is None:
-                    agents_ok = S._ok_agents(cid)
-                if not agents_ok:
-                    skip_reason = "agent tests were not approved"
-            if skip_reason:
-                run["results"].append({"item": item["id"], "title": item["title"], "status": "skipped", "summary": skip_reason})
-                S._save_run(cid, run)
-                S.say(cid, f"Skipped: {skip_reason}.", "result", status="skipped")
-                idx += 1
-                continue
-            pre = helpers.take(item["id"]) if helpers else None
-            res = pre if pre is not None else studio_ext.confirm(cid, item, ctx, progress, S._run_item(cid, item, ctx, progress))
-            S.save_proof(cid, rid, item, res)
-            ctx["blocked_row"] = ctx.get("blocked_row", 0) + 1 if res["status"] == "blocked" else 0
-            if item["type"] == "flow" and res["status"] == "passed" and res.get("end_url"):
-                S._remember_end_page(cid, item, res["end_url"], c["url"])
-            if item["type"] == "flow" and res.get("healed"):
-                S._offer_heal(cid, item, res["healed"])
-            if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
-                res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
-                res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
-            elif item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") in ("data_missing", "unclear") and not res.get("api_errors"):
-                res["status"] = "needs_review"                        # not certain, so not a bug: a person looks at it
-                res["summary"] = f"needs a look, not reported as a bug ({S.VERDICT[res['diagnosis']['verdict']].lower()}): " + (res["diagnosis"].get("plain") or "")[:400]
-            keep = {k: v for k, v in res.items() if k in ("status", "summary", "case_status", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual", "validation", "review", "seen")}
-            run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
-            try:
-                S.record_created(cid, item, res, rid)
-            except Exception as exc:                                         # noqa: BLE001
-                S.log_problem(cid, "remembering the test data this test created", exc)
-                pass
-            if item["type"] in ("pagecheck", "sitecheck", "controls", "crossbrowser", "visual", "authcheck", "signupcheck", "loadcheck", *S.secext.TYPES) and res.get("cards") and res["status"] != "failed":
-                try:
-                    got = S.record_api_bugs(cid, item, res["cards"], rid, c["url"])
-                    res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
-                    run["results"][-1]["summary"] = res["summary"]
-                except Exception as exc:                              # noqa: BLE001  the run goes on, but nobody may think there were no bugs
-                    S.log_problem(cid, f"saving the bugs found by {item['id']}", exc)
-                    res["summary"] += f" ATTENTION: {len(res['cards'])} finding(s) could not be saved as bugs ({S.redact(str(exc), 100)}); see Settings > Problems Atlas hit."
-                    run["results"][-1]["summary"] = res["summary"]
-            if item["type"] == "visual" and ctx.pop("visual_diff", False):
-                S.say(cid, "Some pages look different from their saved pictures (red marks show where; see the run report). If the change was planned, accept it as the new normal.", "card", title="Visual changes",
-                    lines=[f"{r['path']}: {r['diff']}% different" for r in res.get("visual", []) if r["state"] == "different"][:8], buttons=[S.btn("Accept the new look", "visual_accept", "pri")])
-            if res["status"] == "failed" and item["id"] in ctl["skip"]:
-                S.say(cid, f"This one failed, but you asked me to skip it, so I noted it and moved on: {res['summary'][:160]}", "result", status="failed")
-                run["state"] = "running"
-                S.save(cid)
-                idx += 1
-                continue
-            if res["status"] == "failed":
-                run["state"] = "paused"
-                S.save(cid)
-                saved = []
-                try:
-                    if item["type"] == "flow":
-                        b = S.record_flow_bug(cid, item, res, rid)
-                        saved = [b] if b else []
-                    elif res.get("cards"):
-                        if item["type"] in ("agent", "workflow", "wffault"):                # judged by general rules and seen once: a person confirms them
-                            for x in res["cards"]:
-                                x["confidence"] = "unverified"
-                        saved = [x for x in S.record_api_bugs(cid, item, res["cards"], rid, c["url"])]
-                except Exception as exc:                                  # noqa: BLE001
-                    S.log_problem(cid, f"saving the bug found by {item['id']}", exc)
-                    S.say(cid, f"I could not save this problem as a bug ({S.redact(str(exc), 120)}). It is still in the run report.", "text")
-                    saved = []
-                res["bugs"] = [(b["id"], new) for b, new in saved]
-                if item["type"] == "flow":
-                    S._flow_issue(cid, item, res)
-                else:
-                    extra = [S.btn("Open the full report", "open_report", batch=res["batch"])] if res.get("batch") else []
-                    S._issue(cid, item, f"Problem in: {item['title']}", (S._card_lines(res) or [res.get("error") or res["summary"]]) + S._bug_lines(res),
-                           [S.btn("Continue", "continue", "pri"), S.btn("Run this again", "retry"), S.btn("Skip it", "skip")] + extra + [S.btn("Stop the run", "stop", "bad")])
-                while True:
-                    k = S._wait(cid).get("cmd")
-                    if k in ("continue", "skip"):
-                        run["state"] = "running"
-                        idx += 1
-                        break
-                    if k == "retry":
-                        run["state"] = "running"
-                        break
-                    if k == "repair":
-                        run["state"] = "running"
-                        S.op_detail(cid, f"Rewriting “{item['title']}”")
-                        if S.repair_item(cid, item, res):
-                            break                                        # run the rewritten test again
-                        run["state"] = "paused"
-                        S.say(cid, "What now?", "text", buttons=[S.btn("Continue", "continue", "pri"), S.btn("Skip it", "skip"), S.btn("Stop the run", "stop", "bad")])
-                    if k == "stop":
+                if time.time() - run["started"] > S.MAX_RUN_MINUTES * 60:
+                    S.say(cid, f"I stopped because this run reached the time limit of {S.MAX_RUN_MINUTES} minutes. The results so far are saved. Start again to test the rest.", "text")
+                    S.audit(cid, "run_time_limit", f"{S.MAX_RUN_MINUTES} minutes")
+                    stopped = True
+                    break
+                if ctl["pause"]:
+                    run["state"] = "paused_by_user"
+                    S.save(cid)
+                    S.say(cid, f"Paused before “{item['title']}”. Nothing is running now. Press Resume when you are ready, or tell me to skip it.", "text",
+                        buttons=[S.btn("Resume", "resume", "pri"), S.btn("Skip the next test", "skip_next"), S.btn("Stop the run", "stop", "bad")])
+                    while ctl["pause"] and not ctl["stop"]:
+                        ctl["go"].wait(3)
+                        ctl["go"].clear()
+                    run["state"] = "running"
+                    if ctl["stop"]:
                         stopped = True
                         break
-                continue
-            S.say(cid, res["summary"], "result", status=res["status"])
-            run["state"] = "running"
-            S.save(cid)
-            S._save_run(cid, run)
-            idx += 1
-            if ctx["blocked_row"] >= S.BLOCKED_STOP:
-                S.say(cid, f"The last {S.BLOCKED_STOP} tests could not reach the site, so I stopped instead of reporting false problems. Check that the site is up, then start again.", "text", buttons=[S.btn("Start testing everything", "run", "pri")])
-                S.audit(cid, "run_stopped_site_down", f"{S.BLOCKED_STOP} blocked in a row")
-                stopped = True
+                    S.say(cid, "Resumed.", "text")
+                ctx["hooks"]["allow_write"] = bool(s.get("allow_write"))
+                ctx["hooks"]["allow_signout"] = bool(s.get("allow_signout"))          # a yes taken back in Settings holds from the next test on
+                if s.get("allow_write"):
+                    readguard.may_write(ctx["page"])                              # a yes given during the run holds for this browser too
+                if hasattr(progress, "job"):
+                    progress.job["item"] = item["title"]                         # the live picture is labelled with the test it was taken in
+                progress(f"{idx + 1}/{len(items)} · {item['title']}")
+                S.op_detail(cid, f"Test {idx + 1} of {len(items)}: {item['title']}")
+                if hasattr(progress, "emit"):
+                    progress.emit({"kind": "item", "n": idx + 1, "of": len(items), "title": item["title"]})
+                S._announce(cid, item, idx + 1, len(items))
+                skip_reason = None
+                if item["id"] in ctl["skip"] and not ctl.get("skip_if_fails"):
+                    skip_reason = "you asked me to skip it"
+                elif item["type"] == "flow" and manual_mod.load(S.API.cdir(cid))["settings"].get("require_approval") and (manual_mod.load(S.API.cdir(cid))["cases"].get(item.get("tc") or item["id"], {}).get("approval") != "approved"):
+                    skip_reason = "this test case is not approved yet (the project runs approved cases only)"
+                elif item.get("writes") and not s.get("allow_write"):
+                    skip_reason = "it creates test data and you chose read-only"
+                elif not s.get("allow_write") and S.changes_records(cid, item):
+                    skip_reason = "it uploads files or continues records on the site, and this project is read-only"
+                elif item.get("form_typing") and not s.get("allow_write"):
+                    skip_reason = "it types awkward values into a form (some forms save by themselves when you leave a field) and you chose read-only"
+                elif item["type"] in ("agent", "workflow", "wffault", "golden", "aisec", "aiqual"):
+                    if agents_ok is None:
+                        agents_ok = S._ok_agents(cid)
+                    if not agents_ok:
+                        skip_reason = "agent tests were not approved"
+                if skip_reason:
+                    run["results"].append({"item": item["id"], "title": item["title"], "type": item["type"], "status": "skipped", "summary": skip_reason})
+                    S._save_run(cid, run)
+                    S.say(cid, f"Skipped: {skip_reason}.", "result", status="skipped")
+                    idx += 1
+                    continue
+                pre = helpers.take(item["id"]) if helpers else None
+                res = pre if pre is not None else studio_ext.confirm(cid, item, ctx, progress, S._run_item(cid, item, ctx, progress))
+                S.save_proof(cid, rid, item, res)
+                ctx["blocked_row"] = ctx.get("blocked_row", 0) + 1 if res["status"] == "blocked" else 0
+                if item["type"] == "flow" and res["status"] == "passed" and res.get("end_url"):
+                    S._remember_end_page(cid, item, res["end_url"], c["url"])
+                if item["type"] == "flow" and res.get("healed"):
+                    S._offer_heal(cid, item, res["healed"])
+                if item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") == "test_problem" and not res.get("api_errors"):
+                    res["status"] = "test_problem"                        # the test is wrong, not the product: note it and keep going
+                    res["summary"] = "test problem (not a product bug): " + (res["diagnosis"].get("plain") or "")[:200]
+                elif item["type"] == "flow" and res["status"] == "failed" and (res.get("diagnosis") or {}).get("verdict") in ("data_missing", "unclear") and not res.get("api_errors"):
+                    res["status"] = "needs_review"                        # not certain, so not a bug: a person looks at it
+                    res["summary"] = f"needs a look, not reported as a bug ({S.VERDICT[res['diagnosis']['verdict']].lower()}): " + (res["diagnosis"].get("plain") or "")[:400]
+                keep = {k: v for k, v in res.items() if k in ("status", "summary", "case_status", "batch", "steps", "api_errors", "diagnosis", "error", "retries", "flaky", "proof", "healed", "skipped_why", "film", "visual", "validation", "review", "seen", "checked")}
+                run["results"] = [r for r in run["results"] if r["item"] != item["id"]] + [{"item": item["id"], "title": item["title"], "type": item["type"], **keep}]
+                try:
+                    S.record_created(cid, item, res, rid)
+                except Exception as exc:                                         # noqa: BLE001
+                    S.log_problem(cid, "remembering the test data this test created", exc)
+                    pass
+                if item["type"] in ("pagecheck", "sitecheck", "controls", "crossbrowser", "visual", "authcheck", "signupcheck", "loadcheck", *S.secext.TYPES) and res.get("cards") and res["status"] != "failed":
+                    try:
+                        got = S.record_api_bugs(cid, item, res["cards"], rid, c["url"])
+                        res["summary"] += "".join([""]) + f" Bugs: {', '.join(sorted({b['id'] for b, _ in got}))[:120]}."
+                        run["results"][-1]["summary"] = res["summary"]
+                    except Exception as exc:                              # noqa: BLE001  the run goes on, but nobody may think there were no bugs
+                        S.log_problem(cid, f"saving the bugs found by {item['id']}", exc)
+                        res["summary"] += f" ATTENTION: {len(res['cards'])} finding(s) could not be saved as bugs ({S.redact(str(exc), 100)}); see Settings > Problems Atlas hit."
+                        run["results"][-1]["summary"] = res["summary"]
+                        run["results"][-1].pop("checked", None)          # findings that are in no bug must not count as checked and clean
+                if item["type"] == "visual" and ctx.pop("visual_diff", False):
+                    S.say(cid, "Some pages look different from their saved pictures (red marks show where; see the run report). If the change was planned, accept it as the new normal.", "card", title="Visual changes",
+                        lines=[f"{r['path']}: {r['diff']}% different" for r in res.get("visual", []) if r["state"] == "different"][:8], buttons=[S.btn("Accept the new look", "visual_accept", "pri")])
+                if res["status"] == "failed" and item["id"] in ctl["skip"]:
+                    S.say(cid, f"This one failed, but you asked me to skip it, so I noted it and moved on: {res['summary'][:160]}", "result", status="failed")
+                    run["state"] = "running"
+                    S.save(cid)
+                    S._save_run(cid, run)
+                    idx += 1
+                    continue
+                if res["status"] == "failed":
+                    hold = bool(s.get("pause_on_bug")) and not S.unattended(cid)    # waiting at a bug is only what the tester asked for: a run must not sit unnoticed
+                    run["state"] = "paused" if hold else "running"
+                    S.save(cid)
+                    S._save_run(cid, run)                                 # Atlas may wait hours for an answer: a restart must not lose what is already known
+                    saved = []
+                    try:
+                        if item["type"] == "flow":
+                            b = S.record_flow_bug(cid, item, res, rid)
+                            saved = [b] if b else []
+                        elif res.get("cards"):
+                            if item["type"] in ("agent", "workflow", "wffault"):                # judged by general rules and seen once: a person confirms them
+                                for x in res["cards"]:
+                                    x["confidence"] = "unverified"
+                            saved = [x for x in S.record_api_bugs(cid, item, res["cards"], rid, c["url"])]
+                    except Exception as exc:                                  # noqa: BLE001
+                        S.log_problem(cid, f"saving the bug found by {item['id']}", exc)
+                        S.say(cid, f"I could not save this problem as a bug ({S.redact(str(exc), 120)}). It is still in the run report.", "text")
+                        saved = []
+                    res["bugs"] = [(b["id"], new) for b, new in saved]
+                    extra = [S.btn("Open the full report", "open_report", batch=res["batch"])] if res.get("batch") else []
+                    later = None if hold else [S.btn("Run this again", "run_items", ids=[item["id"]])] + extra     # nothing waits on this card
+                    if item["type"] == "flow":
+                        S._flow_issue(cid, item, res, later)
+                    else:
+                        S._issue(cid, item, f"Problem in: {item['title']}", (S._card_lines(res) or [res.get("error") or res["summary"]]) + S._bug_lines(res),
+                               later or [S.btn("Continue", "continue", "pri"), S.btn("Run this again", "retry"), S.btn("Skip it", "skip")] + extra + [S.btn("Stop the run", "stop", "bad")])
+                    if not hold:
+                        idx += 1
+                        if ctx["blocked_row"] >= S.BLOCKED_STOP:
+                            S.say(cid, f"The last {S.BLOCKED_STOP} tests could not reach the site, so I stopped instead of reporting false problems. Check that the site is up, then start again.", "text")
+                            S.audit(cid, "run_stopped_site_down", f"{S.BLOCKED_STOP} blocked in a row")
+                            stopped = True
+                        continue
+                    while True:
+                        k = S._wait(cid).get("cmd")
+                        if k in ("continue", "skip"):
+                            run["state"] = "running"
+                            idx += 1
+                            break
+                        if k == "retry":
+                            run["state"] = "running"
+                            break
+                        if k == "repair":
+                            run["state"] = "running"
+                            S.op_detail(cid, f"Rewriting “{item['title']}”")
+                            if S.repair_item(cid, item, res):
+                                break                                        # run the rewritten test again
+                            run["state"] = "paused"
+                            S.say(cid, "What now?", "text", buttons=[S.btn("Continue", "continue", "pri"), S.btn("Skip it", "skip"), S.btn("Stop the run", "stop", "bad")])
+                        if k == "stop":
+                            stopped = True
+                            break
+                    continue
+                shown = next((checked.judged(r)["status"] for r in run["results"] if r["item"] == item["id"]), res["status"])
+                S.say(cid, ("Nothing shows what this check looked at. " if shown == "unproven" else "") + res["summary"], "result", status=shown)
+                run["state"] = "running"
+                S.save(cid)
+                S._save_run(cid, run)
+                idx += 1
+                if ctx["blocked_row"] >= S.BLOCKED_STOP:
+                    S.say(cid, f"The last {S.BLOCKED_STOP} tests could not reach the site, so I stopped instead of reporting false problems. Check that the site is up, then start again.", "text", buttons=[S.btn("Start testing everything", "run", "pri")])
+                    S.audit(cid, "run_stopped_site_down", f"{S.BLOCKED_STOP} blocked in a row")
+                    stopped = True
+        except core.JobStopped:                                   # Stop while a test was working: that test is dropped, what is finished stays
+            stopped = True
+            ctl["stop"] = True                                    # the helper browsers read this and stop too
         if helpers:
             helpers.stop()
         br.close()
     S.CTL.pop(cid, None)
     fixed = S._mark_fixed(cid, run)
-    ok = sum(1 for r in run["results"] if r["status"] == "passed")
+    read = checked.judged_run(run)["results"]                  # a whole-site check with nothing to show for its "passed" is not counted as passed
+    ok = sum(1 for r in read if r["status"] == "passed")
+    hollow = sum(1 for r in read if r["status"] == "unproven")
     bad = sum(1 for r in run["results"] if r["status"] == "failed")
     waiting = sum(1 for r in run["results"] if r["status"] == "waiting")
     look = sum(1 for r in run["results"] if r["status"] in ("needs_review", "unstable"))
@@ -556,6 +650,9 @@ def run_suite(cid, progress, only=None, kind=None, note=""):
     perm = [r for r in sk if "allow" in (r.get("summary") or "").lower() and "skipped" in (r.get("summary") or "").lower()]
     sk = [r for r in sk if r not in perm]
     head = f"{ok} passed, {bad} had problems" + (f", {waiting} waiting for your decision (not finished)" if waiting else "") + (f", {look} need a look (not reported as bugs)" if look else "")
+    head += "".join(f", {m} {words}" for st, words in (("blocked", "could not reach the site"), ("unverified", "could not be proven")) if (m := sum(1 for r in run["results"] if r["status"] == st)))
+    if hollow:
+        head += f", {hollow} not proven (nothing shows what was checked)"
     lines = [head]
     if tp:
         lines.append(f"{len(tp)} test problem{'s' if len(tp) != 1 else ''}: the test itself was wrong, not the site (for example it looked on the wrong page). Not reported as bugs: "

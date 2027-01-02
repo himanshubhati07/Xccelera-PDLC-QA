@@ -11,6 +11,8 @@
 import random
 import time
 
+import checked
+
 RECENT = 10            # runs looked at for flaky and failing tests
 WEEKS = 8
 JUDGED = ("passed", "failed")
@@ -19,8 +21,14 @@ TRUST_RUNS = 10
 CHECKABLE = ("passed", "failed", "test_problem")
 
 
+def found_in(bug):
+    """The run that found a bug: from its history, because the runs of older bugs were saved sorted by their random ids."""
+    note = str(((bug.get("history") or [{}])[0]).get("note") or "")
+    return note[len("found in run "):] if note.startswith("found in run ") else (bug.get("runs") or [""])[0]
+
+
 def _counts(results):
-    c = {"passed": 0, "failed": 0, "skipped": 0, "other": 0}
+    c = {"passed": 0, "failed": 0, "skipped": 0, "unproven": 0, "other": 0}
     for x in results:
         st = x.get("status")
         c[st if st in c else "other"] += 1
@@ -53,8 +61,8 @@ def trust(runs, bugs, reviews=None):
     rows = []
     for r in [r for r in runs if r.get("results")][-TRUST_RUNS:][::-1]:
         rid, res = r.get("id"), r["results"]
-        first = [b for b in auto if b["runs"][0] == rid]
-        again = [b for b in auto if b.get("status") == "invalid" and rid in b["runs"][1:]]
+        first = [b for b in auto if found_in(b) == rid]
+        again = [b for b in auto if b.get("status") == "invalid" and rid in b["runs"] and found_in(b) != rid]
         rev = reviews.get(rid) or {}
         picked = [{"item": x["item"], "title": x.get("title") or x["item"], "status": x.get("status"), "summary": str(x.get("summary") or "")[:220],
                    **({"verdict": rev[x["item"]]["verdict"], "note": rev[x["item"]].get("note", ""), "by": rev[x["item"]].get("by", "")} if x["item"] in rev else {})} for x in sample(r)]
@@ -87,8 +95,9 @@ def trust_words(t):
     return out
 
 
-def project(runs, bugs, done_states=("closed", "verified", "invalid"), reviews=None):
-    """runs old to new (the saved run records), bugs as saved. Returns the insights as one dict."""
+def project(runs, bugs, done_states=("closed", "verified", "invalid"), reviews=None, kinds=None):
+    """runs old to new (the saved run records), bugs as saved, kinds = {item id: test type} of the suite. Returns the insights as one dict."""
+    runs = [{**r, **checked.judged_run(r, kinds)} for r in runs]          # everything below reads a result that proves nothing as "unproven"
     rows = []
     for r in runs:
         res = r.get("results") or []
@@ -145,8 +154,11 @@ def project(runs, bugs, done_states=("closed", "verified", "invalid"), reviews=N
 def headline(rows, flaky, failing, changes, open_bugs):
     """A few plain sentences: where the quality is going and what to look at first."""
     out = []
-    full = [r for r in rows if r["pass_rate"] is not None and r["total"] >= 5]           # runs of one or two tests say little about the whole product
-    if len(full) >= 2:
+    big = [r for r in rows if r["total"] >= 5]                                           # runs of one or two tests say little about the whole product
+    full = [r for r in big if r["pass_rate"] is not None]
+    if big and big[-1]["pass_rate"] is None:
+        out.append("The latest bigger run could not judge any test, so it has no pass rate.")
+    elif len(full) >= 2:
         a, b = full[0]["pass_rate"], full[-1]["pass_rate"]
         trend = "went up" if b > a else "went down" if b < a else "stayed the same"
         out.append(f"Over the last {len(full)} bigger runs the pass rate {trend}: {a}% then, {b}% in the latest run.")
@@ -154,6 +166,8 @@ def headline(rows, flaky, failing, changes, open_bugs):
         out.append(f"The latest bigger run passed {full[-1]['pass_rate']}% of the tests it could judge. Run the tests again later to see a trend.")
     else:
         out.append("There are no runs with enough tests yet to show a trend.")
+    if rows and rows[-1].get("unproven"):
+        out.append(f"{rows[-1]['unproven']} result(s) of the latest run are not proven (nothing shows what was checked), so they count neither as passed nor as failed.")
     if changes["new_failures"]:
         out.append(f"{len(changes['new_failures'])} test(s) passed in the run before and fail now (look at these first): {', '.join(x['item'] for x in changes['new_failures'][:4])}.")
     if changes["fixed"]:

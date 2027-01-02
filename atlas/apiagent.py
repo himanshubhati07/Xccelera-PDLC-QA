@@ -12,7 +12,7 @@ Safety (the caller must also hold the tester's "yes, create test records"):
 import re
 import time
 
-from core import NO_LOGIN, Http, full_url, keep_ids, redact
+from core import NO_LOGIN, NOT_TAKEN, Http, full_url, keep_ids, redact
 
 LONG = "A" * 300
 SCRIPT = "<script>alert(1)</script>' OR 1=1 --"
@@ -215,7 +215,7 @@ def run(base, login_spec, email, password, cases, progress=lambda m: None, recor
         progress(f"{i + 1}/{len(cases)} {c['id']} {c['check']}")
         h = (auth if c["auth"] else anon)
         r = h.call(c["method"], c["path"], c["body"])
-        status, detail, sym = _judge(c, r)
+        status, detail, sym = ("skipped", NOT_TAKEN, "") if r.get("moved") else _judge(c, r)
         row = {**base_row, "status": status, "http": r["status"], "ms": r["ms"], "detail": detail, "snippet": r["text"][:600], "body_sent": str(c["body"])[:300]}
         if status == "skipped":
             row["reason"] = detail

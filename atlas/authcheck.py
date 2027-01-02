@@ -3,15 +3,16 @@
 Only the tester's own site, only with the tester's permission, and with hard limits so a test can never lock the real account:
   * the repeated wrong passwords use a made-up address, never the real account (at most MAX_WRONG tries, and it stops at the first sign of a block);
   * the real address gets ONE wrong password, to compare the message with the made-up address (a different message tells an attacker which addresses have an account);
-  * the second-step code is tried wrong at most MAX_CODES times, each a different value, and a wrong code must never let anybody in.
+  * at most MAX_CODES wrong second-step codes are sent, all real six-digit ones (a server need not count a badly formed one), and a wrong code must never let anybody in.
 Nothing is created, changed or deleted on the site.
 """
 import random
 import re
 import string
 
+import checked
 import discover
-from core import redact
+from core import is_site_api, redact
 from sitecheck import _card
 
 MAX_WRONG = 6
@@ -114,6 +115,7 @@ def password_checks(page, base, real_email, progress=lambda m: None):
     """(cards, proof lines, notes). Wrong passwords: refused? same message for unknown and known address? slowed down after several? never a server error."""
     cards, proof, notes = [], [], []
     if not _open_login(page, base):
+        checked.skip(("a_open", "a_crash", "a_noreject", "a_enum", "a_nolimit"))
         return cards, proof, ["no sign-in form with an address and a password on one screen was found, so the wrong-password checks were skipped"]
     path = discover.place_of(page.url) or "/login"
     fake, bad = _fake_email(), "Atlas-wrong-1!"
@@ -121,13 +123,18 @@ def password_checks(page, base, real_email, progress=lambda m: None):
     first = _try(page, fake, bad)
     if first["crashed"]:
         cards.append(_card_for("a_crash", path, f"the server answered {max(first['statuses'])} to a wrong password"))
+        checked.skip(("a_open", "a_noreject"))
     elif not first["still_login"] and not first["otp"]:
         cards.append(_card_for("a_open", path, f"{fake} with a wrong password was let in (the sign-in form is gone)"))
+        checked.skip(("a_crash", "a_noreject", "a_enum", "a_nolimit"))
         return cards, proof, notes
     elif not first["message"] and not first["throttled"]:
+        checked.ok(("a_open", "a_crash"))
         cards.append(_card_for("a_noreject", path, "no message appeared after a wrong password"))
     else:
+        checked.ok(("a_open", "a_crash", "a_noreject"))
         proof.append(f"a wrong password for an unknown address is refused: “{first['message'][:90]}”")
+    known = None
     if real_email and real_email != discover.NO_LOGIN and _open_login(page, base):
         progress("One wrong password for the real address (to compare the message)")
         known = _try(page, real_email, bad)
@@ -135,20 +142,34 @@ def password_checks(page, base, real_email, progress=lambda m: None):
             cards.append(_card_for("a_enum", path, f"unknown address: “{first['message'][:70]}” / real address: “{known['message'][:70]}”"))
         elif known["message"]:
             proof.append("the message is the same for a real and an unknown address")
-    blocked_at = 0
+    compared = bool(known and known["message"] and first["message"] and not known["throttled"])
+    (checked.ok if compared else checked.skip)("a_enum")
+    blocked_at, all_tried = 0, bool(first["statuses"] or first["message"]) and first["still_login"]
+    tried = int(all_tried)
     for n in range(2, MAX_WRONG + 1):
         if not _open_login(page, base):
+            all_tried = False
             break
         progress(f"Wrong password number {n} of {MAX_WRONG} (made-up address)")
         r = _try(page, fake, f"Atlas-wrong-{n}!")
         if r["crashed"]:
             cards.append(_card_for("a_crash", path, f"the server answered {max(r['statuses'])} at wrong password number {n}"))
+            all_tried = False
             break
         if r["throttled"]:
             blocked_at = n
             break
+        if not r["still_login"] or not (r["statuses"] or r["message"]):        # the form is gone (a block page?) or nothing shows the password was sent: not a try that was refused
+            all_tried = False
+            break
+        tried = n
+    if not all_tried and not blocked_at:
+        checked.skip("a_crash")
+    (checked.ok if blocked_at or first["throttled"] or all_tried else checked.skip)("a_nolimit")
     if blocked_at or first["throttled"]:
         proof.append(f"after {blocked_at or 1} wrong passwords the sign-in slowed down or blocked: it asks for proof or waits")
+    elif not all_tried:
+        notes.append(f"the limit on wrong passwords was not tested: only {tried} of {MAX_WRONG} tries could be made and seen to be refused")
     else:
         cards.append(_card_for("a_nolimit", path, f"{MAX_WRONG} wrong passwords in a row (made-up address) were refused one by one, but nothing slowed them down or blocked them"))
     return cards, proof, notes
@@ -161,16 +182,20 @@ NO_ACCOUNT = re.compile(r"no (user|account)|not registered|isn.?t registered|not
 def forgot_checks(page, base, progress=lambda m: None):
     """(cards, proof lines, notes). Forgot password with a MADE-UP address only (no real person gets an e-mail): a calm general message, no crash, no hint whether the address exists."""
     cards, proof, notes = [], [], []
+    codes = ("r_enum", "r_crash")
     if not _open_login(page, base):
+        checked.skip(codes)
         return cards, proof, ["no sign-in form was found, so the forgot-password check was skipped"]
     link = page.get_by_role("link", name=FORGOT).or_(page.get_by_role("button", name=FORGOT)).first
     try:
         link.click(timeout=4000)
     except Exception:                                                              # noqa: BLE001
+        checked.skip(codes)
         return cards, proof, ["no “forgot password” link was found on the sign-in page"]
     page.wait_for_timeout(1200)
     box = page.locator('input[type="email"]:visible, input[name*="mail" i]:visible, input[type="text"]:visible').first
     if not box.count():
+        checked.skip(codes)
         return cards, proof, ["the forgot-password page has no address box"]
     path = discover.place_of(page.url) or "/forgot-password"
     fake = _fake_email()
@@ -191,65 +216,91 @@ def forgot_checks(page, base, progress=lambda m: None):
         page.remove_listener("response", on)
     if any(x >= 500 for x in seen):
         cards.append(_card_for("r_crash", path, f"the server answered {max(seen)} for an address that has no account"))
+        checked.skip("r_enum")
     elif NO_ACCOUNT.search(said):
+        checked.ok("r_crash")
         cards.append(_card_for("r_enum", path, "for a made-up address it said: “" + NO_ACCOUNT.search(said).group(0) + "”"))
     else:
+        (checked.ok if seen or _message(page) else checked.skip)(codes)          # no call and no message: nothing shows the form was sent
         proof.append("forgot password with a made-up address gives a general message (no hint whether the address exists)")
     return cards, proof, notes
 
 
+def _tried(code):
+    return f"wrong code {code}"
+
+
+def shown_by(text):
+    """What has to be in a later check's record before a wrong-code bug described by `text` may count as fixed: the same code was tried again.
+    "" = an empty, short or letters code (no longer sent), or not known."""
+    m = re.search(r"the wrong code (\d{6}) signed in", str(text or ""))
+    return _tried(m.group(1)) if m else ""
+
+
 def code_checks(page, base, email, password, progress=lambda m: None):
-    """(cards, proof lines, notes). Signs in with the REAL password, reaches the second step, and tries bad codes: empty, short, letters, then up to MAX_CODES different wrong six-digit codes."""
+    """(cards, proof lines, notes). Signs in with the REAL password, reaches the second step, and tries up to MAX_CODES different wrong six-digit codes."""
     cards, proof, notes = [], [], []
+    codes = ("o_open", "o_crash", "o_nolimit")
     if not _open_login(page, base):
+        checked.skip(codes)
         return cards, proof, ["no sign-in form was found, so the second-step checks were skipped"]
     path = discover.place_of(page.url) or "/login"
     first = _try(page, email, password)
     if not first["otp"]:
+        (checked.skip if first["still_login"] or first["crashed"] else checked.na)(codes)          # "no second step" only after a sign-in that worked
         return cards, proof, ["this sign-in has no second step (no code box appeared after the correct password), so there is nothing to test"]
     where = discover.place_of(page.url) or path
+    crashes = []
 
     def entered(code):
-        if code:
+        sent, answers = [], []
+
+        def on_request(r):                                                         # did this code go to the server?
+            if is_site_api(r.url, base) and r.resource_type != "ping" and (r.method not in ("GET", "HEAD", "OPTIONS") or (code and code in r.url)):
+                sent.append(r.url)
+
+        def on_response(r):
+            if r.request.method in ("POST", "PUT") and is_site_api(r.url, base):
+                answers.append(r.status)
+        page.on("request", on_request)
+        page.on("response", on_response)
+        try:
             discover.fill_code_step(page, code)
-        else:                                                                      # an empty box and the Enter key, as a person who clicks "Verify" with nothing typed
-            page.locator('input[autocomplete="one-time-code"]:visible, input:not([type=password]):not([type=hidden]):not([type=checkbox]):visible').first.press("Enter")
-        page.wait_for_timeout(1500)
-        return {"still": bool(page.evaluate(discover.OTP_JS)), "gone": not page.locator('input[type="password"]:visible').count() and not page.evaluate(discover.OTP_JS) and not discover.is_login_page(page),
+            page.wait_for_timeout(1500)
+        finally:
+            page.remove_listener("request", on_request)
+            page.remove_listener("response", on_response)
+        crashes.extend(a for a in answers if a >= 500)
+        return {"sent": bool(sent), "limited": 429 in answers, "gone": not page.locator('input[type="password"]:visible').count() and not page.evaluate(discover.OTP_JS) and not discover.is_login_page(page),
                 "msg": _message(page), "body": (page.inner_text("body")[:3000] if page.locator("body").count() else "")}
-    progress("Second step: an empty code")
-    r = entered("")
-    if r["gone"]:
-        cards.append(_card_for("o_open", where, "an empty code signed in"))
-    for label, code in (("a short code (12)", "12"), ("letters (abcdef)", "abcdef")):
+    tried, sent, throttled = [], 0, False
+    for code in ("000000", "123123", "111111", "654321", "222222")[:MAX_CODES]:          # the promise made to the tester: at most this many wrong codes reach the server; always the same, so a retest tries them again
         if not page.evaluate(discover.OTP_JS):
             break
-        progress(f"Second step: {label}")
+        progress(f"Second step: a wrong code ({len(tried) + 1} of at most {MAX_CODES})")
         r = entered(code)
-        if r["gone"]:
-            cards.append(_card_for("o_open", where, f"{label} signed in"))
-            return cards, proof, notes
-    if not cards:
-        proof.append("an empty, a short and a non-numeric code are refused")
-    tried, throttled = [], False
-    for code in random.sample([c for c in ("000000", "111111", "222222", "123123", "654321") ], MAX_CODES):
-        if not page.evaluate(discover.OTP_JS):
-            break
-        progress(f"Second step: a wrong code ({len(tried) + 1} of {MAX_CODES})")
         tried.append(code)
-        r = entered(code)
+        if r["sent"]:
+            sent += 1
+            checked.link(_tried(code), True)
         if r["gone"]:
             cards.append(_card_for("o_open", where, f"the wrong code {code} signed in"))
+            checked.skip(("o_crash", "o_nolimit"))
             return cards, proof, notes
-        if THROTTLE.search(r["msg"] + " " + r["body"]):
+        if r["limited"] or THROTTLE.search(r["msg"] + " " + r["body"]):
             throttled = True
             break
-    if tried:
-        proof.append(f"{len(tried)} wrong code(s) were refused; none let anybody in")
-    if tried and not throttled and len(tried) == MAX_CODES:
-        cards.append(_card_for("o_nolimit", where, f"{MAX_CODES} wrong codes in a row were refused one by one, but nothing slowed them down (a real attacker has a million tries)"))
-    elif throttled:
+    (checked.ok if sent else checked.skip)(("o_open", "o_crash"))
+    (checked.ok if throttled or sent >= MAX_CODES else checked.skip)("o_nolimit")          # only codes seen going to the server count as guesses
+    if crashes:
+        cards.append(_card_for("o_crash", where, f"the server answered {max(crashes)} to a wrong code"))
+    if sent:
+        proof.append(f"{sent} wrong code(s) were refused; none let anybody in")
+    notes.append(f"an empty, a short and a letters code were not tried: only {MAX_CODES} wrong codes may be sent for the real account, and real six-digit ones show more")
+    if throttled:
         proof.append("after wrong codes the second step slowed down or blocked: good")
+    elif sent >= MAX_CODES:
+        cards.append(_card_for("o_nolimit", where, f"{sent} wrong codes in a row were refused one by one, but nothing slowed them down (a real attacker has a million tries)"))
     return cards, proof, notes
 
 
@@ -264,6 +315,8 @@ def run(br, base, email, password, progress=lambda m: None):
             proof += p
             notes += n
         except Exception as exc:                                                   # noqa: BLE001
+            checked.skip({password_checks: ("a_open", "a_crash", "a_noreject", "a_enum", "a_nolimit"), forgot_checks: ("r_enum", "r_crash"),
+                          code_checks: ("o_open", "o_crash", "o_nolimit")}.get(fn, ()))
             notes.append(f"a check stopped: {redact(str(exc).splitlines()[0], 120)}")
         finally:
             try:

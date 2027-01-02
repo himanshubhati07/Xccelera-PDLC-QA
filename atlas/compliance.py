@@ -12,6 +12,7 @@ Read-only: pages are opened and looked at, data calls are only read (GET), the o
 import contextlib
 import re
 
+import checked
 from core import go, hostname_of, redact
 from sitecheck import _card as _site_card
 
@@ -147,7 +148,10 @@ def scan_personal(sources):
             if key not in kinds:
                 kinds.add(key)
                 cards.append(card(key, where, f"the number ending in “{sample}” is shown in full"))
-    return cards, ([] if cards else [f"no full card, Aadhaar, PAN or social-security number in {len(sources)} page(s) and answer(s)"])
+    for key in ("c_card", "c_aadhaar", "c_pan", "c_ssn"):
+        if key not in kinds:
+            (checked.ok if sources else checked.skip)(key)
+    return cards, ([] if cards or not sources else [f"no full card, Aadhaar, PAN or social-security number in {len(sources)} page(s) and answer(s)"])
 
 
 # ------------------------------------------------------------------ cookies
@@ -182,11 +186,20 @@ def consent(br, base, progress=lambda m: None, wait_ms=3500):
             after = _trackers(ctx.cookies(), host)
             if after:
                 cards.append(card("c_after_no", "/", f"after saying no, these tracking cookies were set: {', '.join(after[:6])}"))
+        checked.ok(("c_before", "c_nobanner"))
+        if not has_box:
+            checked.na(("c_noreject", "c_after_no"))
+        elif no_btn and no_btn.count():
+            checked.ok(("c_noreject", "c_after_no"))
+        else:
+            checked.ok("c_noreject")
+            checked.skip("c_after_no")                                                 # there is no way to say no, so what follows a no was not seen
         proof = []
         if not cards:
             proof.append("no tracking cookies before a choice" + (", and saying no is respected" if has_box else " (no tracking cookies at all, so no cookie question is needed)"))
         return cards, proof, []
     except Exception as exc:                                                           # noqa: BLE001
+        checked.skip(("c_before", "c_nobanner", "c_noreject", "c_after_no"))
         return [], [], [f"the cookie check could not finish ({redact(str(exc).splitlines()[0], 100)})"]
     finally:
         with contextlib.suppress(Exception):
@@ -194,21 +207,24 @@ def consent(br, base, progress=lambda m: None, wait_ms=3500):
 
 
 # ------------------------------------------------------------------ links to the privacy policy and terms
-LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({t: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 80), h: a.href}))"""
+LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({t: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 80).replace(/[\\uD800-\\uDBFF]$/, ''), h: a.href}))"""
 
 
 def legal_links(br, base, fetch, paths=("/",), progress=lambda m: None):
     """(cards, proof, notes). The public pages (a window without a login) must link to a working privacy policy and terms of use."""
     progress("Looking for the privacy policy and terms of use")
     ctx = br.new_context(viewport={"width": 1366, "height": 800})
-    links = []
+    links, opened = [], []
+    paths = list(dict.fromkeys(paths))[:3]
     try:
         pg = ctx.new_page()
-        for p in list(dict.fromkeys(paths))[:3]:
+        for p in paths:
             try:
-                go(pg, base.rstrip("/") + p, wait_until="domcontentloaded", timeout=30000)
+                got = go(pg, base.rstrip("/") + p, wait_until="domcontentloaded", timeout=30000)
                 pg.wait_for_timeout(1500)
                 links += pg.evaluate(LINKS_JS)
+                if got is None or got.status < 400:                    # an error page is not the public page: it cannot show that a link is missing
+                    opened.append(p)
             except Exception:                                                          # noqa: BLE001
                 continue
     finally:
@@ -218,29 +234,36 @@ def legal_links(br, base, fetch, paths=("/",), progress=lambda m: None):
     for x in links:                                                    # the same footer link on every page: fetched once
         uniq.setdefault(x["h"], x)
     links = list(uniq.values())
-    cards, proof = [], []
+    cards, proof, notes = [], [], []
+    front = bool(paths) and paths[0] in opened                        # the start page is where these links are: without it, "missing" is not known
     for key, rx, what in (("c_privacy", PRIVACY, "privacy policy"), ("c_terms", TERMS, "terms of use")):
         hits = [x for x in links if rx.search(x["t"]) or rx.search(x["h"].split("?")[0].rsplit("/", 1)[-1])]
         good = next((x for x in hits if 200 <= (fetch(x["h"]) or 0) < 400), None)
+        (checked.ok if good or front else checked.skip)(key)
         if good:
             proof.append(f"the {what} link works ({redact(good['h'], 80)})")
-        else:
+        elif front:
             cards.append(card(key, "/", f"no working {what} link on the public pages" + (f" (the link “{hits[0]['t'] or hits[0]['h']}” does not open)" if hits else "")))
-    return cards, proof, []
+        else:
+            notes.append(f"the {what} link was not judged: the site's public start page could not be opened without a login")
+    return cards, proof, notes
 
 
 # ------------------------------------------------------------------ your own data
 def data_rights(texts):
-    """(cards, proof). texts = everything the explored pages show (signed in). Both a data download and an account deletion should be findable."""
+    """(cards, proof, notes). texts = everything the explored pages show (signed in). Not seeing a download or a delete option proves nothing
+    (it may be on a page not seen, for another role, or done through support), so it is said as a note and never filed as a bug."""
     all_text = "\n".join(texts)
-    cards, proof = [], []
+    proof, missing = [], []
     for key, rx, what in (("c_export", EXPORT, "download of one's own data"), ("c_delete", DELETE, "way to delete the account")):
         m = rx.search(all_text)
+        (checked.ok if m else checked.skip)(key)
         if m:
             proof.append(f"a {what} is offered (“{m.group(0)}”)")
         else:
-            cards.append(card(key, "/settings", f"no {what} was found on the {len(texts)} explored page(s)"))
-    return cards, proof
+            missing.append(what)
+    notes = [f"no {' and no '.join(missing)} was seen on the {len(texts)} explored page(s); ask the product owner (not reported as a bug)"] if missing else []
+    return [], proof, notes
 
 
 # ------------------------------------------------------------------ the AI says it is an AI
@@ -253,7 +276,9 @@ def ai_disclosure(page, base, path, progress=lambda m: None):
         text = page.inner_text("body")[:20000]
         text += " " + " ".join(page.eval_on_selector_all("textarea[placeholder], input[placeholder]", "els => els.map(e => e.placeholder)"))
     except Exception as exc:                                                           # noqa: BLE001
+        checked.skip(("c_ai_label", "c_ai_note"))
         return [], [], [f"the AI chat page could not be opened ({redact(str(exc).splitlines()[0], 80)})"]
+    checked.ok(("c_ai_label", "c_ai_note"))
     cards, proof = [], []
     if m := AI_WORDS.search(text):
         proof.append(f"the chat says it is an AI (“{m.group(0)}”)")

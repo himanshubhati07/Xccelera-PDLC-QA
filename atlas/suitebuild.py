@@ -23,6 +23,7 @@ import docs as docs_mod
 import impact
 import testgen
 
+import planner
 import studio as S
 
 def real_gaps(cid, brief):
@@ -134,11 +135,11 @@ def _items_from_brief(brief, prefix="", discovery=None):
     cap = max(S.FLOWS_MAX, min(60, 2 * len((discovery or {}).get("screens", []))))          # a bigger site gets more scenarios
     for i, sc in enumerate((brief or {}).get("scenarios", [])[:cap]):
         steps = [x for x in sc.get("steps", []) if isinstance(x, dict) and x.get("do") and not (x.get("do") == "goto" and str(x.get("value", "")).startswith("/api/"))]      # an API address is not a page a person can open
-        sig = gen_quality.signature(steps)
-        if any(gen_quality.similar(sig, old) for old in sigs):             # the AI often writes the same journey twice with new words
+        sig, variant = gen_quality.signature(steps), S.variant_of(f"{sc.get('title', '')} {sc.get('promise', '')}", sc.get("kind"))
+        if any(v == variant and gen_quality.similar(sig, old) for old, v in sigs):   # the AI often writes the same journey twice with new words
             g_total["duplicates"] = g_total.get("duplicates", 0) + 1
             continue
-        sigs.append(sig)
+        sigs.append((sig, variant))
         if discovery:
             steps, g = gen_quality.ground(steps, discovery)                  # a check may only name words the real page shows (the AI writes some from memory)
             steps = gen_quality.with_a_check(steps, discovery)
@@ -191,6 +192,7 @@ def edge_items(cid, d, have):
     for it in edgegen.make_items(d) + edgegen.make_role_items(d) + edgegen.make_negative_items(d):
         if it["title"] in seen:
             continue
+        seen.add(it["title"])                                        # the same page reached two ways gives the same test once
         n += 1
         out.append({"id": f"EDGE-{n}", "tc": f"TC-EDG-{n:03d}", **it, "steps_text": S.steps_text(it["steps"]), "new": False})
     return out
@@ -251,7 +253,7 @@ def builtin_item(cid, d, kind):
                 "n": min(len(shown), controls.MAX_PAGES) * 8, "promise": "every link opens its page, back, forward and up go where they should, a switcher shows the chosen item, tabs show their content, and no control does nothing or ends in an error"}
     if kind == "authcheck":
         return {"id": "AUTH-security", "type": "authcheck", "title": "Login security: wrong passwords again and again, and wrong second-step codes", "area": "Whole site",
-                "n": authcheck.MAX_WRONG + authcheck.MAX_CODES + 4, "promise": "a wrong password or a wrong code never lets anybody in, never crashes the sign-in, and repeated guessing gets slowed down or blocked"}
+                "n": authcheck.MAX_WRONG + authcheck.MAX_CODES + 1, "promise": "a wrong password or a wrong code never lets anybody in, never crashes the sign-in, and repeated guessing gets slowed down or blocked"}
     if kind == "signupcheck":
         return dict(S.SIGNUP_ITEM)
     if kind == "loadcheck":
@@ -274,7 +276,7 @@ def builtin_item(cid, d, kind):
             "promise": "an unplanned change in how a page looks is caught"}
 
 
-def build_suite(cid, progress, resume=False):
+def build_suite(cid, progress, resume=False, ask_scope=False):
     """Explore, read the documents with the AI, write the suite. After each slow stage a checkpoint is saved, so a build
     cut off by a restart or a stop goes on from there (resume=True) instead of exploring and paying for the AI again."""
     c = S.API.conn(cid)
@@ -309,7 +311,7 @@ def build_suite(cid, progress, resume=False):
            (" The pages open by clicking the menu (their address does not change) and share very few API calls, which is normal for a single-page app that loads its data once." if menu_site and len(d["endpoints"]) < len(d["screens"]) else "")), "text",
         **({"buttons": [S.btn("Explore again (rebuild the suite)", "build", "pri")]} if thin else {}))
     S.ask_other_hosts(cid, d)
-    brief, docs = None, S.docs_of(cid)
+    brief, docs, read = None, S.docs_of(cid), {}          # read: the documents the AI's brief was really written from
     S.op_step(cid, 0, f"done: {len(d['screens'])} pages, {len(d['endpoints'])} API calls")
     import mapflow, understand as understand_mod
     u = understand_mod.load(S.API.cdir(cid)) if ck and ck["stage"] in ("understood", "brief") else None
@@ -326,16 +328,21 @@ def build_suite(cid, progress, resume=False):
             S.log_problem(cid, "working out what the site is about", exc)
             u = None
     S.op_step(cid, 1, "done" if u else "skipped: the suite is built from the pages alone")
+    if ask_scope and not S.unattended(cid) and not S.state(cid).get("scope") and not (ck and ck["stage"] == "brief"):
+        planner.show_scope(cid, d)                                   # the tester ticks what the suite covers; this job ends, their answer starts the next
+        S.op_end(cid, True, "Choose what to test in the list below")
+        return {"scope": "asked"}
     S.op_step(cid, 2, ", ".join(f"{x['name']} ({max(1, len(x['text']) // 1000)}k characters)" for x in docs) or "no documents: the suite is built from the site only")
     if ck and ck["stage"] == "brief":
-        brief = ck.get("brief")
+        brief, read = ck.get("brief"), ck.get("doc_sig") or {}
     elif brain.available():
         progress("Reading the documents and writing the scenarios")
         S.op_step(cid, 3, "the AI is reading your documents and writing scenarios. This usually takes 1 to 5 minutes: nothing is stuck")
         S.say(cid, f"Now I read {len(docs)} document{'s' if len(docs) != 1 else ''} and write step-by-step scenarios from what they promise. This takes a few minutes: the banner above shows what I am doing.", "text")
         try:
-            brief = brain.ask_json(S._brief_prompt(c, d, tabs, docs, entries, understood=understand_mod.brief_text(u)), S.BRIEF_SYSTEM)
-            S._ckpt(cid, "brief", brief=brief)
+            brief = brain.ask_json(S._brief_prompt(c, d, tabs, docs, entries, understood=understand_mod.brief_text(u) + planner.scope_text(cid)), S.BRIEF_SYSTEM)
+            read = {n: h for n, h in S._doc_sig(cid).items() if n in {x["name"] for x in docs}}
+            S._ckpt(cid, "brief", brief=brief, doc_sig=read)
         except core.JobStopped:
             raise
         except Exception as exc:                                      # noqa: BLE001
@@ -383,7 +390,7 @@ def build_suite(cid, progress, resume=False):
         S.say(cid, f"I could not read the playbooks and roles ({S.redact(str(exc).splitlines()[0] if str(exc) else type(exc).__name__, 140)}). The rest of the suite is ready; say “find playbooks” to try again.", "text")
     s = S.state(cid)
     s["suite"], s["brief"] = suite + explorer_ext.kept(s["suite"]), brief
-    s["doc_sig"], s["updates"] = S._doc_sig(cid), 0
+    s["doc_sig"], s["updates"], s["pending_new"] = read, 0, None          # a document the AI never read counts as new at the next update
     s.pop("build_ckpt", None)                                       # finished: nothing left to go on with
     S.save(cid)
     try:
@@ -400,11 +407,20 @@ def build_suite(cid, progress, resume=False):
             raise
         except Exception as exc:                                          # noqa: BLE001
             S.log_problem(cid, "writing the missing positive, negative and edge scenarios", exc)
+    if S.state(cid).get("scope"):
+        s = S.state(cid)
+        full = len(s["suite"])
+        s["suite"] = suite = planner.keep_in_scope(cid, s["suite"])
+        S.save(cid)
+        if full > len(suite):
+            S.say(cid, f"I kept the {len(suite)} tests you ticked and left out {full - len(suite)} you did not.", "text")
     S._suite_card(cid, suite, brief)
     try:
         mapflow.say_map(cid)
     except Exception as exc:                                              # noqa: BLE001
         S.log_problem(cid, "checking the suite against every kind of testing", exc)
+    if ask_scope and S.state(cid)["suite"] and not S.unattended(cid):
+        planner.show(cid)                                             # every written scenario as a tick list: take all, some, or add their own
     return {"items": len(suite)}
 
 
@@ -495,8 +511,16 @@ def check_changes(cid, progress):
     S._explore(cid, c, progress)
     new = S.load_json(f, None)
     dff = impact.diff(old, new)
+    s = S.state(cid)
+    pend = _note_new(s, dff, new)
+    S.save(cid)                                                      # kept until its tests are written: the next look compares with this one
     if not impact.total(dff):
-        S.say(cid, "Nothing new: the pages and APIs are the same as when the suite was built.", "text")
+        waiting = len(pend.get("pages", {})) + len(pend.get("eps", []))
+        if waiting:
+            S.say(cid, f"Nothing changed since my last look, but {waiting} new page(s) or API call(s) found earlier still have no tests.", "text",
+                  buttons=[S.btn("Test the new things", "test_new", "pri"), S.btn("Not now", "not_now")])
+        else:
+            S.say(cid, "Nothing new: the pages and APIs are the same as when the suite was built.", "text")
         return {"changes": 0}
     tabs = S.tabs_of(cid, new)
     cmap = {x["id"]: x["endpoint"] for x in testgen.make_cases(tabs, public=new.get("public"), keep=S.API.cdir(cid))}
@@ -509,10 +533,28 @@ def check_changes(cid, progress):
     new_n = len(dff["added_pages"]) + len(dff["added_eps"])
     S.say(cid, "I found changes.", "card", title=f"{new_n} new things, {len(dff['gone_pages']) + len(dff['gone_eps'])} gone, {len(dff['changed_pages']) + len(dff['changed_eps'])} changed · {len(hit)} existing tests affected", lines=lines,
         buttons=([S.btn("Test the new things" + (" and the affected tests" if hit else ""), "test_new", "pri")] if new_n else []) + ([S.btn("Re-test the affected tests", "retest_impacted", "" if new_n else "pri")] if hit else []) + [S.btn("Not now", "not_now")])
-    s = S.state(cid)
-    s["pending_new"] = {"pages": dff["added_pages"], "eps": dff["added_eps"], "gone": dff["gone_pages"], "impacted": [h["id"] for h in hit]}
+    _note_new(s, dff, new, [h["id"] for h in hit])
     S.save(cid)
     return {"changes": impact.total(dff), "impacted": len(hit)}
+
+
+def _note_new(s, dff, d, impacted=()):
+    """Merge what a comparison found into what still waits for its tests (never overwrite it). A page or call leaves the list only when
+    its tests were written (build_new_items) or the site no longer has it. Returns the list."""
+    old = s.get("pending_new") or {}
+    pages = {p: n for p, n in {**(old.get("pages") or {}), **dff["added_pages"]}.items() if p in _screen_keys(d)}
+    eps = [k for k in dict.fromkeys([*(old.get("eps") or []), *dff["added_eps"]]) if k in _ep_keys(d)]
+    hit = list(dict.fromkeys([*(old.get("impacted") or []), *impacted]))
+    s["pending_new"] = {"pages": pages, "eps": eps, "gone": dff["gone_pages"], "impacted": hit} if pages or eps or hit else None
+    return s["pending_new"] or {}
+
+
+def _has_test(suite, d, path):
+    """Does a scenario really open this page: by its address, or by clicking the menu entry that shows it?"""
+    via = next((x.get("via") for x in d.get("screens", []) if x.get("path") == path), "")
+    bare = lambda v: re.sub(r"[?#].*$", "", str(v or "")).rstrip("/") or "/"               # noqa: E731
+    return any(st.get("do") == "goto" and (st.get("value") == path or "#" not in path and bare(st.get("value")) == bare(path)) or via and st.get("do") == "click" and st.get("target") == via
+               for i in suite if i.get("type") == "flow" for st in i.get("steps") or [])
 
 
 def build_new_items(cid, progress, new_docs=()):
@@ -529,7 +571,10 @@ def build_new_items(cid, progress, new_docs=()):
         i["new"] = False                                              # what an earlier update added is a normal test now
     new_items = []
     eps = set(pend.get("eps", []))
-    cases = [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=S.API.cdir(cid)) if any(x["endpoint"] == k for k in eps)]
+    every = [x for x in testgen.make_cases(tabs, public=d.get("public"), keep=S.API.cdir(cid)) if x["endpoint"] in eps]
+    have_cases = {k for i in s["suite"] if i["type"] == "api" for k in i.get("cases", [])}
+    cases = [x for x in every if x["id"] not in have_cases]                 # an earlier try may have added them already
+    written = False                                                        # did the AI answer with scenarios?
     if cases:
         new_items.append({"id": f"{prefix}API", "type": "api", "title": f"API checks: {len(cases)} new calls", "area": "new", "cases": [x["id"] for x in cases], "n": len(cases), "new": True})
     focus = "\n".join([f"- new page {n_} at {p}" for p, n_ in pend.get("pages", {}).items()] + [f"- new API call {k}" for k in sorted(eps)[:20]] + [f"- new document {x}" for x in new_docs])
@@ -540,14 +585,24 @@ def build_new_items(cid, progress, new_docs=()):
             brief = brain.ask_json(S._brief_prompt(c, d, tabs, docs, entries, focus), S.BRIEF_SYSTEM)
             have = [gen_quality.signature(i.get("steps", [])) for i in s["suite"] if i["type"] == "flow"]
             titles = {str(i["title"]).strip().lower() for i in s["suite"]}
-            for it in S._items_from_brief(brief, prefix, d):
+            ideas = S._items_from_brief(brief, prefix, d)
+            written = bool(ideas)
+            for it in ideas:
                 if str(it["title"]).strip().lower() in titles or any(gen_quality.similar(gen_quality.signature(it.get("steps", [])), h) for h in have):
                     continue                                              # the AI wrote a journey the suite already has
                 new_items.append({**it, "new": True})
+        except core.JobStopped:
+            raise
         except Exception as exc:                                      # noqa: BLE001
-            S.say(cid, f"The AI part could not write scenarios for the new things ({S.redact(str(exc), 120)}); I test their APIs only.")
+            S.say(cid, f"The AI part could not write scenarios for the new things ({S.redact(str(exc), 120)}); I test their APIs only, and try again at the next update.")
     s["suite"] += new_items
-    s["pending_new"] = None
+    if written:
+        sig = S._doc_sig(cid)
+        s["doc_sig"] = {**(s.get("doc_sig") or {}), **{x: sig[x] for x in new_docs if x in sig}}
+    if pend:                                                               # what now has its tests leaves the list; the rest waits for the next try
+        pages = {p: n_ for p, n_ in (pend.get("pages") or {}).items() if not (written and _has_test(s["suite"], d, p))}
+        left = [k for k in pend.get("eps") or [] if not written and not any(x["endpoint"] == k for x in every)]
+        s["pending_new"] = {**pend, "pages": pages, "eps": left} if pages or left or pend.get("impacted") else None
     S.save(cid)
     S.say(cid, f"I added {len(new_items)} new test item{'s' if len(new_items) != 1 else ''} for the new things and start them now.", "text")
     return [i["id"] for i in new_items]
@@ -615,21 +670,25 @@ def update_suite(cid, progress):
     S.say(cid, "I look at the site again, read-only, and compare it with what I already know. Every test you have stays; I only add what is new and fix what changed.", "text")
     S.op_step(cid, 0, "opening pages and watching which APIs they call")
     S.save_json(S.API.cdir(cid) / "discovery.prev.json", old)
-    S._explore(cid, c, progress)
-    new = S.load_json(S.API.cdir(cid) / "discovery.json", None) or old
+    try:
+        S._explore(cid, c, progress)
+    finally:                                                             # what is new is noted even when Stop is pressed: the next look no longer sees it as new
+        new = S.load_json(S.API.cdir(cid) / "discovery.json", None) or old
+        dff = impact.diff(old, new)
+        pend = _note_new(s, dff, new)
+        S.save(cid)
     S.op_step(cid, 1, "comparing")
-    dff = impact.diff(old, new)
     sig = S._doc_sig(cid)
     new_docs = sorted(n for n, h in sig.items() if (s.get("doc_sig") or {}).get(n) != h)
     changed, stale = S.apply_site_changes(s["suite"], dff)
+    had = {x["id"] for x in s["suite"]}
     S.prune_generated(cid)
     S.refresh_api_items(cid)
-    new_n = len(dff["added_pages"]) + len(dff["added_eps"])
+    new_n = len(pend.get("pages", {})) + len(pend.get("eps", []))          # found now, and found earlier with no tests yet
     added = []
     ai_before = brain.USAGE["calls"]
     if new_n or new_docs:
         S.op_step(cid, 2, f"{new_n} new thing(s)" + (f", {len(new_docs)} new document(s)" if new_docs else ""))
-        s["pending_new"] = {"pages": dff["added_pages"], "eps": dff["added_eps"], "gone": dff["gone_pages"], "impacted": []}
         added = S.build_new_items(cid, progress, new_docs)
     if any(x["type"] in ("pagecheck", "sitecheck") for x in s["suite"]):         # checks added to Atlas after this suite was built: no AI needed
         have = {x["type"] for x in s["suite"]}
@@ -643,7 +702,11 @@ def update_suite(cid, progress):
         it = fault_item(e) if e else None
         if it:
             s["suite"].append({**it, "new": True})
-    s["doc_sig"] = sig
+    if s.get("scope"):                                                      # what the tester left unticked does not come back by updating
+        keep = {x["id"] for x in planner.keep_in_scope(cid, [x for x in s["suite"] if x["id"] not in had])}
+        s["suite"] = [x for x in s["suite"] if x["id"] in had or x["id"] in keep]
+        added = [i for i in added if i in had or i in keep]
+    s["doc_sig"] = {n: h for n, h in (s.get("doc_sig") or {}).items() if n in sig}          # a document counts as read only once its tests were written
     touched = sorted({x["item"] for x in changed})
     s["last_update"] = {"at": int(time.time()), "added": added, "changed": touched, "stale": stale}
     S.save(cid)
@@ -668,6 +731,11 @@ def update_suite(cid, progress):
         lines.append(f"{len(stale)} test{'s' if len(stale) != 1 else ''} open a page that is not on the site any more: {', '.join(stale[:6])}. They are kept; look at them before the next run.")
     if dff["gone_eps"]:
         lines.append(f"{len(dff['gone_eps'])} API call{'s' if len(dff['gone_eps']) != 1 else ''} not seen any more (their checks will say so).")
+    pend = s.get("pending_new") or {}
+    unread = [n for n, h in sig.items() if s["doc_sig"].get(n) != h]
+    if pend.get("pages") or pend.get("eps") or unread:
+        what = [f"{len(v)} {w}" for v, w in ((pend.get("pages"), "new page(s)"), (pend.get("eps"), "new API call(s)"), (unread, "new or changed document(s)")) if v]
+        lines.append("Still without tests: " + ", ".join(what) + ". They stay on my list; update the suite again to write their tests (it needs the AI).")
     if not lines:
         lines = ["Nothing is new or changed: the suite is up to date."]
     lines.append(f"{len(s['suite'])} test items in the suite now. AI use: {ai} call{'s' if ai != 1 else ''}" + (" (nothing new to write)." if not ai else "."))
@@ -776,12 +844,25 @@ def build_gap_items(cid, progress):
     progress("Writing tests for the untested features")
     brief = brain.ask_json(S._brief_prompt(c, d, tabs, S.docs_of(cid), entries, focus), S.BRIEF_SYSTEM)
     new_items = S._items_from_brief(brief, "GAP-", d)
-    for i in new_items:
+    # earlier gap tests stay as they are: their results and bugs hang on the id, so no id is ever given to another test
+    titles = {i.get("title") for i in s["suite"] if str(i["id"]).startswith("GAP-")}
+    used = {k: {i.get(k) for i in s["suite"]} for k in ("id", "tc")}
+    fresh = [i for i in new_items if i["title"] not in titles]
+    for i in fresh:
         i["new"] = True
-    s["suite"] = [i for i in s["suite"] if not str(i["id"]).startswith("GAP-")] + new_items
+        for k in ("id", "tc"):
+            first, n = i[k], 1
+            while i[k] in used[k]:
+                n += 1
+                i[k] = f"{first}-{n}"
+            used[k].add(i[k])
+    if not fresh:
+        S.say(cid, "The tests for these features are already in the suite, so I wrote no new ones.", "text")
+        return []
+    s["suite"] = s["suite"] + fresh
     S.save(cid)
-    S.say(cid, f"I wrote {len(new_items)} new test case{'s' if len(new_items) != 1 else ''} for the untested features and start them now.", "text")
-    return [i["id"] for i in new_items]
+    S.say(cid, f"I wrote {len(fresh)} new test case{'s' if len(fresh) != 1 else ''} for the untested features and start them now.", "text")
+    return [i["id"] for i in fresh]
 
 
 VARIANT_KINDS = ("positive", "negative", "edge")

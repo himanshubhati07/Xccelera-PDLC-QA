@@ -19,11 +19,12 @@ STATUS = {"nothing": "did not answer at all", "400": "answered with error 400 (b
 ERRORS = [
     (r"Content-Security-Policy.*\beval\b|\beval\b.*Content-Security-Policy|unsafe-eval",
      "the page's own security setting (Content-Security-Policy) stopped one of the page's scripts from running"),
-    (r"Content-Security-Policy|CSP", "the page's own security setting (Content-Security-Policy) blocked something the page tried to load"),
-    (r"Access-Control-Allow-Origin|CORS", "the page asked another server for data and that server did not allow it (CORS)"),
+    (r"Content-Security-Policy|\bCSP\b", "the page's own security setting (Content-Security-Policy) blocked something the page tried to load"),
+    (r"Access-Control-Allow-Origin|\bCORS\b", "the page asked another server for data and that server did not allow it (CORS)"),          # whole words only: not “corsProxy”
     (r"ERR_NAME_NOT_RESOLVED|getaddrinfo|ENOTFOUND", "an address the page uses does not exist"),
     (r"ERR_CONNECTION_REFUSED|ECONNREFUSED", "a server the page calls refused the connection"),
-    (r"ERR_CERT|certificate|SSL", "a server the page calls has a broken security certificate"),
+    (r"ERR_CERT|ERR_SSL|SEC_ERROR_|CERTIFICATE_VERIFY|\bSSL\b|(?:invalid|expired|self.?signed|security) certificate|certificate (?:verify failed|has expired|is invalid|is not (?:valid|trusted))",
+     "a server the page calls has a broken security certificate"),          # not every word with these letters in it (“classList”, a “certificate” page)
     (r"Mixed Content", "the page loads something over insecure http"),
     (r"status of (\d{3})", None),                                   # handled below, it needs the number
     (r"Failed to load resource", "a file or piece of data the page needs did not load"),
@@ -48,6 +49,8 @@ def explain(text):
 
 def _status(word):
     w = str(word or "").strip().lower()
+    if w.isdigit() and int(w) < 400:                  # a normal answer is not an error: what was wrong is in the detail
+        return f"answered with status {w}"
     return STATUS.get(w, f"answered with error {w}" if w.isdigit() else w or "did not answer")
 
 
@@ -148,13 +151,14 @@ def _page_bug(b, base, kind):
                         f"(Some websites block automatic checks, so open the link once yourself to be sure.)",
                  steps=[f"Open {url}", f"Find the link that goes to {host}", "Click it", f"See that {host} does not open"],
                  expected=f"The {host} page opens", actual=f"{host} {_status(code)}")
-    elif kind == "s_link":
-        m = re.search(r"link \"([^\"]*)\" \(([^)]*)\) answers (\S+)", detail)
-        text, to, code = (m.group(1), m.group(2), m.group(3)) if m else ("a link", "?", "nothing")
+    elif kind == "s_link" and (m := re.search(r"link \"(.*)\" \((.*)\) answers (\S+)", detail)):          # the name may hold quotes, the address brackets
+        text, to, code = m.groups()
         v.update(title=f"The link “{text}” on {short} leads to a broken page",
                  simple=f"On {page}, the link “{text}” goes to {to}, but that page {_status(code)}. A visitor who clicks it gets stuck on an error page.",
                  steps=[f"Open {url}", f"Click the link “{text}”", f"See that the page {to} does not open"],
                  expected=f"The page {to} opens", actual=f"The page {to} {_status(code)}")
+    elif kind == "s_link":                             # the detail cannot be taken apart: say it as it was found, never “a link goes to ?”
+        v.update(title=f"A link on {short} leads to a broken page", simple=f"On {page}: {detail}.", actual=detail or b.get("actual", ""))
     elif kind == "s_img":
         m = re.search(r"(\d+) picture\(s\) did not load, for example (\S+)", detail)
         n, ex = (m.group(1), m.group(2)) if m else ("Some", "")

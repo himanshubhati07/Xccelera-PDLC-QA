@@ -35,9 +35,13 @@ One screen: a **project box** at the top (dropdown + "＋ New project"), tabs **
 - No project selected: the chat asks for a project name and creates it (it appears in the box). Then it asks for the site address and a test login (password in memory only),
   then for the documents: user guide (the whole system, 1-to-1), and optionally technical, architecture and API documents. More documents = a stronger suite.
 - **Build my test suite**: Atlas explores the site (read-only), the AI reads the documents and writes scenarios. Suite = API checks per tab + step-by-step scenarios + agent chat + staged workflow.
-- Testing runs one item at a time. Before each item Atlas says what it tests (area, what the document promises, what it will do). It stops at the first problem, explains it and asks Continue / Run again / Skip / Stop.
+- Testing runs one item at a time. Before each item Atlas says what it tests (area, what the document promises, what it will do). A problem is explained, saved as a bug and the run carries on; say “stop at each problem” to decide Continue / Run again / Skip / Stop as it goes.
 - Needs from the tester: files are made by Atlas when it can (pdf, xlsx, docx, csv, txt, png, dxf); otherwise it asks you to upload one. At an Approve / Sign-off the tester chooses:
   Atlas presses it, or the tester does it and says Done. Creating test records (named ATLAS-TEST...) needs a one-time yes. Delete / pay / send / publish are never pressed.
+- The chat works like an ordinary assistant: answer a card or just type (a password or code typed there is taken by the program and never shown or sent to the AI), say “skip”,
+  “make it yourself”, “stop” or ask why; anything richer goes to the AI together with what is waiting and what is running. The line above the input always says what is happening.
+- Before a suite is written you tick the parts of the site and the kinds of testing; afterwards every scenario is listed with ticks, and you can add your own.
+- If the computer's default AI model cannot be used (for example it needs usage credits), Atlas takes one that can and says so; a model you chose is never swapped.
 - Scope by words: "test the Rules tab", "sirf Upload page test karo", or "test everything"; the Projects tab has a "Test this" button on every item.
 - "Is there anything new on the site?": Atlas looks again, lists new/removed pages and APIs, and on yes writes and runs tests for only the new things.
 - Projects tab: every project, its documents and its whole suite with the last result of each item. Deleting a project asks twice and removes all its files.

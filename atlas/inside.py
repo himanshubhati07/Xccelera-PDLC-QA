@@ -11,7 +11,7 @@ import time
 
 from core import go, host_of, place_of
 from driver import never_press
-from explorer import call_sign, reads
+from readguard import Guard
 
 MAX_PRESSES, MAX_DEPTH, MAX_SECONDS = (int(os.environ.get(k) or v) for k, v in (("ATLAS_PAGE_PRESSES", 40), ("ATLAS_PRESS_DEPTH", 3), ("ATLAS_PAGE_SECONDS", 120)))          # per page
 MAX_FORMS = 12                                                    # first-level forms kept in "deep" (the AI reads those)
@@ -24,45 +24,9 @@ OPENERS_JS = """() => {
   const q = 'button, [role=button], [role=tab], [role=menuitem], summary, [aria-haspopup]:not(input), a[href="#"], a:not([href])[onclick]';
   document.querySelectorAll('[data-atlas-o]').forEach(e => e.removeAttribute('data-atlas-o'));
   return [...document.querySelectorAll(q)].filter(vis).map((e, i) => (e.setAttribute('data-atlas-o', i), {i,
-    text: (e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ').slice(0, 60), tab: e.getAttribute('role') === 'tab',
+    text: (e.innerText || e.getAttribute('aria-label') || e.title || '').trim().replace(/\\s+/g, ' ').slice(0, 60).replace(/[\\uD800-\\uDBFF]$/, ''), tab: e.getAttribute('role') === 'tab',
     off: !!e.disabled || e.getAttribute('aria-disabled') === 'true', nav: !!e.closest('nav,aside,header,[role=navigation]'), file: !!e.querySelector('input[type=file]')}));
 }"""
-
-
-class Guard:
-    """One guard for the whole browser context. `known` holds the POSTs seen while pages were only being opened: that is how those pages load their data."""
-
-    def __init__(self, ctx):
-        self.ctx, self.on, self.known, self.held = ctx, False, set(), []
-        ctx.on("request", self._seen)
-
-    def _sign(self, q):
-        try:
-            body = q.post_data
-        except Exception:                                          # noqa: BLE001  (a file or other binary content)
-            body = None
-        return call_sign(q.method, q.url, body)
-
-    def _seen(self, q):
-        if not self.on and q.method == "POST":
-            reads(self._sign(q), self.known, True)
-
-    def _route(self, route):
-        q = route.request
-        if reads(self._sign(q), self.known, False):
-            return route.fallback()
-        self.held.append(f"{q.method} {q.url.split('?')[0]}")
-        return route.abort()
-
-    def __enter__(self):
-        self.on = True
-        self.ctx.route("**/*", self._route)
-        return self
-
-    def __exit__(self, *exc):
-        self.ctx.unroute("**/*", self._route)
-        self.on = False
-        return False
 
 
 def _key(x):

@@ -132,7 +132,8 @@ def test_whole_site_parts_get_their_own_result_bug_and_category(tmp_path):
     item = {"id": "SITE-health", "type": "sitecheck", "title": "Site health: links, pictures, headings", "area": "Whole site"}
     cid = _project(tmp_path, [item])
     studio._save_run(cid, {"id": "r1", "no": 1, "kind": "full", "name": "Run 1", "state": "done", "started": 1000, "ended": 1100,
-                           "results": [{"item": "SITE-health", "title": item["title"], "status": "passed", "summary": "1 finding"}], "scope": "all"})
+                           "results": [{"item": "SITE-health", "title": item["title"], "status": "passed", "summary": "1 finding",
+                                        "checked": {"codes": {c: {"/": "ok"} for part in caseinfo.SUBCHECKS["sitecheck"] for c in part[1]}}}], "scope": "all"})
     studio.store.save_bugs(tmp_path, [{"id": "BUG-001", "item": "SITE-health", "affected": ["SITE-health"], "status": "open", "key": "page:s_meta", "runs": ["r1"], "title": "No description"},
                                       {"id": "BUG-002", "item": "SITE-health", "affected": ["SITE-health"], "status": "open", "key": "page:s_img", "runs": ["r0"], "title": "Old picture bug"}])
     rows = {r[0]: r for r in studio.case_table(cid)}

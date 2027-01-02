@@ -19,7 +19,10 @@ import aieval
 import aiqual
 import agentrun, edgegen
 import quality as gen_quality
+import activity
 import agents
+import chatagent
+import planner
 import apiagent
 import apidoc
 import covlist
@@ -51,6 +54,7 @@ import explain
 import impact
 import flowrun
 import caseinfo
+import checked
 import testgen
 from core import NO_LOGIN, DATA, full_url, load_json, norm_path, redact, save_json, slug
 from core import write_env as core_write_env
@@ -72,7 +76,7 @@ from checks import (  # noqa: E402,F401
     _exec_authcheck, _exec_signupcheck, _load_targets, _exec_loadcheck, _exec_rolecheck, roles_accept,
     _exec_pagecheck, _offer_heal, heal_apply, save_film, _exec_crossbrowser, _exec_visual, visual_accept,
     _exec_flow, _entry, _ok_agents, write_setting, set_write_setting, _ok_write, _batch_result, _exec_agent,
-    PERMS, NEEDS_PERM, ask_permission, ask_permissions, not_allowed, permission_settings, set_permission_settings,
+    PERMS, NEEDS_PERM, ask_permission, ask_permissions, not_allowed, permission_settings, set_permission_settings, reset_permissions, changes_records, drop_this_time,
     wanted_roles, gather_role_logins, ask_login,
 )
 from aichecks import (  # noqa: E402,F401
@@ -105,8 +109,9 @@ from bugtrack import (  # noqa: E402,F401
 from chatflow import (  # noqa: E402,F401
     _match_items, _route, control, _last_problem, explain_last, show_screenshot,
     tell_status, retry_now, stop_work, talk_live, status_now, _run_summary,
-    _conversation, _chat_context, _route_scoped, _start, handle, handle_home,
-    view,
+    _conversation, _chat_context, _start, handle, handle_home,
+    view, queued, drop_queue, logins_in_text, take_logins, answer_waiting,
+    JOB_FORMS,
 )
 
 API = None            # set by the server: conn, creds, cdir, start_job, do_discover, usage_paths, resolve_inputs, save_conn, drop_conn
@@ -318,6 +323,8 @@ def audit_of(cid, limit=60):
 
 
 brain.LIMIT_CHECK, brain.RECORD = _ai_check, _ai_record
+brain.CANCEL = lambda cid: activity.stopping(cid)
+brain.NOTICE = lambda cid, text: say(cid, text, "text")
 brain.CACHE = (lambda cid, key: store.cache_get(API.cdir(cid), key), lambda cid, key, text: store.cache_put(API.cdir(cid), key, text))
 
 def _ai_blocked(cid, prov, job, kind, msg):
@@ -407,10 +414,12 @@ def _file(cid):
 def state(cid):
     with LOCK:
         if cid not in ST:
-            s = store.load_state(API.cdir(cid)) or {"msgs": [], "suite": [], "brief": None, "run": {"state": "idle"}, "approved_agents": False, "allow_write": None}
+            s = {"msgs": [], "suite": [], "brief": None, "run": {"state": "idle"}, "approved_agents": False, "allow_write": None, **(store.load_state(API.cdir(cid)) or {})}
             if s["run"].get("state") in ("running", "paused", "paused_by_user"):
                 s["run"]["state"] = "stopped"                         # the server was restarted in the middle of a run
             s.pop("op", None)
+            if s.pop("write_once", None) is not None:                  # the run that had a yes for “this time” was lost with the server
+                s["allow_write"] = None
             separate_ids(cid, s)
             ST[cid] = s
         return ST[cid]
@@ -477,6 +486,8 @@ def say(cid, text="", kind="text", who="atlas", **data):
         m = {"n": len(s["msgs"]), "who": who, "kind": kind, "text": text, "ts": int(time.time()), **data}
         s["msgs"].append(m)
         save(cid)
+    if who == "atlas" and (data.get("buttons") or data.get("fields") or kind == "need_file"):
+        JOB_LOCAL.asked = (cid, m["n"])                     # what this thread will be waiting on, if it waits now
     return m
 
 
@@ -524,8 +535,11 @@ def greet_home():
 def start_project(name):
     name = re.sub(r"\s+", " ", name).strip()[:60]
     cid = slug(name) or "project"
-    if API.conn(cid):
-        cid = f"{cid}-{uuid.uuid4().hex[:3]}"
+    if core.reserved_id(cid):                                        # a Windows device name, or a folder Atlas uses itself
+        cid = f"{cid}-project"
+    base = cid
+    while API.conn(cid) or cid in GONE:                              # also never the id of a deleted project: its job may still be writing
+        cid = f"{base}-{uuid.uuid4().hex[:3]}"
     API.save_conn({"id": cid, "name": name, "url": "", "email": "", "cred_prefix": "", "max_pages": 40})
     say(cid, f"Project “{name}” is created and selected (see the box at the top).", "text")
     ask_access(cid)
@@ -582,8 +596,11 @@ def decide_access(cid, url):
     """Only the address is known. Open the front page like a visitor and tell the tester what I found: no login needed, a login that is optional, or a login that is required."""
     import loginprobe
     c = dict(API.conn(cid))
+    was = c.get("url")
     c.update(url=url, auth="")
     API.save_conn(c, "")
+    if was and was != url:
+        reset_permissions(cid, "the project's address was changed")
     _close_access_forms(cid)
     say(cid, f"Looking at {discover.host_of(url)} like a visitor to see whether it has a login…", "text")
     res = loginprobe.probe(url)
@@ -632,6 +649,8 @@ def submit_access(cid, v):
     if public and not on("allowed"):
         say(cid, "Testing sends many requests to a site. For a site without a login, please tick that you own it or have permission to test it.")
         return ask_access(cid)
+    if c.get("url") and c["url"] != url.rstrip("/"):
+        reset_permissions(cid, "the project's address was changed")
     c.update(url=url.rstrip("/"), email=(v.get("email") or "").strip(), auth="none" if public else "")
     if public:
         audit(cid, "public_site_allowed", c["url"], "tester")
@@ -948,6 +967,21 @@ UNATTENDED = {}                      # project id -> when an unattended (schedul
 
 
 WAITING = set()         # projects whose job is blocked right now, waiting for the tester to answer (so Stop can wake it)
+# A click answers ONE question. A question is known by the number of its chat message (they only grow, so old saved cards work too).
+ASKING = {}             # project id -> the message a job last waited on
+TAKEN = {}              # project id -> how many messages there were when an answer was last taken: a button on any of them has had its answer
+
+
+def stale_click(cid, msg):
+    """True for a button or form on message `msg` whose question is over: a second click, or a card older than the question that is open now."""
+    return isinstance(msg, int) and (msg < TAKEN.get(cid, 0) or msg < ASKING.get(cid, 0))
+
+
+def answer(cid, cmd, msg=None):
+    """Hand the tester's answer to the waiting job, marked with the message it was given on (typed words and chips have none: the newest message)."""
+    n = len(state(cid)["msgs"])
+    TAKEN[cid] = n
+    CMDS[cid].put({**cmd, "at": msg if isinstance(msg, int) else n - 1})
 
 
 ALLOWED_DO = {"goto", "click", "fill", "press", "expect_text", "expect_no_text", "expect_url", "expect_visible", "expect_healthy", "expect_invalid", "expect_valid", "submit_form", "expect_refused", "wait", "upload"}
@@ -970,7 +1004,7 @@ LOAD_ITEM = {"id": "LOAD-basic", "type": "loadcheck", "title": "Load: many peopl
 # ------------------------------------------------------------------ AI testing: golden dataset, answer evaluation, security prompts, workflow checks
 
 
-WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a.getAttribute('href') || '', t: (a.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60)}))
+WF_LINKS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({h: a.getAttribute('href') || '', t: (a.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60).replace(/[\\uD800-\\uDBFF]$/, '')}))
   .filter(x => x.h.startsWith('/') && !x.h.startsWith('//') && !/^\\/(api|static|assets)\\b/.test(x.h))"""
 
 
@@ -1051,20 +1085,27 @@ EXPECTED = {"auth_open": "The server refuses (401 or 403), or gives no data", "m
 # ------------------------------------------------------------------ talking to Atlas while it works
 
 
+# A control word counts only when it IS the message ("stop", "please pause"): "test the cancel button" is a request, not a Stop.
+_LEAD = r"^\s*(?:please\s+|pls\s+|can you\s+|could you\s+|ok(?:ay)?[,\s]+|just\s+)?"
+_TAIL = r"(?:\s+(?:it|this|that|the|now|please|pls|run|test|tests|testing|everything|all|next|one|for now|yeh|ye|isko))*\s*[.!]*\s*$"
+STOP_RX = re.compile(_LEAD + r"(?:stop|cancel|abort|quit|band karo|bas karo|ruk jao)" + _TAIL, re.I)
+PAUSE_RX = re.compile(_LEAD + r"(?:pause|hold on|wait|ruko|thehro|rok do|wait a (?:moment|sec|second|minute))" + _TAIL, re.I)
+RESUME_RX = re.compile(_LEAD + r"(?:resume|continue|go on|carry on|chalu karo|aage badho)" + _TAIL, re.I)
+SKIP_RX = re.compile(_LEAD + r"(?:skip|ignore|chhod do|chod do|leave)" + _TAIL, re.I)
 LIVE_TALK = [
     (re.compile(r"\b(what (are|r) you doing|what is (it|atlas) doing|what('s| is) happening|what('s| is) going on|run status|progress|how long|how much (is )?left|kya (kar|ho) (rahe|raha)|abhi kya|kitna (time|baaki)|kahan (tak|pahunch)|where are you|are you (stuck|running|working))\b", re.I), tell_status),
     (re.compile(r"^(retry|try again|run (it|this) again|dobara|phir se|fir se)\b", re.I), retry_now),
-    (re.compile(r"\b(pause|hold on|wait a (moment|sec)|ruko|thehro|rok do)\b", re.I), lambda c: control(c, "pause")),
-    (re.compile(r"^(resume|continue|go on|carry on|chalu karo|aage badho)\b", re.I), lambda c: control(c, "resume")),
-    (re.compile(r"\b(stop|cancel|abort|band karo|bas karo)\b", re.I), lambda c: control(c, "stop")),
-    (re.compile(r"\b(skip|chhod do|chod do|ignore)\b.*\b(this|it|next|yeh|ye|isko)\b|\b(skip this|skip it|skip next)\b", re.I), lambda c: control(c, "skip_next")),
+    (PAUSE_RX, lambda c: control(c, "pause")),
+    (RESUME_RX, lambda c: control(c, "resume")),
+    (STOP_RX, lambda c: control(c, "stop")),
+    (SKIP_RX, lambda c: control(c, "skip_next")),
     (re.compile(r"\b(why|kyun|kyu|reason|explain)\b.*\b(fail|failed|problem|issue|bug|error)\b|\bwhy did (this|it)\b", re.I), explain_last),
     (re.compile(r"\b(screenshot|screen shot|dikhao|show me the (screen|page))\b", re.I), show_screenshot),
 ]
 
 
 STATUS_WORDS = {"passed": "passed", "failed": "had problems (product bugs)", "test_problem": "test problems (the test was wrong, not the site)", "skipped": "skipped",
-                "needs_review": "need a look", "unstable": "unstable", "waiting": "waiting for the tester"}
+                "needs_review": "need a look", "unstable": "unstable", "waiting": "waiting for the tester", "unproven": "not proven (nothing shows what was checked)"}
 
 
 # ------------------------------------------------------------------ chat events
@@ -1077,20 +1118,25 @@ def last_status(cid, cases=False):
     """item id -> latest result, from all saved runs (newest wins). cases=True adds each API case's own result (only the test case table needs them)."""
     out = {}
     runs = store.runs(API.cdir(cid))
+    kinds = {i["id"]: i.get("type") for i in state(cid)["suite"]}
     for r in runs:
         for x in r.get("results", []):
-            out[x["item"]] = {"status": x["status"], "summary": x.get("summary", ""), "at": r.get("started"), "run": r.get("id")}
+            out[x["item"]] = {"status": checked.judged(x, kinds.get(x["item"]))["status"], "summary": x.get("summary", ""), "at": r.get("started"), "run": r.get("id")}
             if cases:
                 out[x["item"]]["cases"] = x.get("case_status") or {}
+                if "checked" in x:                             # what a whole-site check really looked at (see checked.py)
+                    out[x["item"]]["checked"] = x["checked"]
     return out
 
 
 def project_card(c):
     s = state(c["id"])
     runs = store.runs(API.cdir(c["id"]), newest_first=True)
+    last = checked.judged_run(runs[0], {i["id"]: i.get("type") for i in s["suite"]})["results"] if runs else []
+    n = lambda k: sum(1 for x in last if x["status"] == k)                # noqa: E731
     return {"id": c["id"], "name": c["name"], "url": c.get("url", ""), "docs": len(docs_of(c["id"])), "items": len(s["suite"]),
-            "last_run": runs[0] and {"at": runs[0].get("started"), "state": runs[0].get("state"), "results": len(runs[0].get("results", [])),
-                                     "passed": sum(1 for x in runs[0].get("results", []) if x["status"] == "passed"), "failed": sum(1 for x in runs[0].get("results", []) if x["status"] == "failed")} if runs else None,
+            "last_run": runs[0] and {"at": runs[0].get("started"), "state": runs[0].get("state"), "results": len(last),
+                                     "passed": n("passed"), "failed": n("failed"), "unproven": n("unproven")} if runs else None,
             **_card_extras(c["id"], s)}
 
 
@@ -1289,7 +1335,9 @@ def case_table(cid):
             status, actual, part = case_result(r, auto, bugs)
             by, at = "Atlas (automated)", auto.get("at")
         elif auto:
-            status, actual, by, at = auto["status"].replace("_", " ").capitalize(), auto.get("summary", ""), "Atlas (automated)", auto.get("at")
+            status, actual, by, at = checked.label(auto["status"]).capitalize(), auto.get("summary", ""), "Atlas (automated)", auto.get("at")
+            if auto["status"] == "unproven":
+                actual = f"Nothing shows what this check looked at: run it again. {actual}".strip()
         elif man:
             status, actual, by, at = {"pass": "Passed", "fail": "Failed", "blocked": "Blocked", "na": "Not applicable"}.get(man["status"], str(man["status"]).title()), man.get("comment", ""), man.get("by", ""), man.get("at")
         else:
@@ -1336,7 +1384,7 @@ def export_csv(cid):
     w = csv.writer(out)
     w.writerow(SHEET_HEAD)
     for r in case_table(cid):
-        w.writerow(sheet_row(r))
+        w.writerow(xlsxkit.csv_row(sheet_row(r)))
     return "\ufeff" + out.getvalue()
 
 
@@ -1358,6 +1406,7 @@ def suite_view(cid):
 
 
 JOB_LOCAL = threading.local()          # the job a thread belongs to (set by the server), so a deleted project's job can be cut off
+GONE = set()                           # ids deleted since the server started: a late write of a thread (a typed question still being answered) must not bring one back
 
 
 def cancelled(cid=None):
@@ -1367,8 +1416,9 @@ def cancelled(cid=None):
 
 def forget(cid):
     """Delete a project completely: its chat, suite, documents, uploads and results. A job still running for it is told to stop and may not touch the project again."""
-    if not cid or cid == HOME or ".." in cid or "/" in cid:
+    if not isinstance(cid, str) or not cid or cid == HOME:
         return
+    GONE.add(cid)
     with LOCK:
         ctl = CTL.pop(cid, None)
         if ctl:
@@ -1379,6 +1429,12 @@ def forget(cid):
             q.put({"cmd": "stop"})                                        # a job that waits for an answer wakes up and ends
         ST.pop(cid, None)
         UNATTENDED.pop(cid, None)
+        ID_SEEN.pop(cid, None)
+    if core.reserved_id(cid):                                               # an old project called "batches" or "nul": only its place in the list goes
+        return
+    folder = (DATA / cid).resolve()
+    if folder.parent != DATA.resolve() or folder.name != cid:              # only ever a folder that is the project's own, directly inside the data folder
+        return
     store.close(DATA / cid)                                                 # Windows cannot delete an open database file
     shutil.rmtree(DATA / cid, ignore_errors=True)
 
@@ -1396,7 +1452,7 @@ def bugs_jira_csv(cid):
         desc = ((f"*In simple words:* {b['simple']}\n\n" if b.get("simple") else "") + f"*Where:* {b['module']} > {b['feature']}\n\n*Steps to reproduce:*\n" + "\n".join(f"# {x}" for x in b["steps"]) + f"\n\n*Expected:* {b['expected']}\n*Actual:* {b['actual']}\n\n*Suspected cause:* {b['suspected_cause']}\n"
                 + (f"*Console:* {' | '.join(ev.get('console', []))}\n" if ev.get("console") else "") + (f"*Network:* {' | '.join(str(n.get('method', '')) + ' ' + str(n.get('path', '')) + ' ' + str(n.get('status', '')) for n in ev.get('network', []))}\n" if ev.get("network") else "")
                 + (f"*Technical details:* {b['technical']}\n" if b.get("technical") else "") + f"\n_Found by QA Atlas ({b['id']}), affected tests: {', '.join(b['affected'])}_")
-        w.writerow([f"[{b['id']}] {b['title']}", "Bug", pri.get(b["severity"], "Medium"), desc, "atlas" + (" needs-review" if b.get("confidence") == "unverified" else ""), b.get("module", ""), "To Do" if bug_open(b) else ("In Progress" if b["status"] in ("fixed", "retest") else "Done")])
+        w.writerow(xlsxkit.csv_row([f"[{b['id']}] {b['title']}", "Bug", pri.get(b["severity"], "Medium"), desc, "atlas" + (" needs-review" if b.get("confidence") == "unverified" else ""), b.get("module", ""), "To Do" if bug_open(b) else ("In Progress" if b["status"] in ("fixed", "retest") else "Done")]))
     return "\ufeff" + out.getvalue()
 
 
@@ -1412,7 +1468,7 @@ def export_xlsx(cid):
     head = PatternFill("solid", fgColor=ink)
     thin = Side(style="thin", color="D9D4CC")
     box = Border(left=thin, right=thin, top=thin, bottom=thin)
-    fills = {"passed": "BBF7D0", "failed": "FECACA", "blocked": "CBD5E1", "waiting": "FDE68A", "unverified": "FDE68A", "skipped": "E2E8F0", "not run": "F1F5F9", "test problem": "FDE68A",
+    fills = {"passed": "BBF7D0", "failed": "FECACA", "blocked": "CBD5E1", "waiting": "FDE68A", "unverified": "FDE68A", "skipped": "E2E8F0", "not run": "F1F5F9", "not known": "FDE68A", "not proven": "FDE68A", "test problem": "FDE68A",
              "not applicable": "E2E8F0", "manual pass": "BBF7D0", "manual fail": "FECACA", "manual blocked": "CBD5E1", "manual na": "E2E8F0"}
 
     def sheet(ws, header, rows, widths, status_col=None, freeze="A2"):
@@ -1441,7 +1497,7 @@ def export_xlsx(cid):
     ws.merge_cells("A1:F1")
     ws.merge_cells("A2:F2")
     info = [("Project", c["name"]), ("Application under test", c["url"]), ("Document generated", time.strftime("%Y-%m-%d %H:%M")), ("Prepared by", "QA Atlas (automated test design and execution)"),
-            ("Total test cases", n_cases), ("Quality score", q["score"]), ("Passing %", q["pass_rate"]), ("Open bugs", q["open_bugs"]), ("Blocked", q["blocked"]), ("Unverified", q["unverified"])]
+            ("Total test cases", n_cases), ("Quality score", q["score"]), ("Passing %", q["pass_rate"]), ("Open bugs", q["open_bugs"]), ("Blocked", q["blocked"]), ("Unverified", q["unverified"]), ("Not proven", q["not_judged"].get("unproven", 0))]
     r0 = 4
     for i, (k, v) in enumerate(info):
         ws.cell(r0 + i, 1, k).font = Font(name="Calibri", bold=True, color=ink)
@@ -1459,24 +1515,24 @@ def export_xlsx(cid):
         for k2 in (1, 2):
             ws.cell(r, k2).font, ws.cell(r, k2).fill, ws.cell(r, k2).border = Font(name="Calibri", bold=True, color="FFFFFF"), head, box
         r += 1
-        for k in (order or sorted(data)):
+        for k in ([*order, *sorted(set(data) - set(order))] if order else sorted(data)):          # no status may drop out of the totals
             if k in data:
                 ws.cell(r, 1, k or "-").border = box
                 ws.cell(r, 2, data[k]).border = box
                 r += 1
         r += 1
-    block("By status", count(11), ["Passed", "Failed", "Test problem", "Blocked", "Waiting", "Unverified", "Skipped", "Not run", "Not applicable"])
+    block("By status", count(11), ["Passed", "Failed", "Test problem", "Blocked", "Waiting", "Unverified", "Not proven", "Skipped", "Not run", "Not applicable"])
     block("By test type", count(3), ["Positive", "Negative", "Edge"])
     block("By priority", count(5), ["P0", "P1", "P2", "P3"])
     block("By category", count(4))
     ws.cell(r, 1, "Module")
-    for k2, t in enumerate(["Pass rate %", "Passed", "Failed", "Not run"], 2):
+    for k2, t in enumerate(["Pass rate %", "Passed", "Failed", "Not run", "Not judged"], 2):
         ws.cell(r, k2, t)
-    for k2 in range(1, 6):
+    for k2 in range(1, 7):
         ws.cell(r, k2).font, ws.cell(r, k2).fill, ws.cell(r, k2).border = Font(name="Calibri", bold=True, color="FFFFFF"), head, box
     r += 1
     for m in q["modules"]:
-        for k2, v in enumerate([m["name"], m["rate"], m["passed"], m["failed"], m["not_run"]], 1):
+        for k2, v in enumerate([m["name"], m["rate"], m["passed"], m["failed"], m["not_run"], m["other"]], 1):
             ws.cell(r, k2, v).border = box
         r += 1
     r += 1
@@ -1503,7 +1559,7 @@ def export_xlsx(cid):
         row[3].alignment = Alignment(horizontal="center", vertical="top")
         row[0].font = Font(name="Calibri", size=10, bold=True)
     last = max(tc.max_row, 2)
-    dv = DataValidation(type="list", formula1='"Passed,Failed,Test problem,Blocked,Waiting,Unverified,Skipped,Not run,Not applicable"', allow_blank=True)
+    dv = DataValidation(type="list", formula1='"Passed,Failed,Test problem,Blocked,Waiting,Unverified,Skipped,Not run,Not known,Not proven,Not applicable"', allow_blank=True)
     tc.add_data_validation(dv)
     dv.add(f"L2:L{last}")
     for word, colour in (("Passed", "BBF7D0"), ("Failed", "FECACA"), ("Blocked", "CBD5E1"), ("Not run", "F1F5F9")):
@@ -1517,8 +1573,10 @@ def export_xlsx(cid):
     sheet(wb.create_sheet("Manual results"), ["Test Case ID", "When", "Result", "By", "Comment", "Bug"],
           [[cid_, time.strftime("%Y-%m-%d %H:%M", time.localtime(x["at"])), x["status"], x["by"], x["comment"], x.get("bug", "")] for cid_, rs in md["results"].items() for x in rs], [14, 18, 10, 16, 70, 10], 2)
     runs = _runs_old_to_new(cid)
-    sheet(wb.create_sheet("Latest run"), ["Test", "Result", "What happened"], [[x["title"], x["status"], x.get("summary", "")] for x in (runs[-1].get("results", []) if runs else [])], [60, 12, 90], 1)
+    latest_run = checked.judged_run(runs[-1], {i["id"]: i.get("type") for i in state(cid)["suite"]})["results"] if runs else []
+    sheet(wb.create_sheet("Latest run"), ["Test", "Result", "What happened"], [[x["title"], checked.label(x["status"]) if x["status"] == "unproven" else x["status"], x.get("summary", "")] for x in latest_run], [60, 12, 90], 1)
     buf = io.BytesIO()
+    xlsxkit.no_formulas(wb)
     wb.save(buf)
     return buf.getvalue()
 
@@ -1532,7 +1590,7 @@ def bugs_csv(cid):
                 "Affected test cases", "Technical details", "Console errors", "Network errors", "Screenshot"])
     for b in bugs_view(cid):
         ev = b.get("evidence", {})
-        w.writerow([b["id"], b["title"], b["simple"], b["module"], b["feature"], b["severity"], b["priority"], b["status"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(b["steps"])), b["expected"], b["actual"],
-                    b["suspected_cause"], b["owner"], ", ".join(b["affected"]), b["technical"], " | ".join(ev.get("console", [])),
-                    " | ".join(f"{n.get('method', '')} {n.get('path', '')} {n.get('status', '')}" for n in ev.get("network", [])), b.get("screenshot", "")])
+        w.writerow(xlsxkit.csv_row([b["id"], b["title"], b["simple"], b["module"], b["feature"], b["severity"], b["priority"], b["status"], "\n".join(f"{i + 1}. {x}" for i, x in enumerate(b["steps"])), b["expected"], b["actual"],
+                                    b["suspected_cause"], b["owner"], ", ".join(b["affected"]), b["technical"], " | ".join(ev.get("console", [])),
+                                    " | ".join(f"{n.get('method', '')} {n.get('path', '')} {n.get('status', '')}" for n in ev.get("network", [])), b.get("screenshot", "")]))
     return "\ufeff" + out.getvalue()

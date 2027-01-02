@@ -50,7 +50,8 @@ def test_a_public_site_is_explored_built_and_tested_without_a_login(public):
     assert any(i["type"] == "api" for i in s) and any(i["type"] == "sitecheck" for i in s) and not any(i["type"] == "rbac" for i in s)
     assert not [r for r in rows if "not signed in" in r["scenario"].lower() or "Sign in." in r["steps"] or r["preconditions"] == "Signed in"]
     tabs = atlas_mod.build(d["endpoints"], d["screens"], {})
-    res = testgen.run_cases(base, d["login"], NO_LOGIN, NO_LOGIN, testgen.make_cases(tabs, public=True))
+    shapes = {e["key"]: e.get("shape") for t in tabs for f in t["features"] for e in f["endpoints"]}          # what exploring saw, given as the app gives it: without it the field check has nothing to compare
+    res = testgen.run_cases(base, d["login"], NO_LOGIN, NO_LOGIN, testgen.make_cases(tabs, public=True), shapes)
     assert res and {r["status"] for r in res} == {"passed"}, [r for r in res if r["status"] != "passed"]      # an open API of an open site is not a bug
     assert not fake_public.posts(srv)                                                # nobody was subscribed to the newsletter
     assert any("consent=needed" in x[3] for x in srv.log) and not any("consent=all" in x[3] for x in srv.log)

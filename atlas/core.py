@@ -6,6 +6,7 @@ Rules that every module follows:
   * passwords live in memory only, never in a file, a log or a report;
   * every stored text passes through `redact()` so tokens and passwords cannot leak into a report.
 """
+import hashlib
 import http.cookiejar
 import json
 import threading
@@ -15,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -71,6 +72,28 @@ def redact(text, limit=None):
     return out[:limit] if limit else out
 
 
+PASSWORD_HASH = re.compile(r"^\$(2[abxy]?|argon2\w*|scrypt|pbkdf2[\w-]*|[156])\$|^pbkdf2_|^\{(SSHA|SHA|MD5)\}")
+
+
+def secretish(value, name="") -> str:
+    """Is this value, written next to a name such as client_secret or "password", really a secret?
+    "secret" (digits or symbols, a password hash), "no" (the key name itself, a label, a mask, a placeholder) or "unsure" (a plain word)."""
+    v = str(value or "").strip()
+    if PASSWORD_HASH.search(v):
+        return "secret"
+    core = v.strip(" .,:;!?*()")
+    if not core or re.fullmatch(r"[*\u2022\u25cf\u00b7xX._-]+|\[(hidden|redacted|removed|masked)\]\.?", v) or v[0] in "<%" or v.startswith(("${", "{{")):
+        return "no"
+    norm = lambda t: re.sub(r"[\W_]+", "", str(t)).lower()                      # noqa: E731
+    if norm(name) and norm(name) in norm(v) and re.fullmatch(r"[\w.\- :]+", core) and sum(c.isdigit() for c in core) <= 2:
+        return "no"                                                           # "client_secret", "settings.secretKey", "Password"
+    if re.search(r"\s", core):
+        return "no" if not re.search(r"\d", core) else "unsure"                  # words with spaces are a label or a sentence
+    if re.fullmatch(r"[^\W\d_]+(?:[._\-:/'][^\W\d_]+)*", core):
+        return "unsure"                                                       # one plain word: a label in another language, or a weak password
+    return "secret"
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-") or "x"
 
@@ -118,6 +141,43 @@ def creds_from_env(prefix: str):
     return env.get(f"{p}_ADMIN_EMAIL", ""), env.get(f"{p}_ADMIN_PASSWORD", "")
 
 
+LONE = re.compile(r"[\ud800-\udfff]")
+
+
+def whole_text(text):
+    """Half an emoji (a page script that cut a string at a length limit) cannot be written as UTF-8, so it is left out before anything is stored or sent."""
+    return LONE.sub("", text)
+
+
+# folders of the data folder that are not a project's own, and names Windows keeps for itself
+SHARED_FOLDERS = {"batches", "_backups", "_logs", "_claude_key_home", "_home"}
+DEVICE = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])\s*(\..*)?", re.I)
+
+
+def folder_ok(cid):
+    """Can this id name one folder directly inside the data folder? (No path, no "..", no Windows device name.)"""
+    return (isinstance(cid, str) and cid not in ("", ".", "..") and not re.search(r'[<>:"/\\|?*\x00-\x1f]', cid)
+            and cid == cid.strip().rstrip(".") and not DEVICE.fullmatch(cid))
+
+
+def reserved_id(cid):
+    """True when a project may not be given this id (or be deleted as a folder): not a folder name, or a folder that Atlas itself uses."""
+    return not folder_ok(cid) or cid.lower() in SHARED_FOLDERS
+
+
+def safe_file(name):
+    """The name under which a given file is stored: Latin letters, digits, “. _ -”, the rest becomes “_”. When that would lose letters of another script, or cut a long name,
+    a short mark made from the full name is added, so two different files never overwrite each other. A stored name passes unchanged."""
+    raw = whole_text(Path(str(name or "")).name) or "file"
+    stem, ext = raw.rsplit(".", 1) if "." in raw else (raw, "")
+    clean, ext = re.sub(r"[^A-Za-z0-9._-]", "_", stem), re.sub(r"[^A-Za-z0-9]", "", ext)[:8]       # the ending (.dwg) is never cut off
+    if not raw.isascii() or len(clean) > 70:
+        clean = clean[:61] + "-" + hashlib.blake2b(raw.encode("utf-8"), digest_size=4).hexdigest()
+    if DEVICE.fullmatch(clean) or (not clean.strip(".") and not ext):
+        clean = "file" + clean.strip(".")
+    return clean + ("." + ext if ext else "")
+
+
 def load_json(path: Path, default):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -127,7 +187,7 @@ def load_json(path: Path, default):
 
 def save_json(path: Path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(obj, indent=1, ensure_ascii=False)
+    text = whole_text(json.dumps(obj, indent=1, ensure_ascii=False))
     tmp = path.with_suffix(path.suffix + f".{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     for i in range(6):                                  # OneDrive / antivirus can hold a file for a moment on Windows
@@ -242,6 +302,57 @@ def bare_path(path):
     return re.sub(r"^https?://[^/]+", "", path or "") or "/"
 
 
+# ------------------------------------------------------------------ addresses that act, not only show
+ACTING_ANYWHERE = re.compile(r"log[-_]?out|sign[-_]?out|(?<![a-z])(?:log|sign)[-_]?off(?![a-z])|delete|remove|download|export|stream", re.I)      # also inside a word: /bulkDelete
+ACTING_WORDS = frozenset("logoff signoff destroy purge wipe discard revoke deactivate disable unsubscribe reset refresh cancel archive publish approve reject send pay purchase checkout invite impersonate terminate shutdown restart trigger execute".split())
+
+
+def acts_when_opened(path):
+    """True when the words of an address (path and query) say that asking for it may do something: sign out, delete, export, send, pay... Atlas never asks for such an address by itself."""
+    text = bare_path(str(path or ""))
+    words = re.split(r"[^a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", text).lower())
+    return bool(ACTING_ANYWHERE.search(text) or ACTING_WORDS.intersection(words))
+
+
+# ------------------------------------------------------------------ a redirect must not carry the login away
+PLAIN_HEADERS = ("user-agent", "accept", "accept-language", "accept-encoding", "content-type", "content-length", "origin", "referer", "host", "connection")          # every other header may be a login
+
+
+def same_origin(a, b):
+    """The same scheme, host and port. http to https on the same host and the usual ports counts too: the login goes to the same place, better protected."""
+    def of(url):
+        u = urlparse(url)
+        return u.scheme.lower(), (u.hostname or "").lower(), u.port or (443 if u.scheme.lower() == "https" else 80)
+    x, y = of(a), of(b)
+    return x == y or (x[1] == y[1] and (x[0], x[2], y[0], y[2]) == ("http", 80, "https", 443))
+
+
+class HomeOnly(urllib.request.HTTPRedirectHandler):
+    """A redirect to another origin is not followed when the request carries a cookie, a token or any key (stay=True: never, whatever it carries).
+    The caller then sees the 3xx answer itself, and `left_origin` tells it apart: such a reply says nothing about the address that was asked."""
+    def __init__(self, stay=False):
+        self.stay = stay
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not same_origin(req.full_url, newurl) and (self.stay or any(k.lower() not in PLAIN_HEADERS for k, _ in req.header_items())):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def left_origin(status, headers, url):
+    """True for a redirect that was not followed because it leads to another origin. headers: a mapping with a "location" (any case)."""
+    to = next((v for k, v in (headers or {}).items() if k.lower() == "location"), "")
+    return bool(to) and 300 <= (status or 0) < 400 and not same_origin(url, urljoin(url, to))
+
+
+NOT_TAKEN = "not judged: the address sends the request on to another website, and Atlas does not take the login there"
+
+
+def open_url(req, timeout, context=None, stay=False):
+    """urlopen with the redirect rule above."""
+    return urllib.request.build_opener(HomeOnly(stay), *([urllib.request.HTTPSHandler(context=context)] if context else [])).open(req, timeout=timeout)
+
+
 TOKEN_KEYS = ("access_token", "accessToken", "token", "id_token", "idToken", "jwt", "authToken", "auth_token", "bearer")
 
 
@@ -258,7 +369,8 @@ class Http:
     def __init__(self, base: str, timeout=40):
         self.base, self.timeout = base.rstrip("/"), timeout
         self.jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), HomeOnly())
+        self.moves = 0                             # replies that pointed to another origin, so the login was not taken there
         self.headers = {"Accept": "application/json", "User-Agent": "QA-Atlas/1.0 (read-only)"}
 
     def call(self, method, path, body=None, headers=None):
@@ -272,7 +384,8 @@ class Http:
             own.setdefault("Origin", self.base)
         h = {**own, **(headers or {}), **({"Content-Type": "application/json"} if data else {})}
         req = urllib.request.Request(url, data=data, method=method, headers=h)
-        t0, status, text, ctype, cut = time.time(), 0, "", "", False
+        t0, status, text, ctype, cut, moved = time.time(), 0, "", "", False, False
+        retry_after = ""
         try:
             with self.opener.open(req, timeout=self.timeout) as r:
                 status, ctype = r.status, r.headers.get("Content-Type", "")
@@ -281,13 +394,16 @@ class Http:
         except urllib.error.HTTPError as e:
             raw = e.read(READ_MAX + 1)
             status, text, ctype, cut = e.code, raw[:READ_MAX].decode("utf-8", "replace"), e.headers.get("Content-Type", ""), len(raw) > READ_MAX
+            retry_after = e.headers.get("Retry-After", "")
+            moved = left_origin(e.code, e.headers, e.geturl() or url)
+            self.moves += moved
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             status, text = 0, f"connection error: {e}"
         try:
             parsed = json.loads(text)
         except ValueError:
             parsed = None
-        return {"status": status, "ms": int((time.time() - t0) * 1000), "text": text, "json": parsed, "ctype": ctype, "truncated": cut}
+        return {"status": status, "ms": int((time.time() - t0) * 1000), "text": text, "json": parsed, "ctype": ctype, "truncated": cut, "moved": moved, "retry_after": retry_after}
 
     @staticmethod
     def _body(r, until):
@@ -336,12 +452,13 @@ class Progress:
     def __call__(self, msg):
         if self.job.get("stop"):
             raise JobStopped("Stopped by you")
-        self.job["msg"] = str(msg)
+        self.job["msg"], self.job["beat"] = str(msg), time.time()
 
     def emit(self, event):
         if self.job.get("stop"):
             raise JobStopped("Stopped by you")
         ev = self.job.setdefault("events", [])
+        self.job["beat"] = time.time()
         seq = self.job.get("seq", 0)                                   # the running number of the event; "n" belongs to the event itself (step 3 of 5, item 2 of 29)
         self.job["seq"] = seq + 1
         ev.append({"n": seq, **event, "seq": seq})
@@ -351,7 +468,8 @@ class Progress:
     def shot(self, jpeg_bytes, label=""):
         if self.shot_path:
             self.shot_path.write_bytes(jpeg_bytes)
-        self.job["shot"] = {"label": label, "n": self.job.get("shot", {}).get("n", 0) + 1}
+        self.job["beat"] = time.time()
+        self.job["shot"] = {"label": label, "n": self.job.get("shot", {}).get("n", 0) + 1, "at": time.time(), "item": self.job.get("item", "")}
 
 
 def keep_ids(cases, folder, part):

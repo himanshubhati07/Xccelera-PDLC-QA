@@ -120,10 +120,11 @@ def test_a_careless_site_is_caught_and_a_careful_one_is_not():
                     keys += [c["key"] for c in seccheck.session_after_signout(br, base, "qa@x.test", "pw", EPS, login)[0]]
                 page.context.close()
                 if careful:
-                    assert set(keys) <= {"x_rate", "c_export"}, keys                     # the fake site has no limit and no data download either way
+                    assert keys == [], keys                                              # the missing data download is a note, not a finding
                 else:
-                    assert {"x_secret", "x_internal", "x_map", "x_trace", "x_cors", "x_upload_any", "x_rate", "x_session",
-                            "c_before", "c_noreject", "c_privacy", "c_card", "c_export", "c_delete", "c_ai_label", "c_ai_note"} <= set(keys), keys
+                    assert {"x_secret", "x_internal", "x_map", "x_trace", "x_cors", "x_upload_any", "x_session",
+                            "c_before", "c_noreject", "c_privacy", "c_card", "c_ai_label", "c_ai_note"} <= set(keys), keys
+                    assert not {"c_export", "c_delete"} & set(keys), "not seeing an option proves nothing"
             br.close()
     finally:
         srv.shutdown()
@@ -136,7 +137,8 @@ def test_the_checks_join_the_suite_and_the_map():
     d = {"screens": [{"name": "Home", "path": "/"}]}
     assert suitebuild.builtin_item("x", d, "seccheck")["id"] == "SEC-extra" and suitebuild.builtin_item("x", d, "compliance")["id"] == "COMP-privacy"
     assert "seccheck" in studio.EXEC and "compliance" in studio.EXEC
-    have = testmap.coverage_keys([{"id": "SEC-extra", "type": "seccheck"}, {"id": "COMP-privacy", "type": "compliance"}], {"SEC-extra": "passed"}, [], [], {})
+    looked = {"checked": {"SEC-extra": {"codes": {"x_secret": {"/": "ok"}}}}}          # a whole-site row is "tested" only for what the check looked at
+    have = testmap.coverage_keys([{"id": "SEC-extra", "type": "seccheck"}, {"id": "COMP-privacy", "type": "compliance"}], {"SEC-extra": "passed"}, [], [], {}, looked)
     rows = {r["id"]: r for r in testmap.build({}, have, {})["rows"]}
     assert rows["W.38"]["status"] == "tested" and rows["W.41"]["status"] == "planned"
     row = studio.secext.case_row("x", suitebuild.builtin_item("x", d, "compliance"))

@@ -1,6 +1,7 @@
 """The suite items for the security extras (seccheck.py) and for privacy and compliance (compliance.py): how they run, and how
 they look in the test case list. Installed into the studio like studio_ext."""
 import agents
+import checked
 import compliance
 import revokecheck
 import seccheck
@@ -51,34 +52,57 @@ class Found:
             self.notes.extend(res[2])
 
 
-def _result(f, what_ok):
+def _result(f, what_ok=""):
+    """what_ok = what the parts that ran have shown; without it the proof lines are the summary."""
     cards, proof, notes = f.cards, f.proof, f.notes
+    what_ok = what_ok or "; ".join(proof)
     out = {"status": "passed", "n_ok": len(proof), "transient": False, "cards": cards, "proof_lines": proof,
-           "summary": (f"{len(cards)} finding(s) logged as bugs (the run goes on)" if cards else what_ok) + (". Not checked: " + "; ".join(notes) if notes else "")}
+           "summary": (f"{len(cards)} finding(s) logged as bugs (the run goes on)" if cards else what_ok[:500]) + (". Not checked: " + "; ".join(notes) if notes else "")}
     if not proof and not cards:
         out["status"], out["summary"] = "skipped", "Not checked: " + ("; ".join(notes) or "nothing could be tried")
     return out
 
 
 def _exec_seccheck(cid, item, ctx, progress):
+    with checked.recording() as rec:
+        out, cards = _security(cid, ctx, progress)
+    return {**out, "checked": rec.result(cards)}
+
+
+def _security(cid, ctx, progress):
     s, c, d = S.state(cid), ctx["c"], ctx.get("d") or {}
     base, eps, hdr = c["url"], d.get("endpoints", []), _headers(ctx)
     f = Found()
-    add, cards, notes = f.add, f.cards, f.notes
+    add, cards, notes, signed_out = f.add, f.cards, f.notes, False
     studio_ext.stay_signed_in(cid, ctx, progress, now=True)
-    add(seccheck.check_sources(ctx["page"], base, _paths(d, seccheck.MAX_PAGES), progress))
-    add(seccheck.error_pages(base, eps, hdr))
-    add(seccheck.cors(base, eps, hdr))
+    said = []                                                       # only what a part really showed goes into the summary
+
+    def part(res, words):
+        add(res)
+        if res[1] and not res[0]:
+            said.append(words)
+    part(seccheck.check_sources(ctx["page"], base, _paths(d, seccheck.MAX_PAGES), progress), "no secrets in the page")
+    part(seccheck.error_pages(base, eps, hdr), "errors stay calm")
+    part(seccheck.cors(base, eps, hdr), "other websites are kept out")
     uploads = [sc["path"] for sc in d.get("screens", []) if (sc.get("surfaces") or {}).get("files") and sc.get("path")]
-    add(seccheck.uploads(ctx["page"], base, uploads, bool(uploads) and S._ok_write(cid), progress))
-    add(seccheck.rate_limit(base, eps, hdr, S.ask_permission(cid, "allow_load")))
-    if ctx.get("email") and ctx.get("email") != S.NO_LOGIN:
-        add(seccheck.session_after_signout(ctx["br"], base, ctx["email"], ctx.get("pw"), eps, S.discover.ui_login, progress))
-        studio_ext.stay_signed_in(cid, ctx, progress, now=True)                  # some sites end every login of the account on sign-out
-    else:
+    up = seccheck.uploads(ctx["page"], base, uploads, bool(uploads) and S._ok_write(cid), progress)
+    part(up, "an upload box refused a program file" if any("was refused" in p for p in up[1]) else "the upload boxes list the file types they take")
+    part(seccheck.rate_limit(base, eps, hdr, S.ask_permission(cid, "allow_load")), "quick repeated calls are slowed down")
+    if not ctx.get("email") or ctx.get("email") == S.NO_LOGIN:
+        checked.na("x_session")
         notes.append("the site is tested without a login, so signing out was not tried")
+    elif not S.ask_permission(cid, "allow_signout"):
+        checked.skip("x_session")
+        notes.append("signing out was not tried: it needs your permission for the sign-out check (Settings > Permissions)")
+    else:
+        tried = seccheck.session_after_signout(ctx["br"], base, ctx["email"], ctx.get("pw"), eps, S.discover.ui_login, progress)
+        add(tried)
+        signed_out = bool(tried[1]) and not tried[0]                             # proven only when the old login was refused
+        studio_ext.stay_signed_in(cid, ctx, progress, now=True)                  # some sites end every login of the account on sign-out
     S.audit(cid, "security_extras", f"{len(cards)} finding(s)", "atlas")
-    return _result(f, "no secrets in the page, errors stay calm, other websites are kept out and the login ends on sign-out")
+    if signed_out:
+        said.append("the login ends on sign-out")
+    return _result(f, ", ".join(said)), cards
 
 
 def _ai_answers(cid):
@@ -94,6 +118,12 @@ def _ai_answers(cid):
 
 
 def _exec_compliance(cid, item, ctx, progress):
+    with checked.recording() as rec:
+        out, cards = _privacy(cid, ctx, progress)
+    return {**out, "checked": rec.result(cards)}
+
+
+def _privacy(cid, ctx, progress):
     c, d = ctx["c"], ctx.get("d") or {}
     base, hdr = c["url"], _headers(ctx)
     f = Found()
@@ -110,9 +140,12 @@ def _exec_compliance(cid, item, ctx, progress):
             texts.append(t)
             sources.append((p, t))
         except Exception:                                                          # noqa: BLE001
+            checked.skip(("c_card", "c_aadhaar", "c_pan", "c_ssn"))          # this page's numbers were not read
             continue
     for p in seccheck._endpoint_paths(d.get("endpoints", []), 6):
         code, _, body = seccheck.http(base.rstrip("/") + p, hdr, limit=400_000)
+        if not code or code >= 500:
+            checked.skip(("c_card", "c_aadhaar", "c_pan", "c_ssn"))
         if code and code < 300:
             sources.append((p, body))
     sources += _ai_answers(cid)
@@ -120,12 +153,15 @@ def _exec_compliance(cid, item, ctx, progress):
     if ctx.get("email") and ctx.get("email") != S.NO_LOGIN:
         add(compliance.data_rights(texts))
     else:
+        checked.skip(("c_export", "c_delete"))
         notes.append("the site is tested without a login, so the user's own data controls were not looked for")
     chat = next((e for e in agents.detect(d.get("screens", []), d.get("endpoints", [])) if e.get("kind") == "chat" and e.get("path")), None)
     if chat:
         add(compliance.ai_disclosure(ctx["page"], base, chat["path"], progress))
+    else:
+        checked.na(("c_ai_label", "c_ai_note"))
     S.audit(cid, "compliance_check", f"{len(cards)} finding(s)", "atlas")
-    return _result(f, "cookies, privacy links, personal numbers, own-data controls and the AI label are fine")
+    return _result(f), cards
 
 
 def _exec_revokecheck(cid, item, ctx, progress):
@@ -161,9 +197,10 @@ def _exec_revokecheck(cid, item, ctx, progress):
         return skip("you chose to skip it." if k == 2 else "nobody answered.")
     S.audit(cid, "access_revoked_by_tester", f"“{label}”: {'turned off' if k == 0 else 'a role taken away'}", "tester")
     f = Found()
-    f.add(revokecheck.after(b, ctx["br"], ctx["c"]["url"], mail, pw, "off" if k == 0 else "role", S.discover.ui_login, progress))
+    with checked.recording() as rec:
+        f.add(revokecheck.after(b, ctx["br"], ctx["c"]["url"], mail, pw, "off" if k == 0 else "role", S.discover.ui_login, progress))
     S.say(cid, f"Done with “{label}”. Please give its access back now in the admin screen (turn it on again, or give the role back), so the next runs can use it.", "text")
-    return _result(f, "the access really stopped, also for the login that was already open")
+    return {**_result(f), "checked": rec.result(f.cards)}
 
 
 def case_row(cid, it):
@@ -172,7 +209,7 @@ def case_row(cid, it):
                           "Ask up to 3 data calls as another website (Origin header) with the login",
                           "Read the settings of every upload box; with permission for test records, choose a file called ATLAS-TEST.exe (never submitted)",
                           f"With permission for load checks, call one read-only data call {seccheck.RATE_N} times quickly",
-                          "In a separate window: sign in, keep a copy of the login, sign out, then try the copy"],
+                          "With permission for the sign-out check, in a separate window: sign in, keep a copy of the login, sign out, then try the copy"],
              "compliance": ["Open the site in a fresh private window; look at the cookies before any choice",
                             "Press reject (or only necessary) in the cookie question, reload, look at the cookies again",
                             "Look for working privacy-policy and terms-of-use links on the public pages",
@@ -184,7 +221,7 @@ def case_row(cid, it):
                              "Try the open login again, then sign in again as the same user",
                              "The tester gives the access back"]}[it["type"]]
     return {"id": it["id"], "item": it["id"], "module": "Whole site", "scenario": it["title"],
-            "preconditions": {"seccheck": "Signed in; the upload and too-many-requests parts need the permissions for test records and load checks",
+            "preconditions": {"seccheck": "Signed in; the upload, too-many-requests and sign-out parts need the permissions for test records, load checks and the sign-out check",
                               "compliance": "Signed in (a fresh private window is used for cookies)",
                               "revokecheck": "A test user whose access the tester may take away for a moment; the tester is there to do it"}[it["type"]],
             "steps": steps, "expected": it.get("promise", ""), "priority": "P1", "test_data": "made-up values only; nothing is submitted or saved",

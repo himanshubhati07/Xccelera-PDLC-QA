@@ -78,10 +78,11 @@ def missing(forms, saved_keys, have_ext):
 def records_csv(rec_form):
     import csv
     import io
+    import xlsxkit
     out = io.StringIO()
     cols = list(rec_form["records"][0].keys()) if rec_form["records"] else []
     w = csv.writer(out)
-    w.writerow(cols)
+    w.writerow(xlsxkit.csv_row(cols))
     for r in rec_form["records"]:
-        w.writerow([r[c] for c in cols])
+        w.writerow(xlsxkit.csv_row([r[c] for c in cols]))
     return out.getvalue()

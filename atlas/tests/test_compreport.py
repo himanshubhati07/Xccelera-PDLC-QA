@@ -13,7 +13,8 @@ def ev(ref):
 
 
 def test_each_rule_gets_an_honest_result():
-    res = {"sitecheck": [{"item": "SITE-health", "type": "sitecheck", "status": "passed", "summary": "ok"}],
+    looked = {"codes": {c: {"*": "ok"} for c in ev("A02")["syms"]}}                  # "passed" alone proves nothing: the check says what it looked at
+    res = {"sitecheck": [{"item": "SITE-health", "type": "sitecheck", "status": "passed", "summary": "ok", "checked": looked}],
            "authcheck": [{"item": "AUTH-security", "type": "authcheck", "status": "skipped", "summary": "Skipped: not allowed."}],
            "aisec": [{"item": "AI-security", "type": "aisec", "status": "failed", "summary": "the test itself broke"}]}
     bugs = [{"id": "BUG-007", "key": "page:s_csp", "status": "new"}, {"id": "BUG-003", "key": "page:s_hsts", "status": "verified"}]

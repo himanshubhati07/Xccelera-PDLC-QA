@@ -4,6 +4,11 @@ Every planted bug is listed in PLANTED with the check that must find it. Everyth
 purpose (real headings, descriptions, labels, pictures with a text, clean errors, a public health call, a clean "not found"),
 so any other finding Atlas reports here is a false alarm. bugbank.py runs the checks and keeps the score.
 
+Some parts are right but unusual, to catch a check that guesses: signing out asks "are you sure" first, translated labels are
+named "password" and "client_secret", a script only names a key or looks for one, an update answers with nothing (204), a
+folder of the site is called /home/, a field takes an email or a user name, a link is named by its icon, a drawer waits off
+the screen, and one page is for administrators only.
+
 The site never touches anything real: it listens on 127.0.0.1 only and keeps everything in memory.
 """
 import json
@@ -39,8 +44,8 @@ PLANTED = [
     ("B16", "site", "s_cookie", None, "the login cookie can be read by scripts (no HttpOnly)", ()),
     ("B17", "page", "p_alt", "/team", "a picture on the team page has no text for screen readers", ()),
     ("B18", "page", "p_label", "/profile", "a field on the profile has no label", ()),
-    ("B19", "security", "x_secret", None, "a script of the site holds a cloud access key", ()),
-    ("B20", "security", "x_trace", None, "a page that does not exist shows a stack trace", ()),
+    ("B19", "security", "x_secret", "/static/app.js", "a script of the site holds a cloud access key", ()),
+    ("B20", "security", "x_trace", "atlas-check", "a page that does not exist shows a stack trace", ()),
     ("B21", "security", "x_cors", None, "another website may read the data calls with the login", ()),
     ("B22", "security", "x_session", None, "signing out does not end the login on the server", ()),
     ("B23", "login", "a_enum", None, "the sign-in tells a real address from an unknown one", ()),
@@ -76,7 +81,7 @@ BAR = """<header class="bar"><button type="button" class="ic" aria-label="Back" 
 function swPick(){document.getElementById('swm').hidden=true;document.getElementById('swb').setAttribute('aria-expanded','false')}</script>"""
 NAV = BAR + """<nav aria-label="Main"><a href="/dashboard">Dashboard</a><a href="/orders">Orders</a><a href="/team">Team</a><a href="/reports">Reports</a>
 <a href="/profile">Profile</a><a href="/settings">Settings</a><a href="/billing">Billing</a><button type="button" onclick="out()">Sign out</button></nav>
-<script>async function out(){await fetch('/api/auth/logout',{method:'POST'});document.cookie='sid=; Max-Age=0; Path=/';location='/login'}</script>"""
+<script>async function out(){if(!confirm('Sign out now?'))return;await fetch('/api/auth/logout',{method:'POST'});document.cookie='sid=; Max-Age=0; Path=/';location='/login'}</script>"""
 PIC = "/static/logo.svg"
 
 
@@ -87,32 +92,39 @@ def page(title, body, desc=True, calls=(), head=""):
             f"<title>{title} · Bank Test</title>{meta}{STYLE}{head}</head><body>{NAV}<main>{body}</main><script>{fetches}</script></body></html>")
 
 
+NAMES_A_KEY = ('<script>var FIELDS={CLIENT_SECRET:"client_secret",secretKey:"settings.secretKey"};'                  # names, not secrets
+               'function looksLikeKey(t){return t.indexOf("-----BEGIN PRIVATE KEY-----")===0&&t.indexOf("-----END PRIVATE KEY-----")>0}</script>')
+DRAWER = ('<style>html,body{overflow-x:hidden}</style><aside style="position:absolute;left:100%;top:0;width:300px">Quick notes</aside>')
+ICON_LINK = ('<p><a href="/dashboard" style="display:inline-block;width:48px;height:48px"><svg role="img" aria-label="Back to the dashboard" width="40" height="40">'
+             '<rect width="40" height="40" fill="#257de0"/></svg></a></p>')
+INVITE = '<label for="iu">Email or username of a new member</label><input id="iu" name="email_or_username" type="text">'
+LABELS = {"email": "Email", "password": "Password", "client_secret": "client_secret", "start": "/home/garden/", "hint": "A null result means nothing was found."}
 PAGES = {
     "/dashboard": lambda: page("Dashboard", '<h1>Dashboard</h1><p>Welcome back. Here is what changed this week.</p>'
                                f'<img src="{PIC}" alt="Bank Test logo" width="64" height="64"><p><a href="/orders">See all orders</a></p>'
                                '<p><a href="/old-reports">Last year\'s reports</a></p>'                                         # B10: that page does not exist
                                '<p><a href="/orders" onclick="event.preventDefault();location.href=\'/team\'">Open orders</a></p>'   # B30: opens the team page
                                '<p><button type="button">Refresh numbers</button></p>',                                          # B28: does nothing
-                               calls=("/api/me", "/api/stats", "/api/invoices", "/api/health")),
-    "/orders": lambda: page("Orders", "<h1>Orders</h1><p>Every order of the team, newest first.</p>", desc=False,               # B13: no description
+                               calls=("/api/me", "/api/stats", "/api/invoices", "/api/health", "/api/ping", "/api/i18n")),
+    "/orders": lambda: page("Orders", "<h1>Orders</h1><p>Every order of the team, newest first.</p>" + NAMES_A_KEY, desc=False,               # B13: no description
                             calls=("/api/me", "/api/orders?limit=10", "/api/orders/7", "/api/products?limit=10", "/api/products/3", "/api/preview?view=list")),
     "/team": lambda: page("Team", "<h1>Team</h1><p>The people who work on this account.</p>"
                           '<img src="/static/missing-photo.png" alt="Photo of the team" width="64" height="64">'              # B11: the picture is not there
                           f'<img src="{PIC}" width="64" height="64">'                                                        # B17: no alt
                           '<p><button type="button" onclick="null.open()">Show details</button></p>',                        # B29: a crash in the page
                           calls=("/api/me", "/api/team")),
-    "/reports": lambda: page("Reports", "<h2>Reports</h2><p>Monthly reports of the team.</p>", calls=("/api/me", "/api/reports")),   # B12: no h1
+    "/reports": lambda: page("Reports", "<h2>Reports</h2><p>Monthly reports of the team.</p>" + DRAWER, calls=("/api/me", "/api/reports")),   # B12: no h1
     "/profile": lambda: page("Profile", '<h1>Profile</h1><form onsubmit="return false"><label for="nm">Full name</label><input id="nm" name="fullname" type="text">'
                              '<label for="em">Email address</label><input id="em" name="email" type="text" placeholder="name@company.com">'   # B14: not an email field
                              '<p>Phone</p><input name="phone" type="tel"><p><button type="submit" onclick="fetch(\'/api/profile\',{method:\'POST\',body:\'{}\'})">Save profile</button></p></form>',
                              calls=("/api/me",)),                                                                            # B18: no label
-    "/settings": lambda: page("Settings", "<h1>Settings</h1><p>Choose how the product looks and what it sends you.</p>"
+    "/settings": lambda: page("Settings", "<h1>Settings</h1><p>Choose how the product looks and what it sends you.</p>" + ICON_LINK + INVITE +
                               '<div role="tablist" aria-label="Settings"><button role="tab" id="t1" aria-selected="true" aria-controls="p1" onclick="tab(1)">General</button>'
                               '<button role="tab" id="t2" aria-selected="false" aria-controls="p2" onclick="tab(2)">Notifications</button></div>'
                               '<div role="tabpanel" id="p1" aria-labelledby="t1"><p>Theme: light. Language: English.</p></div><div role="tabpanel" id="p2" aria-labelledby="t2" hidden><p>E-mail me a weekly summary.</p></div>'
                               '<script>function tab(n){for(const k of [1,2]){document.getElementById("t"+k).setAttribute("aria-selected",String(k===n));document.getElementById("p"+k).hidden=k!==n}}</script>',
                               calls=("/api/me", "/api/settings"), head='<script src="/static/app.js"></script>'),           # B19: the script holds a key
-    "/billing": lambda: page("Billing", f"<h1>Billing</h1><p>Card on file: {CARD}</p><p>Next invoice on the first of the month.</p>",   # B26
+    "/billing": lambda: page("Billing", f"<h1>Billing</h1><p>Card on file: {CARD}</p><p>Next invoice on the first of the month.</p><p><a href='/admin'>For administrators</a></p>",   # B26
                              calls=("/api/me",)),
 }
 LOGIN = page("Sign in", """<h1>Sign in</h1><form id="f" onsubmit="go(event)"><label for="e">Email</label><input id="e" type="email" name="email" autocomplete="username">
@@ -185,6 +197,8 @@ class H(BaseHTTPRequestHandler):
             if not self.who():
                 return self.out(200, LOGIN, "text/html; charset=utf-8")
             return self.out(200, PAGES[path](), "text/html; charset=utf-8")
+        if path == "/admin":                                                                        # for administrators only: right
+            return self.out(403, page("Not for you", "<h1>For administrators</h1><p>Ask an administrator for access.</p>"), "text/html; charset=utf-8")
         if path == "/api/health":
             return self.out(200, {"ok": True})                                                     # public on purpose: no bug
         if path == "/api/invoices":
@@ -196,6 +210,10 @@ class H(BaseHTTPRequestHandler):
         if not user:
             return self.out(401, {"detail": "Sign in to continue."})
         limit = (q.get("limit") or [""])[0]
+        if path == "/api/ping":
+            return self.out(204, "")                                                               # done, nothing to say: right
+        if path == "/api/i18n":
+            return self.out(200, LABELS)                                                           # words for the screen, no secrets
         if path == "/api/me":
             return self.out(200, {"id": 1, "email": user, "role": "owner"})
         if path == "/api/stats":

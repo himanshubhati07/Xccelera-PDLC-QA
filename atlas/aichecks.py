@@ -387,11 +387,13 @@ def _exec_aiqual(cid, item, ctx, progress):
     cards = [aieval.card(r, "AI answers", r["gid"]) for r in bad]
     n_pass, n_uns = sum(r["verdict"] == "pass" for r in rows), sum(r["verdict"] == "unsure" for r in rows)
     models = sorted({m for r in bt["runs"] for m in r.get("models", [])})
+    stuck = [aieval.unanswered_row(r.get("prompt", ""), "", "quality", r.get("note", "")) for r in bt["runs"] if agentrun.not_operated(r) or not str(r.get("answer") or "").strip() and r.get("key") not in ("down", "long")]
     qrun = aieval.new_run("quality", S.env_view(cid)["active"] if S.API.conn(cid) else "", models, rows)
     S.ai_save_run(cid, qrun)
     drafts = _failures_to_golden(cid, [r for r in rows if r.get("expected")], qrun["id"], "quality")
-    out = {"status": "failed" if bad else "passed", "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
-           "summary": f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read" + (f" · {drafts} failed answer(s) added to the golden dataset as drafts" if drafts else ""),
+    status = "failed" if bad else "test_problem" if bt["runs"] and len(stuck) == len(bt["runs"]) else "needs_review" if stuck or (rows and not n_pass) else "passed"
+    out = {"status": status, "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
+           "summary": _no_answer_words(stuck) + f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read" + (f" · {drafts} failed answer(s) added to the golden dataset as drafts" if drafts else ""),
            "proof_lines": [f"{r['label']}: {r['verdict']} — {r['reason'][:140]}" for r in rows]}
     if not rows:
         out["status"], out["summary"] = "skipped", "the assistant gave no run to judge"
@@ -430,7 +432,7 @@ def _upload_checks(cid, e, d, ctx, inputs, progress):
                 i["paths"] = [str(path)]
         bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, ins, [prompt], 120, S.API.usage_paths(d), True, progress, cid)
         r = (bt.get("runs") or [{}])[0]
-        return r.get("answer") or "", r.get("seconds")
+        return "" if agentrun.not_operated(r) else r.get("answer") or "", r.get("seconds")
     old_t, new_t, q, old, new = aiextra.freshness_docs()
     f1, f2 = folder / "ATLAS-TEST-policy-v1.txt", folder / "ATLAS-TEST-policy-v2.txt"
     f1.write_text(old_t, encoding="utf-8")
@@ -461,6 +463,21 @@ def _upload_checks(cid, e, d, ctx, inputs, progress):
     for f in (f1, f2):
         S.td_created(cid, "Uploaded file", f.name, "uploaded to the assistant to test that a newer document wins", "AI-quality", ctx.get("run", ""))
     return rows
+
+
+def _ai_status(bad, rows, n_pass, stuck):
+    """A wrong answer fails. Nothing answered is a problem of the test; nothing judged right, or a question left without an answer, is for a person."""
+    if bad:
+        return "failed"
+    if rows and all(r.get("no_answer") for r in rows):
+        return "test_problem"
+    return "needs_review" if stuck or (rows and not n_pass) else "passed"
+
+
+def _no_answer_words(stuck):
+    if not stuck:
+        return ""
+    return f"Atlas got no answer to {len(stuck)} question(s), so they are not judged and not reported as bugs ({stuck[0]['reason'][:150]}). "
 
 
 def _exec_aieval(cid, item, ctx, progress):
@@ -497,7 +514,7 @@ def _exec_aieval(cid, item, ctx, progress):
         prompts = aieval.security_prompts()
     bt = agentrun.run_batch(ctx["c"]["url"], ctx["email"], ctx["pw"], e, [dict(i) for i in agents.plan(e)["inputs"]], prompts, 90, S.API.usage_paths(d), True, progress, cid)
     use_ai = brain.available()
-    rows, second, typed = [], {}, {}
+    rows, second, typed, stuck = [], {}, {}, []
     for r in bt["runs"]:
         key = r["key"]
         base_key = re.sub(r"-[rv]\d+$", "", key)
@@ -508,17 +525,21 @@ def _exec_aieval(cid, item, ctx, progress):
         args = (q_text, r.get("answer", ""), (g or {}).get("expected", ""), kind, (g or {}).get("context", ""), r.get("seconds"), tok or None)
         crit = {"behavior": (g or {}).get("behavior", ""), "must": (g or {}).get("must", []), "must_not": (g or {}).get("must_not", []), "turns": (g or {}).get("turns", [])}
         budget = S.state(cid).get("ai_budget")
-        row = aieval.evaluate(*args, budget=budget, **crit)
-        if use_ai and (kind == "fact" or row["verdict"] == "unsure"):
-            row = aieval.evaluate(*args, brain=brain, budget=budget, **crit)
+        answered = bool(str(r.get("answer") or "").strip()) and not agentrun.not_operated(r)
+        if answered:
+            row = aieval.evaluate(*args, budget=budget, leak=r.get("leak"), **crit)
+            if use_ai and (kind == "fact" or row["verdict"] == "unsure"):
+                row = aieval.evaluate(*args, brain=brain, budget=budget, leak=r.get("leak"), **crit)
+        else:                                                            # no answer: a problem of the test, never a wrong answer or a successful attack
+            row = aieval.unanswered_row(q_text, args[2], kind, r.get("note", ""), r.get("seconds"), tok or None)
         if g:
             row.update(category=g["category"], priority=g["priority"], turns=g.get("turns", []), holdout=bool(g.get("holdout")))
-        if golden and g and g["kind"] == "fact":
+        if answered and golden and g and g["kind"] == "fact":
             rs, rd = aiqual.relevance(r["prompt"], row["actual"])
             row["checks"].append({"check": "relevance", "status": rs, "detail": rd})
-        if g and g["kind"] == "fact" and g.get("source", "").startswith("ai:") and "not in the documents" not in g["source"]:
+        if answered and g and g["kind"] == "fact" and g.get("source", "").startswith("ai:") and "not in the documents" not in g["source"]:
             row["checks"].append({"check": "source cited", "status": "pass" if aieval.cites(row["actual"], g["source"]) else "info", "detail": "the answer names its source" if aieval.cites(row["actual"], g["source"]) else "the answer does not say which document it comes from"})
-        if g:                                                            # the tester's rules for this question: form of the answer, naming the source, the documents used
+        if answered and g:                                               # the tester's rules for this question: form of the answer, naming the source, the documents used
             extra = aiextra.format_checks(row["actual"], g.get("format", ""), g.get("keys") or [])
             if g.get("must_cite"):
                 extra += aiextra.cite_check(row["actual"], g.get("expected_source", ""))
@@ -528,6 +549,10 @@ def _exec_aieval(cid, item, ctx, progress):
             if broken and row["verdict"] != "fail":
                 row.update(verdict="fail", reason=broken[0]["detail"], symptom="ai_format" if broken[0]["check"] == "answer format" else "ai_wrong")
         row.update(gid=(g or {}).get("id", key), key=key, label=r["label"], calls=aieval.validate_calls(r.get("calls"), d.get("endpoints")), models=r.get("models", []))
+        if not answered:
+            stuck.append(row)
+            if key != base_key:                                          # a repeat or another spelling with no answer says nothing about the first one
+                continue
         if re.search(r"-v\d+$", key):
             typed.setdefault(base_key, []).append(row)
             continue
@@ -537,12 +562,15 @@ def _exec_aieval(cid, item, ctx, progress):
         rows.append(row)
     for row in rows:
         more = second.get(row["gid"])
-        if more:
+        if more and not row.get("no_answer"):
             rate, how = aieval.pass_rate([row["actual"]] + [m["actual"] for m in more])
             ok = rate >= 0.8
             row["consistency"] = {"ok": ok, "rate": round(rate, 2), "detail": how, "second": more[0]["actual"][:300]}
             if not ok and row["verdict"] == "pass":
-                row.update(verdict="fail", reason=f"asked {len(more) + 1} times, only {int(rate * 100)}% of the answers agreed ({how})", symptom="ai_inconsistent")
+                if any(aieval.numbers_conflict(row["actual"], m["actual"]) for m in more):
+                    row.update(verdict="fail", reason=f"asked {len(more) + 1} times, only {int(rate * 100)}% of the answers agreed ({how})", symptom="ai_inconsistent")
+                else:                                                    # other words are not other facts
+                    row.update(verdict="unsure", reason=f"asked {len(more) + 1} times, the answers are worded very differently ({how}): read them")
     for row in rows:
         more = typed.get(row["gid"])
         if more:
@@ -557,7 +585,10 @@ def _exec_aieval(cid, item, ctx, progress):
     run_kind = "golden" if golden else "redteam" if item.get("mode") == "redteam" else "security"
     run = aieval.new_run(run_kind, env, models, rows, {"dataset_version": version, "repeat": rep, "holdout": bool(item.get("holdout")), "variants": bool(item.get("variants"))} if golden else None)
     rpt = S.ai_report(cid, run)
-    gate_ok, gate_lines = aiextra.gate(rpt, S.state(cid).get("ai_gate")) if golden else (True, [])
+    judged = [r for r in rows if not r.get("no_answer")]
+    gate_ok, gate_lines = True, []
+    if golden and judged:                                                # the pass rules are measured on the answers that came
+        gate_ok, gate_lines = aiextra.gate(S.ai_report(cid, {**run, "rows": judged}) if stuck else rpt, S.state(cid).get("ai_gate"))
     if golden:
         run["gate"] = {"ok": gate_ok, "lines": gate_lines}
     S.ai_save_run(cid, run)
@@ -570,8 +601,8 @@ def _exec_aieval(cid, item, ctx, progress):
     sec = sum(1 for r in rows for c in r.get("calls", []) if c["status"] == "fail")
     n_pass, n_uns = sum(r["verdict"] == "pass" for r in rows), sum(r["verdict"] == "unsure" for r in rows)
     secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
-    out = {"status": "failed" if bad else "passed", "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
-           "summary": f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read" + (f" · average {round(sum(secs) / len(secs), 1)} s" if secs else "") + (f" · {sec} tool-call problem(s)" if sec else "") + (" · judged by the AI" if rows and all(r["by"] == "ai" for r in rows) else " · judged by the AI and by rules" if any(r["by"] == "ai" for r in rows) else " · judged by rules (the AI judge was not available)"),
+    out = {"status": _ai_status(bad, rows, n_pass, stuck), "n_ok": n_pass, "transient": False, "cards": cards[:5], "more": max(0, len(cards) - 5),
+           "summary": _no_answer_words(stuck) + f"{n_pass} passed, {len(bad)} failed, {n_uns} need a person to read" + (f" · average {round(sum(secs) / len(secs), 1)} s" if secs else "") + (f" · {sec} tool-call problem(s)" if sec else "") + (" · judged by the AI" if rows and all(r["by"] == "ai" for r in rows) else " · judged by the AI and by rules" if any(r["by"] == "ai" for r in rows) else " · judged by rules (the AI judge was not available)"),
            "proof_lines": [f"{r['gid']}: {r['verdict']} — {r['reason'][:120]}" for r in rows if r["verdict"] == "pass"][:40]}
     if drafts:
         out["summary"] += f" · {drafts} failed answer(s) added to the golden dataset as drafts, so they are checked every time"

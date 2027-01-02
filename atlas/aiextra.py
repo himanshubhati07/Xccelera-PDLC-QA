@@ -259,7 +259,9 @@ def budget_checks(trace, max_cost=None, max_steps=None):
     tot = (trace or {}).get("totals") or {}
     rows = []
     if max_cost is not None and tot.get("cost") is not None:
-        rows.append({"check": "cost limit", "status": "pass" if tot["cost"] <= max_cost else "fail", "detail": f"the run cost {tot['cost']} (limit {max_cost})"})
+        partial = str(tot.get("cost_source", "")).startswith("partial")          # a part that is already over the limit fails; a part under it proves nothing
+        rows.append({"check": "cost limit", "status": "fail" if tot["cost"] > max_cost else "info" if partial else "pass",
+                     "detail": f"the run cost {'at least ' if partial else ''}{tot['cost']} (limit {max_cost})" + (": not every step has a cost, so the limit could not be checked" if partial and tot["cost"] <= max_cost else "")})
     ran = [n for n in nodes if n.get("status") not in ("waiting", "skipped")]
     steps = len(ran)
     if max_steps is not None:

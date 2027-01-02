@@ -74,6 +74,9 @@ def test_signs_in_again_and_a_list_choice_is_not_a_field_name(monkeypatch):
         assert studio._exec_flow("x", bad, ctx, progress)["status"] == "failed" and len(logins) == 4           # still signed in: a real failure stays one
         out = {**item, "steps": [{"do": "goto", "value": "/rooms"}, {"do": "click", "target": "Logout"}, {"do": "goto", "value": "/rooms"}, {"do": "expect_no_text", "value": "Log in"}]}
         r = studio._exec_flow("x", out, ctx, progress)
+        assert r["status"] == "skipped" and "Sign-out check" in r["summary"] and len(logins) == 4, "a read-only project signs out only with the permission"
+        ctx["hooks"]["allow_signout"] = True
+        r = studio._exec_flow("x", out, ctx, progress)
         assert r["status"] == "failed" and len(logins) == 5, "a test that signs out itself is judged, and the browser is signed in again for the next one"
     srv.shutdown()
 

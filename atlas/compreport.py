@@ -6,9 +6,12 @@ For each rule it says what Atlas found: a problem (with the bug numbers), passed
 or "a person checks" when Atlas has no test for it. Atlas is not a lawyer or an auditor: this report shows what
 was tested and what was found; a person decides whether the product complies."""
 import io
+import re
 import time
 from collections import Counter
 
+import caseinfo
+import checked
 import store
 import xlsxkit
 
@@ -32,13 +35,15 @@ CONTROLS = [
     # ---------------------------------------------------------------- website security
     ("web", "A01", "Each user sees only their own data and screens",
      "Signs in as each saved user and compares the screens; opens one user's record links as another user; checks that a signed-out session stops working.",
-     {"types": ("rolecheck", "seccheck"), "syms": ("x_session", "w_noauth", "auth_open")}),
+     {"types": ("rolecheck", "seccheck"), "syms": ("x_session", "w_noauth", "auth_open"),
+      "needs": (("rolecheck",), "comparing the screens of the saved users did not run")}),
     ("web", "A02", "Data travels encrypted and cookies are protected",
      "Checks https, the Strict-Transport-Security header, mixed http content, cookie flags, and secrets left in the page or its scripts.",
      {"types": ("sitecheck", "seccheck"), "syms": ("s_https", "s_hsts", "s_mixed", "s_cookie", "x_secret")}),
     ("web", "A03", "Typed text cannot run as code (injection)",
      "Sends unusual and harmful text in forms and API calls and checks that it is refused or shown as plain text, not run.",
-     {"types": ("apiwrite", "flow", "aisec"), "syms": ("w_reflect", "w_crash")}),
+     {"types": ("apiwrite", "typed", "aisec"), "syms": ("w_reflect", "w_crash"),              # "typed": only scenarios that really type hostile text (see build)
+      "needs": (("apiwrite", "typed"), "no test typed harmful text into a form or a data call")}),
     ("web", "A04", "The design limits abuse (too many tries, too many requests)",
      "Tries wrong passwords and wrong codes again and again, and sends many requests quickly, to see if the site slows or blocks them.",
      {"types": ("authcheck", "seccheck"), "syms": ("a_nolimit", "o_nolimit", "x_rate")}),
@@ -149,6 +154,9 @@ STATUS_FILL = {"problem": "FECACA", "passed": "BBF7D0", "not": "FDE68A", "skippe
 
 
 BROKEN_WITHOUT_ANSWERS = ("aisec", "aiqual")   # failed but left no AI answers to look at: the test did not finish
+AI_TYPES = ("golden", "aisec", "aiqual")       # judged answer by answer, per rule
+# the problem codes the whole-site checks record, in plain words
+WHAT = {code: row[0][0].lower() + row[0][1:] for rows in caseinfo.SUBCHECKS.values() for row in rows for code in row[1]}
 FAIL_IS_FINDING = ("rolecheck", "wffault")     # no problem codes of their own: the failed result itself is the finding
 
 
@@ -158,9 +166,9 @@ def _sym(key):
     return parts[1] if len(parts) > 1 else ""
 
 
-def _latest_results(runs, want=None):
+def _latest_results(runs, want=None, types=None):
     """({test type: [latest result of each item of that type]}, runs read) from runs given newest first.
-    With `want` (the suite's item ids) reading stops once each of them has a result."""
+    With `want` (the suite's item ids) reading stops once each of them has a result. `types` ({item id: type}) names the type of results saved without one."""
     seen, out, n = set(), {}, 0
     for r in runs:
         n += 1
@@ -168,7 +176,8 @@ def _latest_results(runs, want=None):
             if x.get("item") in seen:
                 continue
             seen.add(x.get("item"))
-            out.setdefault(x.get("type"), []).append(x)
+            kind = (types or {}).get(x.get("item"), x.get("type"))
+            out.setdefault(kind, []).append(checked.judged({**x, "type": kind}))
         if want and want <= seen:
             break
     return out, n
@@ -201,27 +210,31 @@ def _row_checks(x):
 
 
 def _ai_hits(ai, want, checks=None):
-    """(answers looked at, failed answer ids, run ids).
+    """(answers judged, failed answer ids, run ids, answers no one could judge).
     want = {run kind: (question key prefixes)}: an answer counts as failed when its verdict is fail ('' matches every answer).
     checks = {run kind: (check names)}: only answers that carry one of these checks count, and fail when one of them failed."""
     from aieval import final_verdict
-    asked, failed, runs = 0, [], []
+    asked, failed, runs, unsure = 0, [], [], 0
     for kind, prefixes in (want or {}).items():
         run = ai.get(kind)
         rows = [x for x in (run or {}).get("rows", []) if any(_rid(x).startswith(p) for p in prefixes)]
         if rows:
             runs.append(run.get("id", ""))
-        asked += len(rows)
-        failed += [_rid(x) for x in rows if final_verdict(x) == "fail"]
+        verdicts = [final_verdict(x) for x in rows]
+        asked += sum(v in ("pass", "fail") for v in verdicts)
+        unsure += sum(v not in ("pass", "fail") for v in verdicts)
+        failed += [_rid(x) for x, v in zip(rows, verdicts) if v == "fail"]
     for kind, names in (checks or {}).items():
         run = ai.get(kind)
         rows = [(x, _row_checks(x)) for x in (run or {}).get("rows", [])]
         rows = [(x, c) for x, c in rows if any(n in c for n in names)]
         if rows and run.get("id", "") not in runs:
             runs.append(run.get("id", ""))
-        asked += len(rows)
+        judged = [(x, c) for x, c in rows if any(c.get(n) in ("pass", "fail") for n in names)]
+        asked += len(judged)
+        unsure += len(rows) - len(judged)
         failed += [_rid(x) for x, c in rows if any(c.get(n) == "fail" for n in names)]
-    return asked, list(dict.fromkeys(failed)), runs
+    return asked, list(dict.fromkeys(failed)), runs, unsure
 
 
 def control_status(ev, results, bugs, suite_types, ai):
@@ -230,14 +243,20 @@ def control_status(ev, results, bugs, suite_types, ai):
         return "A person checks", ev["person"], []
     syms = set(ev.get("syms", ()))
     open_bugs = [b for b in bugs if _sym(b.get("key")) in syms and b.get("status") not in DONE_BUG + ("invalid",)]
-    asked, ai_failed, ai_runs = _ai_hits(ai, ev.get("ai"), ev.get("ai_checks"))
+    asked, ai_failed, ai_runs, unsure = _ai_hits(ai, ev.get("ai"), ev.get("ai_checks"))
     types = ev.get("types", ())
     ran = [x for t in types for x in results.get(t, []) if x.get("status") in ("passed", "failed")]
     failed_items = [x for x in ran if x.get("status") == "failed" and x.get("type") in FAIL_IS_FINDING]
+    # what the whole-site checks say they really looked at, per problem code of this rule
+    records = [x.get("checked") for xs in results.values() for x in xs]
+    hollow = [x for t in types for x in results.get(t, []) if x.get("status") == "unproven"]          # ran, but proves nothing either way
+    state = {c: checked.state(records, c) for c in ev.get("syms", ()) if c in WHAT}
+    not_a_bug = {_sym(b.get("key")) for b in bugs if b.get("status") == "invalid"}
+    still_found = [c for c, s in state.items() if s == "found" and c not in not_a_bug and not any(_sym(b.get("key")) == c for b in open_bugs)]
     # an AI check that failed but left no answers to look at did not finish: that is not a finding about the product
     broke = [x for x in ran if x.get("status") == "failed" and x.get("type") in BROKEN_WITHOUT_ANSWERS and not asked]
     ran = [x for x in ran if x not in broke]
-    if open_bugs or ai_failed or failed_items:
+    if open_bugs or ai_failed or failed_items or still_found:
         parts = []
         if open_bugs:
             parts.append(f"{len(open_bugs)} open bug(s): " + ", ".join(b["id"] for b in open_bugs[:8]) + (" …" if len(open_bugs) > 8 else ""))
@@ -245,13 +264,34 @@ def control_status(ev, results, bugs, suite_types, ai):
             parts.append(f"AI run {', '.join(ai_runs)}: {len(ai_failed)} of {asked} answer(s) failed ({', '.join(ai_failed[:6])}{' …' if len(ai_failed) > 6 else ''})")
         for x in failed_items[:3]:
             parts.append(f"{x.get('item')}: {x.get('summary', '')[:160]}")
+        if still_found:
+            parts.append("the last check still found, with no open bug: " + ", ".join(WHAT[c] for c in still_found))
         return "Problem found", "; ".join(parts), [b["id"] for b in open_bugs]
-    if ran or asked:
+    if ran or asked or unsure or hollow:
         what = [f"{x.get('item')} ({x.get('status')})" for x in ran[:4]]
         if asked:
             what.append(f"AI run {', '.join(ai_runs)}: {asked} answer(s) looked at, none failed")
         fixed = [b["id"] for b in bugs if _sym(b.get("key")) in syms and b.get("status") in DONE_BUG]
-        return "Passed", "Tested: " + "; ".join(what) + (f". Fixed earlier: {', '.join(fixed[:6])}" if fixed else ""), []
+        tail = (f". Fixed earlier: {', '.join(fixed[:6])}" if fixed else "")
+        # a test that failed, or an answer nobody could judge, is not a pass even when no bug names this rule
+        unclear = [f"{x.get('item')} failed: see whether it concerns this rule" for x in ran if x.get("status") == "failed" and x.get("type") not in AI_TYPES + checked.TYPES][:3]
+        unclear += [f"{x.get('item')}: {x.get('summary', '')[:160]}" for x in ran if x.get("type") == "rolecheck" and re.search(r"\d+ to check:|first picture saved", x.get("summary", ""))][:2]
+        if unsure:
+            unclear.append(f"{unsure} AI answer(s) could not be judged: a person reads them")
+        # left out: a part a check did not look at, or a test of this rule that did not run
+        left = [WHAT[c] for c, s in state.items() if s in (None, "not")]
+        left += [f"{t} did not run" for t in types if t in suite_types and t not in AI_TYPES and not any(x.get("type") == t for x in ran + hollow)]
+        left += [f"{x.get('item')} is not proven (nothing shows what it checked)" for x in hollow][:3]
+        if ev.get("needs") and not any(x.get("type") in ev["needs"][0] for x in ran + hollow):
+            left.append(ev["needs"][1])
+        left += [f"{x.get('item')} did not finish" for x in ran if x.get("status") == "failed" and x.get("type") in checked.TYPES][:3]
+        if unclear:
+            return "A person checks", "; ".join(unclear) + (". Also not checked: " + ", ".join(left[:8]) if left else "") + ". Tested: " + "; ".join(what) + tail, []
+        if left:
+            return "Skipped", "Not fully checked: " + ", ".join(left[:8]) + (" …" if len(left) > 8 else "") + ". Run these tests again." + (" Tested: " + "; ".join(what) if what else "") + tail, []
+        if state and set(state.values()) == {"na"} and not asked:
+            return "Skipped", "The checks found nothing of this kind on the site, so there was nothing to test.", []
+        return "Passed", "Tested: " + "; ".join(what) + tail, []
     if broke:
         return "Skipped", f"The test did not finish ({broke[0].get('item')}: {broke[0].get('summary', '')[:160]}). Run it again.", []
     if ev.get("hint") and any(k in ai for k in (ev.get("ai_checks") or {})):
@@ -268,9 +308,10 @@ def build(cid, studio):
     """The report as a dict: {project, at, note, groups: [{key, name, rows: [...], counts}], totals}."""
     cdir = studio.API.cdir(cid)
     suite = studio.state(cid).get("suite", [])
-    results, n_runs = _latest_results(store.runs_newest(cdir), {i.get("id") for i in suite})
+    typed = {i.get("id") for i in suite if i.get("type") == "flow" and any(st.get("do") == "fill" and "<" in str(st.get("value") or "") for st in i.get("steps") or [])}
+    results, n_runs = _latest_results(store.runs_newest(cdir), {i.get("id") for i in suite}, {i.get("id"): "typed" if i.get("id") in typed else i.get("type") for i in suite})
     bugs = store.bugs(cdir) or []
-    suite_types = {i.get("type") for i in suite}
+    suite_types = {i.get("type") for i in suite} | ({"typed"} if typed else set())
     ai = _latest_ai(studio.ai_runs(cid), lambda rid: studio.ai_run_get(cid, rid))
     groups, totals = [], Counter()
     for gk, gname in GROUPS:
@@ -301,5 +342,6 @@ def xlsx(name, rep):
     data = [[g["name"], r["ref"], r["rule"], r["how"], r["status"], r["detail"], ", ".join(r["bugs"])] for g in rep["groups"] for r in g["rows"]]
     xlsxkit.table_sheet(wb.create_sheet("Rules"), header, data, [30, 14, 40, 60, 16, 70, 18], STATUS_FILL, (4,), first_word=True, blank_none=True)
     out = io.BytesIO()
+    xlsxkit.no_formulas(wb)
     wb.save(out)
     return out.getvalue()

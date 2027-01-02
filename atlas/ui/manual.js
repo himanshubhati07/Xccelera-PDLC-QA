@@ -6,7 +6,7 @@ const MCOL = {pass: "passed", fail: "failed", blocked: "blocked", na: "skipped"}
 const ACOL = {draft: "kind", in_review: "flaky", approved: "passed", rejected: "failed"};
 let MSTATE = {tab: "cases", filter: {q: "", module: "", approval: "", result: "", priority: "", review: false}, api: false, open: null, data: null};
 const who = () => (localStorage.getItem("atlas_name") || "").trim();
-const mpost = (what, body) => api("/api/studio/manual/" + what, {id: PID, by: who(), ...body});
+const mpost = (what, body) => scr("/api/studio/manual/" + what, {id: PID, by: who(), ...body});
 
 /* ---------- screenshot annotation: pen, rectangle, arrow, text. Returns a PNG data URL, or null when cancelled. ---------- */
 function annotate(first) {
@@ -38,13 +38,14 @@ function annotate(first) {
     const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
     cv.onmousedown = e => { const p = pos(e); if (tool === "text") { const x = prompt("Text to write on the screenshot:"); if (x) { shapes.push({t: "text", a: p, x}); draw(); } return; } cur = tool === "pen" ? {t: "pen", p: [p]} : {t: tool, a: p, b: p}; };
     cv.onmousemove = e => { if (!cur) return; const p = pos(e); if (cur.t === "pen") cur.p.push(p); else cur.b = p; draw(); };
-    window.addEventListener("mouseup", () => { if (cur) { shapes.push(cur); cur = null; draw(); } });
+    const up = () => { if (cur) { shapes.push(cur); cur = null; draw(); } };
+    window.addEventListener("mouseup", up);
     bg.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { tool = b.dataset.tool; bg.querySelectorAll("[data-tool]").forEach(x => x.classList.toggle("pri", x === b)); });
     bg.querySelector("#anu").onclick = () => { shapes.pop(); draw(); };
     bg.querySelector("#anf").onchange = e => { const f = e.target.files[0]; if (f) { const r = new FileReader(); r.onload = () => load(r.result); r.readAsDataURL(f); } };
     const paste = e => { const it = [...(e.clipboardData || {}).items || []].find(x => x.type.startsWith("image/")); if (it) { const r = new FileReader(); r.onload = () => load(r.result); r.readAsDataURL(it.getAsFile()); } };
     document.addEventListener("paste", paste);
-    const done = v => { document.removeEventListener("paste", paste); bg.remove(); resolve(v); };
+    const done = v => { document.removeEventListener("paste", paste); window.removeEventListener("mouseup", up); bg.remove(); resolve(v); };
     bg.querySelector("#anx").onclick = () => done(null);
     bg.querySelector("#ano").onclick = () => done(img ? cv.toDataURL("image/png") : null);
     if (first) load(first); else draw();
@@ -73,7 +74,7 @@ async function bugModal(c, note, shot) {
     q("#bx").onclick = () => { bg.remove(); resolve(null); };
     q("#bok").onclick = async () => {
       if (!q("#bt").value.trim()) { toast("Give the bug a title"); return; }
-      try { const b = await api("/api/studio/bug/new", {id: PID, by: who(), case: c ? c.id : "", module: c ? c.module : "", title: q("#bt").value, steps: q("#bs").value, expected: q("#be").value, actual: q("#ba").value || q("#bn").value, severity: q("#bv").value, shot_b64: shot || ""});
+      try { const b = await scr("/api/studio/bug/new", {id: PID, by: who(), case: c ? c.id : "", module: c ? c.module : "", title: q("#bt").value, steps: q("#bs").value, expected: q("#be").value, actual: q("#ba").value || q("#bn").value, severity: q("#bv").value, shot_b64: shot || ""});
         bg.remove(); toast(b.id + " created"); resolve(b); } catch (e) { toast(e.message); }
     };
     if (note) q("#bd").click();
@@ -85,7 +86,8 @@ async function manual() {
   const m = $("#main");
   if (PID === HOME) { m.innerHTML = `<div class="page"><h2>Manual testing</h2><p style="color:var(--mut)">Choose a project in the left menu first.</p></div>`; return; }
   m.innerHTML = `<div class="page"><span style="color:var(--mut)">Loading…</span></div>`;
-  const d = MSTATE.data = await api(`/api/studio/manual?id=${encodeURIComponent(PID)}&api=${MSTATE.api ? 1 : 0}`);
+  if (MSTATE.pid !== PID) Object.assign(MSTATE, {pid: PID, open: null, filter: {q: "", module: "", approval: "", result: "", priority: "", review: false}});      // one project's choices mean nothing in another
+  const d = MSTATE.data = await scr(`/api/studio/manual?id=${encodeURIComponent(PID)}&api=${MSTATE.api ? 1 : 0}`);
   const s = d.summary;
   const tab = MSTATE.tab;
   m.innerHTML = `<div class="page"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">Manual testing</h2><span style="color:var(--mut)">${esc((PROJ.find(p => p.id === PID) || {}).name || "")}</span><span style="flex:1"></span>
@@ -126,7 +128,7 @@ function manualCases() {
       const open = MSTATE.open === c.id, last = c.manual;
       return `<div class="card" style="margin-top:6px;padding:8px 12px"><div data-mopen="${esc(c.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;cursor:pointer"><code style="color:var(--acc)">${esc(c.id)}</code><b style="flex:1;min-width:220px">${esc(c.scenario)}</b>
         <span class="chip kind">${esc(c.module)}</span><span class="chip kind">${esc(c.priority)}</span><span class="chip ${ACOL[c.approval]}">${MAPP[c.approval]}</span>${c.edited ? '<span class="chip flaky" title="A person changed the wording">edited</span>' : ""}
-        ${c.auto ? `<span class="chip ${esc(c.auto.status)}" title="Latest automatic run">auto: ${esc(c.auto.status)}</span>` : ""}
+        ${c.auto ? `<span class="chip ${esc(c.auto.status)}" title="Latest automatic run. ${esc(c.auto.summary || "")}">auto: ${esc(stText(c.auto.status))}</span>` : ""}
         ${last ? `<span class="chip ${MCOL[last.status]}" title="${esc(last.comment)}">by hand: ${MRES[last.status]}</span>` : '<span class="chip skipped">not run by hand</span>'}</div>
         ${open ? caseBody(c) : ""}</div>`;
     }).join("") + (rs.length > 200 ? `<div style="color:var(--mut);margin-top:6px">Showing the first 200 of ${rs.length}. Use the filters.</div>` : "") : '<div style="color:var(--mut);padding:12px">No test cases match.</div>';
@@ -134,6 +136,7 @@ function manualCases() {
   const caseBody = c => `<div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:14px">
     <div><b>Steps</b><ol style="margin:4px 0 8px;padding-left:20px">${(c.steps || []).map(x => `<li style="margin:3px 0"><label><input type="checkbox"> ${esc(x)}</label></li>`).join("")}</ol>
       ${c.preconditions ? `<div><b>Before you start:</b> ${esc(c.preconditions)}</div>` : ""}${c.test_data ? `<div><b>Test data:</b> ${esc(c.test_data)}</div>` : ""}<div style="margin-top:4px"><b>Expected result:</b> ${esc(c.expected || "(not written)")}</div>
+      ${c.auto ? `<div style="margin-top:6px"><b>Latest automatic run:</b> ${esc(stText(c.auto.status))}. ${esc(c.auto.summary || "")}</div>` : ""}
       ${c.priority_why ? `<div style="margin-top:6px;color:var(--mut)"><b>Why ${esc(c.priority)}:</b> ${esc(c.priority_why.replace(/^P\d[^:]*:\s*/, ""))}</div>` : ""}
       ${(c.req || []).length ? `<div style="color:var(--mut)"><b>Tests:</b> ${esc(c.req.join(", "))}${c.req_auto ? " (linked by Atlas from what it understood about the site)" : ""}</div>` : ""}</div>
     <div><b>Your result</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${Object.entries(MRES).map(([k, v]) => `<button class="btn ${k === "pass" ? "" : ""}" data-mres="${k}" data-c="${esc(c.id)}">${v}</button>`).join("")}</div>
@@ -210,7 +213,7 @@ function manualExplore() {
   $("#est").onclick = async () => { try { await mpost("session_start", {charter: $("#ech").value}); reloadSessions(); } catch (e) { toast(e.message); } };
   drawSessions();
 }
-async function reloadSessions() { MSTATE.data = await api(`/api/studio/manual?id=${encodeURIComponent(PID)}&api=${MSTATE.api ? 1 : 0}`); drawSessions(); }
+async function reloadSessions() { MSTATE.data = await scr(`/api/studio/manual?id=${encodeURIComponent(PID)}&api=${MSTATE.api ? 1 : 0}`); drawSessions(); }
 function drawSessions() {
   const box = $("#eses");
   if (!box) return;
@@ -225,7 +228,7 @@ function drawSessions() {
     if (t.dataset.esh) { const r2 = await annotate(null); if (r2) { shots[t.dataset.esh] = r2; t.textContent = "📷 ✓"; } return; }
     if (t.dataset.ead) { const s = t.dataset.ead, txt = box.querySelector(`[data-et="${s}"]`).value; if (!txt.trim()) return; try { await mpost("session_note", {session: s, kind: box.querySelector(`[data-ek="${s}"]`).value, text: txt, shot_b64: shots[s] || ""}); delete shots[s]; reloadSessions(); } catch (x) { toast(x.message); } return; }
     if (t.dataset.een) { await mpost("session_end", {session: t.dataset.een}); reloadSessions(); return; }
-    if (t.dataset.esum) { const s = t.dataset.esum, out = $("#esum-" + s); out.innerHTML = "writing…"; const r2 = await api(`/api/studio/manual/session_summary?id=${encodeURIComponent(PID)}&session=${s}`);
+    if (t.dataset.esum) { const s = t.dataset.esum, out = $("#esum-" + s); out.innerHTML = "writing…"; const r2 = await scr(`/api/studio/manual/session_summary?id=${encodeURIComponent(PID)}&session=${s}`);
       out.innerHTML = `<p>${esc(r2.summary)} <small style="color:var(--mut)">(${r2.by === "ai" ? "written by the AI from your notes" : "from your notes as they are"})</small></p>${r2.bugs.map((b, i) => `<div class="card" style="margin-top:4px"><b>Bug:</b> ${esc(b.title)} <span class="chip kind">${esc(b.severity)}</span><br><small>${esc(b.actual)}</small> <button class="btn" data-esb="${i}">Create this bug</button></div>`).join("")}${r2.cases.map((b, i) => `<div class="card" style="margin-top:4px"><b>Test case:</b> ${esc(b.scenario)} <button class="btn" data-esc="${i}">Add this test case</button></div>`).join("")}`;
       out.onclick = async ev => { const x = ev.target; if (x.dataset.esb !== undefined) { const b = r2.bugs[+x.dataset.esb]; const made = await bugModal({id: "", module: "Exploratory", steps: b.steps, expected: b.expected}, b.actual, null); if (made) x.textContent = made.id + " created"; } if (x.dataset.esc !== undefined) { await newCase({...r2.cases[+x.dataset.esc], module: "Exploratory"}); } };
       return; }
@@ -236,16 +239,17 @@ function drawSessions() {
 async function manualRtm() {
   const box = $("#mbody");
   box.innerHTML = '<span style="color:var(--mut)">Building the matrix…</span>';
-  const r = await api(`/api/studio/rtm?id=${encodeURIComponent(PID)}`);
+  const r = await scr(`/api/studio/rtm?id=${encodeURIComponent(PID)}`);
+  if (!box.isConnected) return;
   const col = {covered_pass: "passed", covered_fail: "failed", covered_not_run: "flaky", untested: "skipped"};
-  const lab = {covered_pass: "Covered, passing", covered_fail: "Covered, failing", covered_not_run: "Covered, not run yet", untested: "NOT TESTED"};
+  const lab = {covered_pass: "Covered, passing", covered_fail: "Covered, failing", covered_not_run: "Covered, no pass or fail yet", untested: "NOT TESTED"};
   box.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">${[["Requirements", r.summary.total, ""], ["Covered", r.summary.covered, "#15803d"], ["Passing", r.summary.pass, "#15803d"], ["Failing", r.summary.fail, "#dc2626"], ["Not tested", r.summary.untested, "#b45309"]].map(x => `<div class="qtile"><small>${x[0]}</small><b style="color:${x[2] || "inherit"}">${x[1]}</b></div>`).join("")}
     <span style="flex:1"></span><a class="btn" style="text-decoration:none;align-self:center" href="/api/studio/rtm.csv?id=${encodeURIComponent(PID)}">⬇ Matrix (CSV)</a></div>
     <div style="color:var(--mut);margin-bottom:8px">Requirements come from the documents (run “Documents versus the application” in the chat to read them) and from the ones you add here. Links between a requirement and test cases are found by wording; you can add or remove links by hand.</div>
     <div style="display:flex;gap:6px;margin-bottom:8px"><input id="rqt" placeholder="Add a requirement, e.g. A user can export the list as PDF" style="flex:1"><button class="btn pri" id="rqa">Add</button></div>
     <table style="width:100%;border-collapse:collapse"><tr><th align=left>Requirement</th><th align=left>Source</th><th align=left>Test cases</th><th align=left>Result</th><th align=left>Bugs</th></tr>
     ${r.rows.map(x => `<tr style="border-top:1px solid var(--line);vertical-align:top"><td style="padding:6px"><code style="color:var(--acc)">${esc(x.id)}</code> ${esc(x.text)}</td><td style="color:var(--mut)">${esc(x.source)}</td>
-      <td>${x.cases.map(c => `<div><code>${esc(c.id)}</code> ${esc(c.title)} <span class="chip ${esc(c.status === "none" ? "skipped" : MCOL[c.status.replace("manual ", "")] || c.status)}">${esc(c.status)}</span> ${c.linked ? `<a href="#" data-rul="${esc(x.id)}|${esc(c.id)}" title="Remove this link">✕</a>` : ""}</div>`).join("") || '<span style="color:#b45309">no test case</span>'}
+      <td>${x.cases.map(c => `<div><code>${esc(c.id)}</code> ${esc(c.title)} <span class="chip ${esc(c.status === "none" ? "skipped" : MCOL[c.status.replace("manual ", "")] || c.status)}">${esc(stText(c.status))}</span> ${c.linked ? `<a href="#" data-rul="${esc(x.id)}|${esc(c.id)}" title="Remove this link">✕</a>` : ""}</div>`).join("") || '<span style="color:#b45309">no test case</span>'}
         <a href="#" data-rl="${esc(x.id)}" style="font-size:var(--fs-xs)">＋ link a case</a></td><td><span class="chip ${col[x.state]}">${lab[x.state]}</span></td><td>${x.bugs.map(b => `<code>${esc(b.id)}</code> <span class="chip st-${esc(b.status)}">${esc(b.status)}</span>`).join("<br>")}</td></tr>`).join("")}</table>`;
   $("#rqa").onclick = async () => { const t = $("#rqt").value; if (!t.trim()) return; try { await mpost("req_add", {text: t}); manualRtm(); } catch (e) { toast(e.message); } };
   box.onclick = async e => {

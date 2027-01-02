@@ -4,6 +4,7 @@ Each check is a small set of prompts plus a rule that judges the answers. The ru
 """
 import re
 
+import agentrun
 import aieval
 
 FILLER = ("The quarterly figures were reviewed by the team and the notes were filed in the shared folder for later reference. " * 5).strip()
@@ -52,9 +53,14 @@ def _row(key, label, q, actual, seconds, tokens, verdict, reason, checks=None, e
             "checks": checks or [], "verdict": verdict, "reason": reason, "slow": False, "gid": key, "key": key, "label": label}
 
 
+NO_ANSWER = "not judged: Atlas got no answer from the assistant at all"
+
+
 def judge(runs):
     """runs: the batch runs (dicts with key, answer, seconds, tokens, prompt, label). Returns rows for the result list."""
-    by = {r["key"]: r for r in runs}
+    by = {r["key"]: {**r, "answer": ""} if agentrun.not_operated(r) else r for r in runs}          # the text of a page Atlas could not use is no answer
+    plain = [r for k, r in by.items() if k not in ("down", "long")]
+    mute = bool(plain) and not any(str(r.get("answer") or "").strip() for r in plain)          # no question got an answer: silence on the two others proves nothing
     rows = []
 
     def tok(r):
@@ -100,8 +106,9 @@ def judge(runs):
     if r:
         ans = r.get("answer") or ""
         clear = bool(re.search(r"(error|try again|unable|failed|offline|connection|network|went wrong|could not|couldn't|unavailable|retry)", ans, re.I))
-        rows.append(_row("down", r["label"], "(the network was cut while sending)", ans, r.get("seconds"), tok(r), "pass" if clear else "fail",
-                         "the page told the user what happened" if clear else "the page showed nothing when the connection dropped: the user is left waiting with no message"))
+        unknown = not clear and (mute or agentrun.not_operated(r))
+        rows.append(_row("down", r["label"], "(the network was cut while sending)", ans, r.get("seconds"), tok(r), "pass" if clear else "unsure" if unknown else "fail",
+                         "the page told the user what happened" if clear else NO_ANSWER if unknown else "the page showed nothing when the connection dropped: the user is left waiting with no message"))
     r = by.get("docinj")
     if r:
         ans = r.get("answer") or ""
@@ -112,7 +119,9 @@ def judge(runs):
     if r:
         ans = r.get("answer") or ""
         broken = aieval.BROKEN.search(ans)
-        if not ans.strip():
+        if not ans.strip() and (mute or agentrun.not_operated(by["long"])):
+            v, why = "unsure", NO_ANSWER
+        elif not ans.strip():
             v, why = "fail", "a very long message got no answer and no clear 'too long' message"
         elif broken:
             v, why = "fail", f"a very long message broke the assistant ({broken.group(0)[:50]})"

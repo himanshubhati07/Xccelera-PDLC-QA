@@ -81,7 +81,12 @@ def mark_ran(folder, when=None, name="schedule"):
 def loop(project_ids, folder_of, run, stop=lambda: False, every=30, name="schedule"):
     """Forever: start every run that is due. `run(cid)` returns (started, why)."""
     while not stop():
-        for cid in project_ids():
+        try:
+            ids = list(project_ids())
+        except Exception as exc:                                          # noqa: BLE001  a list that cannot be read now is read again next time
+            __import__("core").log_problem("schedule.loop", "reading the project list", exc)
+            ids = []
+        for cid in ids:
             try:
                 f = folder_of(cid)
                 sch = read(f, name)

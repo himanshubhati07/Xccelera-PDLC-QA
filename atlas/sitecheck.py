@@ -4,12 +4,14 @@ Read-only and general: it works on any site. Pages are opened and looked at; lin
 Nothing is submitted. A link that could change state (log out, delete, pay, ...) is never fetched. Findings come back as cards in the
 same shape as the page-quality cards, so bugs, reports and developer copy work unchanged.
 """
+import contextlib
 import re
 import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import checked
 from core import go, pages_to_open, redact, snap
 import driver
 
@@ -57,23 +59,32 @@ CAUSES = {
 LOOK_JS = """() => {
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const origin = location.origin;
-  const links = [...document.querySelectorAll('a[href]')].map(a => ({href: a.href, text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 40)}))
+  const links = [...document.querySelectorAll('a[href]')].map(a => ({href: a.href, text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 40).replace(/[\\uD800-\\uDBFF]$/, '')}))
     .filter(l => /^https?:/.test(l.href));
-  const broken = [...document.images].filter(vis).filter(i => i.complete && i.naturalWidth === 0 && (i.currentSrc || i.src)).map(i => (i.currentSrc || i.src).split('/').pop().slice(0, 50));
-  const h1 = document.querySelectorAll('h1').length;
+  const broken = [...document.images].filter(vis).filter(i => i.complete && i.naturalWidth === 0 && (i.currentSrc || i.src)).map(i => (i.currentSrc || i.src).split('/').pop().slice(0, 50).replace(/[\\uD800-\\uDBFF]$/, ''));
+  const heads = [...document.querySelectorAll('h1')];
+  const h1 = heads.length, h1Shown = heads.filter(vis).length;          // a second heading kept for another screen size is not shown
   const desc = (document.querySelector('meta[name=description]') || {}).content || '';
   const view = !!document.querySelector('meta[name=viewport]');
   const mails = [...document.querySelectorAll('input')].filter(vis).filter(i => !['hidden', 'password', 'checkbox', 'radio', 'submit', 'button', 'file', 'number'].includes(i.type))
-    .filter(i => i.type !== 'email' && /e-?mail/i.test([i.name, i.id, i.placeholder, i.autocomplete, i.getAttribute('aria-label')].join(' '))).map(i => i.name || i.id || i.placeholder || 'email');
+    .filter(i => i.type !== 'email' && /e-?mail/i.test([i.name, i.id, i.placeholder, i.autocomplete, i.getAttribute('aria-label')].join(' ')))
+    // "Email or username", "email or phone": such a field must take other things than an address
+    .filter(i => !/user[\\s_-]*(name|id)|benutzername|usuario|utilisateur|phone|mobile|\\b(or|oder|ou)\\b|[_-]or[_-]/i.test([i.name, i.id, i.placeholder, i.getAttribute('aria-label'), ...[...(i.labels || [])].map(l => l.innerText)].join(' ')))
+    .map(i => i.name || i.id || i.placeholder || 'email');
   const navLinks = [...document.querySelectorAll('nav a[href], header a[href]')];
   const navShown = navLinks.filter(vis).length;
-  return {origin, links, broken, h1, desc, view, mails, navTotal: navLinks.length, navShown};
+  return {origin, links, broken, h1, h1Shown, desc, view, mails, navTotal: navLinks.length, navShown};
 }"""
 
+# "named": a control that says it opens the menu (by its attributes or its words; a fold-out <summary> in the header). "other": a control in the header that might.
 MENU_JS = """() => {
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const btns = [...document.querySelectorAll('button,[role=button]')].filter(vis).filter(b => /menu|nav|hamburger|toggle|open/i.test([b.getAttribute('aria-label'), b.getAttribute('aria-controls'), b.title, b.className, b.id].join(' ')));
-  return btns.length;
+  const word = /menu|men\u00fc|men\u00fa|\u2630|\u2261|\u043c\u0435\u043d\u044e|\u30e1\u30cb\u30e5\u30fc|\u83dc\u5355|\u9078\u55ae|\uba54\ub274/i;
+  const all = [...document.querySelectorAll('button,[role=button],summary,label[for],a[href="#"],[onclick]')].filter(vis);
+  const inHead = e => !!e.closest('header,nav,[role=banner]');
+  const named = all.filter(b => /menu|nav|hamburger|toggle|open/i.test([b.getAttribute('aria-label'), b.getAttribute('aria-controls'), b.title, b.getAttribute('class'), b.id].join(' '))
+    || word.test(b.innerText || '') || (b.tagName === 'SUMMARY' && inHead(b)));
+  return {named: named.length, other: all.filter(inHead).length};
 }"""
 
 
@@ -89,6 +100,9 @@ def _card(key, path, detail, name="", table=None, feature="site health", steps=N
                       "Steps: " + "  ".join(f"{i + 1}. {s}" for i, s in enumerate(steps)), f"Expected: {exp}"])
     return {"key": key, "class": klass, "tester": en + " " + detail, "causes": causes, "owner": owner, "severity": sev, "where": where,
             "developer": {"http": None, "ms": None, "path": path, "detail": detail, "response": "", "method": "OPEN", "body": ""}, "copy": copy, "steps": steps, "expected": exp, "actual": detail}
+
+
+PAGE_CODES = ("s_link", "s_ext", "s_img", "s_h1", "s_h1x", "s_meta", "s_view", "s_mail")          # what one opened page is checked for
 
 
 def safe_link(href, text=""):
@@ -127,6 +141,12 @@ def fetch_status(href, timeout=8):
     return code
 
 
+def _short_text(text):
+    """Too short for a page description. A Chinese, Japanese or Korean sign says about as much as two letters."""
+    t = str(text or "").strip()
+    return len(t) + len(re.findall(r"[\u3040-\u9fff\uac00-\ud7af]", t)) < 20
+
+
 def check_page(page, base, path, name, seen_int, seen_ext, first):
     cards, count = [], 0
     page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
@@ -136,16 +156,16 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
         raise RuntimeError(f"could not open {path}: {redact(str(exc).splitlines()[0], 120)}")
     page.wait_for_timeout(700)
     look = page.evaluate(LOOK_JS)
-    if look["broken"] or look["h1"] != 1 or len(look["desc"].strip()) < 20 or not look["view"] or look["mails"]:       # a page that draws itself late is not a page without a heading
+    if look["broken"] or look["h1"] != 1 or _short_text(look["desc"]) or not look["view"] or look["mails"]:       # a page that draws itself late is not a page without a heading
         page.wait_for_timeout(LATE_MS)
         look = page.evaluate(LOOK_JS)
     if look["broken"]:
         cards.append(_card("s_img", path, f"{len(look['broken'])} picture(s) did not load, for example {look['broken'][0]}", name))
     if look["h1"] == 0:
         cards.append(_card("s_h1", path, "no h1 on the page", name))
-    elif look["h1"] > 1:
-        cards.append(_card("s_h1x", path, f"{look['h1']} h1 tags on the page", name))
-    if len(look["desc"].strip()) < 20:
+    elif look["h1Shown"] > 1:
+        cards.append(_card("s_h1x", path, f"{look['h1Shown']} h1 tags on the page", name))
+    if _short_text(look["desc"]):
         cards.append(_card("s_meta", path, "the description is missing or very short", name))
     if not look["view"]:
         cards.append(_card("s_view", path, "no viewport meta tag", name))
@@ -158,24 +178,37 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
             continue
         same = urllib.parse.urlparse(href).netloc == urllib.parse.urlparse(origin).netloc
         seen, cap = (seen_int, MAX_INTERNAL) if same else (seen_ext, MAX_EXTERNAL)
+        ident = (urllib.parse.urlparse(href).path or "/") if same else urllib.parse.urlparse(href).netloc          # as the finding names it
+        if href not in seen and len(seen) >= cap:                  # left out: nothing is known about this link
+            checked.link(ident, False)
+        if checked.link_missed(ident):
+            checked.skip("s_link" if same else "s_ext", path)
         if href in seen or len(seen) >= cap:
             continue
         seen[href] = path
         count += 1
         if same:
-            code = 0
+            code, wait = 0, ""
             for attempt in range(2):                                   # a moment's hiccup is not a broken link: a failure is tried once more before it is reported
                 try:
-                    code = page.context.request.get(href, timeout=15000, max_redirects=5).status
+                    reply = page.context.request.get(href, timeout=15000, max_redirects=5)
+                    code, wait = reply.status, reply.headers.get("retry-after", "")
                 except Exception:                                      # noqa: BLE001
-                    code = 0
+                    code, wait = 0, ""
                 if 0 < code < 500 or attempt:
                     break
                 page.wait_for_timeout(2000)
-            if code >= 400 or code == 0:
+            checked.link(ident, 0 < code < 400)
+            if code in (401, 403, 429) or (code == 503 and wait):          # it needs a login or another role, or the site says "not so fast": the page may well exist
+                checked.link(ident, False)
+                checked.skip("s_link", path)
+            elif code >= 400 or code == 0:
                 cards.append(_card("s_link", path, f"the link \"{l['text'] or href.split('/')[-1]}\" ({urllib.parse.urlparse(href).path or '/'}) answers {code or 'nothing'}", name))
         else:
             code = fetch_status(href)
+            checked.link(ident, 0 < code < 400)
+            if code in REFUSES_ROBOTS:                             # refused to a program: whether it opens for a person was not seen
+                checked.skip("s_ext", path)
             if code == 0 or (code >= 400 and code not in REFUSES_ROBOTS):
                 cards.append(_card("s_ext", path, f"the link to {urllib.parse.urlparse(href).netloc} answers {code or 'nothing'}", name))
     if first:
@@ -183,12 +216,16 @@ def check_page(page, base, path, name, seen_int, seen_ext, first):
         page.wait_for_timeout(400)
         shown = page.evaluate("() => [...document.querySelectorAll('nav a[href], header a[href]')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).length")
         total = look["navTotal"]
-        if total and shown == 0 and not page.evaluate(MENU_JS):
+        menu = page.evaluate(MENU_JS) if total and shown == 0 else None
+        if menu and not menu["named"] and not menu["other"]:
             cards.append(_card("s_menu", path, f"{total} menu link(s) are hidden on a phone and no menu button was found", name))
         page.set_viewport_size({"width": DESKTOP[0], "height": DESKTOP[1]})
+        (checked.skip if menu and not menu["named"] and menu["other"] else checked.ok)("s_menu", path)          # a button that may or may not open it: not judged
+    checked.ok(PAGE_CODES, path)                                   # a link left out above keeps its stronger "not checked" mark
     return cards, count
 
 
+META_CSP = re.compile(r"<meta\b[^>]*\bhttp-equiv\s*=\s*[\"']?content-security-policy[\"'\s>]", re.I)
 SESSION_COOKIE = re.compile(r"sess|token|auth|jwt|sid|login|csrf|xsrf", re.I)
 
 
@@ -198,17 +235,28 @@ def security_checks(page, base, path="/"):
     url = base.rstrip("/") + (path if path.startswith("/") else "/" + path)
     https = url.startswith("https://")
     local = bool(re.match(r"https?://(localhost|127\.|0\.0\.0\.0|\[::1\])", url))                  # a computer testing itself has no certificate: not a finding
+    (checked.na if local and not https else checked.ok)("s_https", path)
+    if not https:
+        checked.na(("s_hsts", "s_mixed"), path)
     if not https and not local:
         cards.append(_card("s_https", path, f"{base} is opened over plain http"))
+    meta_csp = False
     try:
-        hdr = {k.lower(): v for k, v in page.context.request.get(url, timeout=15000, max_redirects=5).headers.items()}
+        reply = page.context.request.get(url, timeout=15000, max_redirects=5)
+        hdr = {k.lower(): v for k, v in reply.headers.items()}
+        with contextlib.suppress(Exception):          # the rule may also stand in the page itself (but not frame-ancestors: browsers ignore that one there)
+            meta_csp = bool(META_CSP.search(re.sub(r"<!--.*?-->", "", reply.text(), flags=re.S)))
     except Exception:                                                              # noqa: BLE001
         hdr = None
+    if hdr is None:
+        checked.skip(("s_csp", "s_frame", "s_sniff") + (("s_hsts",) if https else ()), path)
+    else:
+        checked.ok(("s_csp", "s_frame", "s_sniff") + (("s_hsts",) if https else ()), path)
     if hdr is not None:
         if https and "strict-transport-security" not in hdr:
             cards.append(_card("s_hsts", path, "the header Strict-Transport-Security is missing"))
         csp = hdr.get("content-security-policy", "")
-        if not csp:
+        if not csp and not meta_csp:
             cards.append(_card("s_csp", path, "the header Content-Security-Policy is missing"))
         if "x-frame-options" not in hdr and "frame-ancestors" not in csp:
             cards.append(_card("s_frame", path, "neither X-Frame-Options nor frame-ancestors is sent"))
@@ -219,19 +267,23 @@ def security_checks(page, base, path="/"):
         for c in page.context.cookies():
             if not SESSION_COOKIE.search(c.get("name", "")):
                 continue
-            miss = [n for n, ok in (("Secure", c.get("secure") or not https), ("HttpOnly", c.get("httpOnly")), ("SameSite", (c.get("sameSite") or "None") != "None")) if not ok]
+            readable = re.search(r"xsrf|csrf", c["name"], re.I)          # the page's script must read this one to send it back: that is its job
+            miss = [n for n, ok in (("Secure", c.get("secure") or not https), ("HttpOnly", c.get("httpOnly") or readable), ("SameSite", (c.get("sameSite") or "None") != "None")) if not ok]
             if miss:
                 weak.append(f"{c['name']} lacks {', '.join(miss)}")
+        checked.ok("s_cookie", path)
     except Exception:                                                              # noqa: BLE001
-        pass
+        checked.skip("s_cookie", path)
     if weak:
         cards.append(_card("s_cookie", path, "; ".join(weak[:4])))
     if https:
         try:
             page.goto(url, wait_until="load", timeout=20000)
             bad = page.evaluate("() => [...new Set(performance.getEntriesByType('resource').map(r => r.name).filter(n => n.startsWith('http://')))].slice(0, 4)")
+            checked.ok("s_mixed", path)
         except Exception:                                                          # noqa: BLE001
             bad = []
+            checked.skip("s_mixed", path)
         if bad:
             cards.append(_card("s_mixed", path, "loaded over http: " + ", ".join(redact(b, 80) for b in bad)))
     return cards
@@ -243,6 +295,7 @@ def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
     cards, rows, seen_int, seen_ext = [], [], {}, {}
     for i, s in enumerate(todo):
         progress(f"{i + 1}/{len(todo)} {s['path']}")
+        was = (dict(seen_int), dict(seen_ext))
         try:
             try:
                 c, n = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""), seen_int, seen_ext, i == 0)
@@ -252,15 +305,19 @@ def run(page, base, screens, progress=lambda m: None, signed_out=lambda: False):
                 if not again:
                     raise
             if again:
+                checked.forget(s["path"] + (s.get("route") or ""))
+                seen_int, seen_ext = was                            # what was fetched while signed out is fetched again
                 c, n = check_page(page, base, s["path"] + (s.get("route") or ""), s.get("name", ""), seen_int, seen_ext, i == 0)
             rows.append({"path": s["path"], "links": n, "findings": len(c)})
             snap(progress, page, f"Site health: {s['path']}")
             cards += c
         except RuntimeError as exc:
+            checked.skip(PAGE_CODES + (("s_menu",) if i == 0 else ()), s["path"] + (s.get("route") or ""))
             rows.append({"path": s["path"], "error": str(exc), "findings": 0})
         if hasattr(progress, "emit"):
-            progress.emit({"kind": "test", "id": f"SH-{i + 1}", "check": "SITE", "endpoint": s["path"], "status": "passed" if not rows[-1]["findings"] else "failed", "ms": None,
-                           "http": None, "detail": f"{rows[-1]['findings']} finding(s)", "i": i + 1, "of": len(todo)})
+            error = rows[-1].get("error")                                  # not opened: nothing was looked at, so neither passed nor failed
+            progress.emit({"kind": "test", "id": f"SH-{i + 1}", "check": "SITE", "endpoint": s["path"], "status": "blocked" if error else "passed" if not rows[-1]["findings"] else "failed", "ms": None,
+                           "http": None, "detail": f"did not open, so it was not checked: {error[:120]}" if error else f"{rows[-1]['findings']} finding(s)", "i": i + 1, "of": len(todo)})
     try:
         cards += security_checks(page, base, (todo[0]["path"] if todo else "/") or "/")
     except Exception:                                                              # noqa: BLE001

@@ -28,7 +28,7 @@
         <td><input type="checkbox" data-fpick="${esc(p.id)}" ${pick.has(p.id) ? "checked" : ""}></td>
         <td><a class="fopen" data-fopen="${esc(p.id)}">${esc(p.name)}</a><div class="muted small">${esc((p.url || "").replace(/^https?:\/\//, ""))}</div></td>
         <td>${p.items}</td>
-        <td>${p.last ? `<b>${p.last.pass_rate}%</b> <span class="muted small">${p.last.passed} passed, ${p.last.failed} failed · ${esc(ago(p.last.at))}${p.last.total < 5 ? ` · a small run of ${p.last.total} test${p.last.total === 1 ? "" : "s"}` : ""}</span>` : '<span class="muted">not run yet</span>'}</td>
+        <td>${p.last ? `<b>${p.last.pass_rate == null ? "–" : p.last.pass_rate + "%"}</b> <span class="muted small">${p.last.passed} passed, ${p.last.failed} failed${p.last.unproven ? `, ${p.last.unproven} not proven` : ""}${p.last.total - p.last.passed - p.last.failed - (p.last.unproven || 0) > 0 ? `, ${p.last.total - p.last.passed - p.last.failed - (p.last.unproven || 0)} not judged` : ""} · ${esc(ago(p.last.at))}${p.last.total < 5 ? ` · a small run of ${p.last.total} test${p.last.total === 1 ? "" : "s"}` : ""}</span>` : '<span class="muted">not run yet</span>'}</td>
         <td>${spark(p.trend || [])}</td>
         <td>${p.new_failures ? `<span class="pill p-bad">${p.new_failures}</span>` : "0"}</td>
         <td>${p.flaky ? `<span class="pill p-warn">${p.flaky}</span>` : "0"}</td>

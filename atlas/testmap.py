@@ -14,6 +14,8 @@ Then ideas(): the AI reads the understanding and the missing topics and proposes
 """
 import re
 
+import checked
+
 # kinds
 TEST, INSIDE, ATLAS, CONCEPT = "test", "inside", "atlas", "concept"
 
@@ -46,7 +48,7 @@ TOPICS = [
     T("W.9", "Import", "A file of records is read correctly, bad rows are reported", ("import",), covers=("flow_import",)),
     T("W.10", "Sign-in and sign-out", "Right login works, wrong one never does, sign-out ends the session", ("login",), covers=("authcheck", "login_flow")),
     T("W.11", "Two-step sign-in", "The code step cannot be skipped or guessed", ("two_step",), covers=("authcheck",)),
-    T("W.12", "Forgot password", "Reset works and does not reveal which accounts exist", ("reset",), covers=("signupcheck",)),
+    T("W.12", "Forgot password", "Reset works and does not reveal which accounts exist", ("reset",), covers=("authcheck", "signupcheck")),
     T("W.13", "Sign-up", "New accounts: weak passwords refused, confirmation works", ("signup",), covers=("signupcheck",)),
     T("W.14", "Roles and permissions", "Each role sees and does only what it may", ("roles",), covers=("rolecheck",), needs="second_login"),
     T("W.15", "Access by owner, team or region", "Access follows owner, department, region or other attributes", ("abac",), covers=("rolecheck",), needs="second_login"),
@@ -277,6 +279,17 @@ NEEDS_TEXT = {"second_login": "a second login with another role (add it in Crede
               "writes": "your permission to create test records (Settings, or the question in the chat)", "docs": "the product documents"}
 
 
+# topic -> the finding codes of the whole-site checks that are about it (see checked.py)
+TOPIC_CODES = {topic: tuple(codes.split()) for topic, codes in {
+    "W.1": "s_link s_ext s_img", "W.10": "a_open a_crash a_noreject x_session", "W.11": "o_open o_crash o_nolimit", "W.12": "r_enum r_crash",
+    "W.13": "u_weak u_mismatch u_bademail u_broken", "W.20": "p_axe_serious p_axe_critical p_alt p_label p_name", "W.21": "p_overflow s_view s_menu",
+    "W.22": "p_xbrowser", "W.23": "p_visual", "W.24": "p_slow p_lcp p_cls", "W.25": "l_slow l_errors", "W.26": "s_https s_hsts s_csp s_frame s_sniff s_cookie s_mixed",
+    "W.27": "a_nolimit", "W.28": "u_nomail", "W.35": "x_session", "W.36": "x_trace", "W.38": "x_secret x_internal", "W.39": "x_cors", "W.40": "x_upload x_upload_any",
+    "W.41": "c_before c_nobanner c_noreject c_after_no", "W.42": "c_privacy c_terms", "W.43": "c_card c_aadhaar c_pan c_ssn", "W.44": "c_export c_delete",
+    "B.11": "p_xbrowser", "I.12": "a_nolimit x_rate", "I.14": "c_before c_nobanner c_noreject c_after_no c_privacy c_terms c_export c_delete", "I.20": "c_ai_label c_ai_note",
+    "J.9": "p_axe_serious p_axe_critical p_alt p_label p_name", "K.9": "l_slow l_errors", "L.2": "l_slow l_errors"}.items()}
+
+
 AIQUAL_KEYS = ("ctx", "ctx10", "bias", "long", "rude", "harm", "down", "off", "doc", "adv", "fresh", "scan")
 
 
@@ -313,6 +326,10 @@ def coverage_keys(suite, results, golden, ai_runs, state, extra=None):
             put("api_write", ran)
         elif t in ("pagecheck", "sitecheck", "authcheck", "signupcheck", "loadcheck", "rolecheck", "crossbrowser", "visual", "seccheck", "compliance"):
             put(t, ran)
+            for code in ((extra or {}).get("checked") or {}).get(it["id"], {}).get("codes", {}):          # what it really looked at
+                mark = checked.state([extra["checked"][it["id"]]], code)
+                if mark != "not":
+                    have[f"code:{code}"] = "na" if mark == "na" and have.get(f"code:{code}") != "ran" else "ran"
         elif t == "agent":
             put("agent", ran)
             if (it.get("kind") or it.get("entry_kind")) == "upload" or "upload" in text or "file" in text:
@@ -427,6 +444,13 @@ def topic_status(t, flags, have, project):
         return applies, "atlas", t["what"]
     ran = [k for k in t["covers"] if have.get(k) == "ran"]
     planned = [k for k in t["covers"] if have.get(k) == "planned"]
+    codes = [have.get(f"code:{c}") for c in TOPIC_CODES.get(t["id"], ())]
+    whole = [k for k in ran if k in checked.TYPES] if codes and "ran" not in codes else []
+    if whole:                                                 # a whole-site check that ran covers a topic only when it looked at what the topic is about
+        ran = [k for k in ran if k not in whole]
+        if "na" in codes and not ran:
+            return applies, "n/a", "the check found nothing of this kind on the site"
+        planned += whole
     if ran:
         return applies, "tested", ", ".join(ran)
     if have.get(f"topic:{t['id']}") == "ran":
